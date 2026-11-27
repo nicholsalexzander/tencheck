@@ -69,13 +69,14 @@ export type DbHandles = {
 };
 
 export function openDb(databasePath: string): DbHandles {
-  const resolved = path.resolve(databasePath);
-  const dataDir = path.dirname(resolved);
+  const memory = databasePath === ":memory:";
+  const resolved = memory ? ":memory:" : path.resolve(databasePath);
+  const dataDir = memory ? getDataDir() : path.dirname(resolved);
   fs.mkdirSync(dataDir, { recursive: true });
   const uploadDir = path.join(dataDir, "uploads");
   fs.mkdirSync(uploadDir, { recursive: true });
   const sqlite = new Database(resolved);
-  sqlite.pragma("journal_mode = WAL");
+  if (!memory) sqlite.pragma("journal_mode = WAL");
   sqlite.exec(DDL);
   const db = drizzle(sqlite, { schema });
   return { db, sqlite, dataDir, uploadDir };
@@ -84,7 +85,11 @@ export function openDb(databasePath: string): DbHandles {
 let defaultHandles: DbHandles | null = null;
 
 export function getDataDir(): string {
-  return process.env.DATA_DIR || path.join(process.cwd(), ".data");
+  if (process.env.DATA_DIR) return process.env.DATA_DIR;
+  if (process.env.VERCEL && !process.env.DATABASE_PATH) {
+    return "/tmp/tencheck";
+  }
+  return path.join(process.cwd(), ".data");
 }
 
 export function getDatabasePath(): string {
@@ -93,7 +98,14 @@ export function getDatabasePath(): string {
 
 export function getDb(): DbHandles {
   if (!defaultHandles) {
-    defaultHandles = openDb(getDatabasePath());
+    try {
+      defaultHandles = openDb(getDatabasePath());
+    } catch (error) {
+      // Vercel serverless is writable only under /tmp; native sqlite may still
+      // fail to open a file there. Fall back to an in-memory DB for preview.
+      if (!process.env.VERCEL) throw error;
+      defaultHandles = openDb(":memory:");
+    }
   }
   return defaultHandles;
 }
