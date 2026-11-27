@@ -1,0 +1,120 @@
+import { DISCLAIMER, SAMPLE_PRICES_LABEL, type VerdictMath } from "@tencheck/shared";
+import { tinyPng } from "./image-meta";
+
+export type ShareCardInput = {
+  cardName: string;
+  setLine: string;
+  grade: { low: number; high: number; confidence: number };
+  values: { raw: number; grade9: number; grade10: number };
+  verdict: Pick<VerdictMath, "kind" | "label" | "expectedNetUsd">;
+};
+
+function money(n: number): string {
+  return n >= 1000
+    ? `$${n.toLocaleString("en-US", { maximumFractionDigits: 0 })}`
+    : `$${n.toFixed(2)}`;
+}
+
+export async function renderShareCardPng(input: ShareCardInput): Promise<Buffer> {
+  try {
+    const { ImageResponse } = await import("next/og");
+    const range = `${formatGrade(input.grade.low)}–${formatGrade(input.grade.high)}`;
+    const confidence = `${Math.round(input.grade.confidence * 100)}% confidence`;
+    const verdictColor =
+      input.verdict.kind === "submit" ? "#5ecf9a" : input.verdict.kind === "dont_submit" ? "#e07060" : "#d4b56a";
+
+    const element = (
+      <div
+        style={{
+          width: "100%",
+          height: "100%",
+          display: "flex",
+          flexDirection: "column",
+          background: "#0c0d10",
+          color: "#f3efe4",
+          padding: "72px 64px",
+          fontFamily: "Georgia, serif",
+        }}
+      >
+        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 28, letterSpacing: 4, textTransform: "uppercase", color: "#d4b56a" }}>
+          <span>TenCheck</span>
+          <span>Preview</span>
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", marginTop: 80 }}>
+          <div style={{ fontSize: 22, color: "#9a9486", letterSpacing: 2, textTransform: "uppercase" }}>{input.setLine}</div>
+          <div style={{ fontSize: 64, lineHeight: 1.1, marginTop: 12 }}>{input.cardName}</div>
+        </div>
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            marginTop: 64,
+            border: "1px solid #2a2d36",
+            borderRadius: 24,
+            padding: 48,
+            background: "#14161c",
+          }}
+        >
+          <div style={{ fontSize: 22, color: "#9a9486", letterSpacing: 2, textTransform: "uppercase" }}>Predicted range</div>
+          <div style={{ fontSize: 120, lineHeight: 1, marginTop: 8 }}>{range}</div>
+          <div style={{ fontSize: 32, color: "#d4b56a", marginTop: 12 }}>{confidence}</div>
+          <div style={{ fontSize: 22, color: "#9a9486", marginTop: 8 }}>Never a single guaranteed number</div>
+        </div>
+        <div style={{ display: "flex", marginTop: 40, gap: 24 }}>
+          <ValueChip label="Raw" value={money(input.values.raw)} />
+          <ValueChip label="At 9" value={money(input.values.grade9)} />
+          <ValueChip label="At 10" value={money(input.values.grade10)} />
+        </div>
+        <div style={{ display: "flex", fontSize: 22, color: "#9a9486", marginTop: 16 }}>{SAMPLE_PRICES_LABEL}</div>
+        <div
+          style={{
+            display: "flex",
+            marginTop: 48,
+            borderRadius: 18,
+            padding: "28px 36px",
+            background: verdictColor,
+            color: "#0c0d10",
+            fontSize: 42,
+            fontWeight: 700,
+          }}
+        >
+          {input.verdict.label}
+          {input.verdict.kind !== "reshoot"
+            ? ` · expected net ${money(input.verdict.expectedNetUsd)}`
+            : ""}
+        </div>
+        <div style={{ display: "flex", marginTop: "auto", fontSize: 22, color: "#9a9486", lineHeight: 1.4 }}>
+          {DISCLAIMER}
+        </div>
+      </div>
+    );
+
+    const res = new ImageResponse(element, { width: 1080, height: 1920 });
+    return Buffer.from(await res.arrayBuffer());
+  } catch {
+    return tinyPng(1080, 1920, 18);
+  }
+}
+
+function formatGrade(n: number): string {
+  return Number.isInteger(n) ? String(n) : n.toFixed(1);
+}
+
+function ValueChip({ label, value }: { label: string; value: string }) {
+  return (
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        flex: 1,
+        border: "1px solid #2a2d36",
+        borderRadius: 16,
+        padding: 24,
+        background: "#14161c",
+      }}
+    >
+      <div style={{ fontSize: 20, color: "#9a9486", letterSpacing: 2, textTransform: "uppercase" }}>{label}</div>
+      <div style={{ fontSize: 36, marginTop: 8 }}>{value}</div>
+    </div>
+  );
+}

@@ -1,0 +1,385 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import { and, count, desc, eq } from "drizzle-orm";
+import {
+  DISCLAIMER,
+  MOCK_PAYMENTS_LABEL,
+  PLANS,
+  computeEntitlement,
+  computeVerdict,
+  photoQualityFlags,
+  requireSampleCard,
+  sampleValuesFor,
+  uiGrade,
+  isAnalyticsEventName,
+  type AnalyticsEventName,
+  type GradeEstimate,
+  type PlanId as EntitlementPlan,
+  type VerdictMath,
+} from "@tencheck/shared";
+import type { DbHandles } from "./db";
+import { recordEvent, recordSandboxPurchase, recordScanCompleted } from "./events";
+import { getGradingProvider } from "./grading/index";
+import { newId, nowIso } from "./ids";
+import { getPaymentsProvider, type PlanId } from "./payments/index";
+import { receipts, scans, users } from "./schema";
+import { renderShareCardPng } from "./share-card";
+
+export class PaywallError extends Error {
+  readonly code = "paywall" as const;
+  constructor(public entitlement: ReturnType<typeof computeEntitlement>) {
+    super("Free scan limit reached");
+  }
+}
+
+export class NotFoundError extends Error {
+  constructor(message = "Not found") {
+    super(message);
+  }
+}
+
+export type ScanResult = {
+  id: string;
+  user_id: string;
+  created_at: string;
+  card: ReturnType<typeof sampleValuesFor>;
+  estimate: GradeEstimate;
+  grade: { low: number; high: number; confidence: number };
+  limiting_factor: GradeEstimate["limiting_attribute"];
+  photo_quality: ReturnType<typeof photoQualityFlags>;
+  model_version: string;
+  cost_usd: number;
+  verdict: VerdictMath;
+  share_image_url: string;
+  disclaimer: string;
+  sample_prices_label: string;
+  entitlement: ReturnType<typeof computeEntitlement>;
+};
+
+async function getOrCreateUser(handles: DbHandles, deviceId: string) {
+  const existing = await handles.db.select().from(users).where(eq(users.deviceId, deviceId)).limit(1);
+  if (existing[0]) return existing[0];
+  const row = {
+    id: newId(),
+    deviceId,
+    plan: "free",
+    planExpiresAt: null as string | null,
+    createdAt: nowIso(),
+  };
+  await handles.db.insert(users).values(row);
+  return row;
+}
+
+async function entitlementFor(handles: DbHandles, userId: string, plan: string, planExpiresAt: string | null) {
+  const [{ n }] = await handles.db
+    .select({ n: count() })
+    .from(scans)
+    .where(eq(scans.userId, userId));
+  return computeEntitlement({
+    completedScanCount: Number(n ?? 0),
+    plan: (plan as EntitlementPlan) || "free",
+    planExpiresAt,
+  });
+}
+
+function toResult(
+  row: typeof scans.$inferSelect,
+  entitlement: ReturnType<typeof computeEntitlement>,
+): ScanResult {
+  const estimate = JSON.parse(row.estimateJson) as GradeEstimate;
+  const verdict = JSON.parse(row.verdictJson) as VerdictMath;
+  const card = sampleValuesFor(requireSampleCard(row.cardId));
+  return {
+    id: row.id,
+    user_id: row.userId,
+    created_at: row.createdAt,
+    card,
+    estimate,
+    grade: uiGrade(estimate),
+    limiting_factor: estimate.limiting_attribute,
+    photo_quality: photoQualityFlags(estimate),
+    model_version: row.modelVersion,
+    cost_usd: row.costUsd,
+    verdict,
+    share_image_url: `/api/share/${row.id}/image`,
+    disclaimer: DISCLAIMER,
+    sample_prices_label: card.label,
+    entitlement,
+  };
+}
+
+export async function startScanJob(
+  handles: DbHandles,
+  input: { deviceId: string; cardId?: string },
+): Promise<{ scan_id: string; user_id: string; entitlement: ReturnType<typeof computeEntitlement> }> {
+  const user = await getOrCreateUser(handles, input.deviceId);
+  const entitlement = await entitlementFor(handles, user.id, user.plan, user.planExpiresAt);
+  const scanId = newId();
+  await recordEvent(handles.db, {
+    event_name: "scan_started",
+    user_id: user.id,
+    scan_id: scanId,
+    props: { card_id: input.cardId ?? null },
+  });
+  return { scan_id: scanId, user_id: user.id, entitlement };
+}
+
+export async function createScan(
+  handles: DbHandles,
+  input: {
+    deviceId: string;
+    cardId: string;
+    front: Buffer;
+    back: Buffer | null;
+    scanId?: string;
+  },
+): Promise<ScanResult> {
+  const user = await getOrCreateUser(handles, input.deviceId);
+  const entitlement = await entitlementFor(handles, user.id, user.plan, user.planExpiresAt);
+  if (!entitlement.canScan) {
+    await recordEvent(handles.db, {
+      event_name: "paywall_viewed",
+      user_id: user.id,
+      scan_id: input.scanId ?? null,
+      props: { reason: "free_scan_limit" },
+    });
+    throw new PaywallError(entitlement);
+  }
+
+  const card = requireSampleCard(input.cardId);
+  const scanId = input.scanId ?? newId();
+  if (!input.scanId) {
+    await recordEvent(handles.db, {
+      event_name: "scan_started",
+      user_id: user.id,
+      scan_id: scanId,
+      props: { card_id: card.id },
+    });
+  }
+
+  const frontPath = path.join(handles.uploadDir, `${scanId}-front.bin`);
+  await fs.writeFile(frontPath, input.front);
+  let backPath: string | null = null;
+  if (input.back) {
+    backPath = path.join(handles.uploadDir, `${scanId}-back.bin`);
+    await fs.writeFile(backPath, input.back);
+  }
+
+  const graded = await getGradingProvider().grade({
+    front: input.front,
+    back: input.back,
+    cardCategory: card.category,
+    cardName: `${card.year} ${card.set} ${card.name}`,
+  });
+  const values = sampleValuesFor(card);
+  const shippingUsd = Number(process.env.SHIPPING_ESTIMATE_USD ?? 18);
+  const verdict = computeVerdict({
+    estimate: graded.estimate,
+    values,
+    shipping: {
+      estimateUsd: Number.isFinite(shippingUsd) ? shippingUsd : 18,
+      label: "Shipping & insurance (estimate, not verified)",
+    },
+  });
+
+  const sharePath = path.join(handles.uploadDir, `${scanId}-share.png`);
+  const png = await renderShareCardPng({
+    cardName: values.cardName,
+    setLine: `${values.year} · ${values.set}`,
+    grade: uiGrade(graded.estimate),
+    values,
+    verdict,
+  });
+  await fs.writeFile(sharePath, png);
+
+  const createdAt = nowIso();
+  await handles.db.insert(scans).values({
+    id: scanId,
+    userId: user.id,
+    cardId: card.id,
+    frontPath,
+    backPath,
+    estimateJson: JSON.stringify(graded.estimate),
+    modelVersion: graded.modelVersion,
+    costUsd: graded.costUsd,
+    verdictJson: JSON.stringify(verdict),
+    sharePath,
+    createdAt,
+  });
+
+  await recordScanCompleted(handles.db, {
+    user_id: user.id,
+    scan_id: scanId,
+    props: {
+      model_version: graded.modelVersion,
+      cost_usd: graded.costUsd,
+      grade_low: graded.estimate.grade_range.low,
+      grade_high: graded.estimate.grade_range.high,
+      confidence: graded.estimate.confidence,
+      reshoot_required: graded.estimate.reshoot_required,
+    },
+  });
+  await recordEvent(handles.db, {
+    event_name: "verdict_shown",
+    user_id: user.id,
+    scan_id: scanId,
+    props: { kind: verdict.kind },
+  });
+  await recordEvent(handles.db, {
+    event_name: "share_card_created",
+    user_id: user.id,
+    scan_id: scanId,
+    props: {},
+  });
+
+  const nextEntitlement = await entitlementFor(handles, user.id, user.plan, user.planExpiresAt);
+  return toResult(
+    {
+      id: scanId,
+      userId: user.id,
+      cardId: card.id,
+      frontPath,
+      backPath,
+      estimateJson: JSON.stringify(graded.estimate),
+      modelVersion: graded.modelVersion,
+      costUsd: graded.costUsd,
+      verdictJson: JSON.stringify(verdict),
+      sharePath,
+      createdAt,
+    },
+    nextEntitlement,
+  );
+}
+
+export async function getScan(handles: DbHandles, id: string, deviceId: string): Promise<ScanResult> {
+  const user = await getOrCreateUser(handles, deviceId);
+  const rows = await handles.db
+    .select()
+    .from(scans)
+    .where(and(eq(scans.id, id), eq(scans.userId, user.id)))
+    .limit(1);
+  const row = rows[0];
+  if (!row) throw new NotFoundError("Scan not found");
+  const entitlement = await entitlementFor(handles, user.id, user.plan, user.planExpiresAt);
+  return toResult(row, entitlement);
+}
+
+export async function getSharePng(handles: DbHandles, id: string): Promise<Buffer> {
+  const rows = await handles.db.select().from(scans).where(eq(scans.id, id)).limit(1);
+  const row = rows[0];
+  if (!row?.sharePath) throw new NotFoundError("Share card not found");
+  return fs.readFile(row.sharePath);
+}
+
+export async function markShared(handles: DbHandles, id: string, deviceId: string): Promise<void> {
+  const result = await getScan(handles, id, deviceId);
+  await recordEvent(handles.db, {
+    event_name: "share_card_shared",
+    user_id: result.user_id,
+    scan_id: result.id,
+    props: {},
+  });
+}
+
+export async function getMe(
+  handles: DbHandles,
+  deviceId: string,
+  opts?: { surface?: string | null },
+) {
+  const user = await getOrCreateUser(handles, deviceId);
+  if (opts?.surface === "paywall") {
+    await recordEvent(handles.db, {
+      event_name: "paywall_viewed",
+      user_id: user.id,
+      scan_id: null,
+      props: { surface: "paywall" },
+    });
+  }
+  const entitlement = await entitlementFor(handles, user.id, user.plan, user.planExpiresAt);
+  const payments = getPaymentsProvider();
+  return {
+    user_id: user.id,
+    device_id: deviceId,
+    entitlement,
+    payments: {
+      provider: payments.id,
+      label: payments.label,
+      mock: payments.id === "mock",
+      plans: PLANS,
+    },
+    disclaimer: DISCLAIMER,
+  };
+}
+
+export async function purchasePlan(
+  handles: DbHandles,
+  input: { deviceId: string; plan: PlanId; scanId?: string | null },
+) {
+  const user = await getOrCreateUser(handles, input.deviceId);
+  await recordEvent(handles.db, {
+    event_name: "paywall_viewed",
+    user_id: user.id,
+    scan_id: input.scanId ?? null,
+    props: { surface: "paywall" },
+  });
+  const provider = getPaymentsProvider();
+  const receipt = await provider.purchase({ userId: user.id, plan: input.plan });
+  const expires = new Date();
+  if (input.plan === "annual") expires.setFullYear(expires.getFullYear() + 1);
+  else expires.setMonth(expires.getMonth() + 1);
+
+  await handles.db.insert(receipts).values({
+    id: newId(),
+    userId: user.id,
+    provider: receipt.provider,
+    plan: receipt.plan,
+    mock: receipt.mock,
+    amountCents: receipt.amountCents,
+    rawJson: JSON.stringify(receipt.raw),
+    createdAt: nowIso(),
+  });
+  await handles.db
+    .update(users)
+    .set({ plan: input.plan, planExpiresAt: expires.toISOString() })
+    .where(eq(users.id, user.id));
+
+  await recordSandboxPurchase(handles.db, {
+    user_id: user.id,
+    scan_id: input.scanId ?? null,
+    props: { plan: input.plan, mock: true },
+  });
+
+  const fresh = await handles.db.select().from(users).where(eq(users.id, user.id)).limit(1);
+  const entitlement = await entitlementFor(
+    handles,
+    user.id,
+    fresh[0]?.plan ?? input.plan,
+    fresh[0]?.planExpiresAt ?? expires.toISOString(),
+  );
+  return {
+    receipt: {
+      provider: receipt.provider,
+      plan: receipt.plan,
+      mock: true as const,
+      amount_cents: receipt.amountCents,
+      label: provider.id === "mock" ? MOCK_PAYMENTS_LABEL : provider.label,
+    },
+    entitlement,
+  };
+}
+
+export async function listRecentScans(handles: DbHandles, deviceId: string, limit = 10) {
+  const user = await getOrCreateUser(handles, deviceId);
+  const rows = await handles.db
+    .select()
+    .from(scans)
+    .where(eq(scans.userId, user.id))
+    .orderBy(desc(scans.createdAt))
+    .limit(limit);
+  const entitlement = await entitlementFor(handles, user.id, user.plan, user.planExpiresAt);
+  return rows.map((row) => toResult(row, entitlement));
+}
+
+export function isAnalyticsName(name: string): name is AnalyticsEventName {
+  return isAnalyticsEventName(name);
+}

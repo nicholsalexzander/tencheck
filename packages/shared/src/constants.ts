@@ -1,0 +1,34 @@
+export const APP_NAME = "TenCheck";
+export const APP_VERSION = "0.1.0";
+
+/** Preview free-to-paid window: first scan_started → sandbox_purchase_completed. */
+export const FREE_TO_PAID_WINDOW_DAYS = 35;
+
+/** User-facing disclaimer. Required on results and share cards. */
+export const DISCLAIMER =
+  "Not a PSA grade. Not affiliated with PSA or Collectors.";
+
+/** Rubric-v0 disclaimer string, stored on the estimate for schema alignment. */
+export const RUBRIC_DISCLAIMER =
+  "Estimate only. Not a PSA grade and not affiliated with PSA. Output is a range with a confidence, never a guaranteed grade.";
+
+export const SAMPLE_PRICES_LABEL = "Sample prices, not live market data";
+
+export const MOCK_PAYMENTS_LABEL = "Preview mode, no real charge";
+
+export const FREE_SCAN_LIMIT = 3;
+
+export const PLANS = {
+  monthly: { id: "monthly" as const, priceUsd: 9.99, label: "$9.99/month" },
+  annual: { id: "annual" as const, priceUsd: 79, label: "$79/year" },
+};
+
+export const STUB_MODEL_VERSION = "tencheck-stub-v0";
+export const VISION_MODEL_VERSION = "tencheck-vision-v0";
+export const GRADE_SCHEMA_VERSION = "tencheck-grade-v0" as const;
+
+export const LEGAL_GRADE_STEPS = [
+  1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9, 10,
+] as const;
+
+export type LegalGradeStep = (typeof LEGAL_GRADE_STEPS)[number];

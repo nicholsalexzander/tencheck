@@ -1,0 +1,103 @@
+import fs from "node:fs";
+import path from "node:path";
+import Database from "better-sqlite3";
+import { drizzle, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
+import * as schema from "./schema";
+
+export type AppDb = BetterSQLite3Database<typeof schema>;
+
+const DDL = `
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  device_id TEXT NOT NULL UNIQUE,
+  plan TEXT NOT NULL DEFAULT 'free',
+  plan_expires_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS scans (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  card_id TEXT NOT NULL,
+  front_path TEXT NOT NULL,
+  back_path TEXT,
+  estimate_json TEXT NOT NULL,
+  model_version TEXT NOT NULL,
+  cost_usd REAL NOT NULL,
+  verdict_json TEXT NOT NULL,
+  share_path TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS receipts (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  plan TEXT NOT NULL,
+  mock INTEGER NOT NULL,
+  amount_cents INTEGER NOT NULL,
+  raw_json TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  event_name TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  scan_id TEXT,
+  ts TEXT NOT NULL,
+  props TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS events_user_ts ON events (user_id, ts);
+CREATE INDEX IF NOT EXISTS events_scan ON events (scan_id);
+CREATE INDEX IF NOT EXISTS events_name_ts ON events (event_name, ts);
+CREATE TABLE IF NOT EXISTS feedback (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  scan_id TEXT,
+  category TEXT,
+  message TEXT NOT NULL,
+  app_version TEXT NOT NULL,
+  platform TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS feedback_user_created ON feedback (user_id, created_at);
+`;
+
+export type DbHandles = {
+  db: AppDb;
+  sqlite: Database.Database;
+  dataDir: string;
+  uploadDir: string;
+};
+
+export function openDb(databasePath: string): DbHandles {
+  const resolved = path.resolve(databasePath);
+  const dataDir = path.dirname(resolved);
+  fs.mkdirSync(dataDir, { recursive: true });
+  const uploadDir = path.join(dataDir, "uploads");
+  fs.mkdirSync(uploadDir, { recursive: true });
+  const sqlite = new Database(resolved);
+  sqlite.pragma("journal_mode = WAL");
+  sqlite.exec(DDL);
+  const db = drizzle(sqlite, { schema });
+  return { db, sqlite, dataDir, uploadDir };
+}
+
+let defaultHandles: DbHandles | null = null;
+
+export function getDataDir(): string {
+  return process.env.DATA_DIR || path.join(process.cwd(), ".data");
+}
+
+export function getDatabasePath(): string {
+  return process.env.DATABASE_PATH || path.join(getDataDir(), "tencheck.sqlite");
+}
+
+export function getDb(): DbHandles {
+  if (!defaultHandles) {
+    defaultHandles = openDb(getDatabasePath());
+  }
+  return defaultHandles;
+}
+
+export function resetDefaultDb(): void {
+  defaultHandles = null;
+}

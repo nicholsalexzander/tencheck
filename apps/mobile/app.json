@@ -1,0 +1,40 @@
+{
+  "expo": {
+    "name": "TenCheck",
+    "slug": "tencheck",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "scheme": "tencheck",
+    "userInterfaceStyle": "dark",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0c0d10"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "app.tencheck.preview",
+      "infoPlist": {
+        "NSCameraUsageDescription": "TenCheck uses the camera to photograph the front and back of a card.",
+        "NSPhotoLibraryUsageDescription": "TenCheck can use a photo from your library if the camera is not available."
+      }
+    },
+    "android": {
+      "package": "app.tencheck.preview",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0c0d10"
+      },
+      "permissions": ["CAMERA"]
+    },
+    "plugins": [
+      "expo-router",
+      "expo-camera",
+      "expo-image-picker"
+    ],
+    "extra": {
+      "apiBaseUrl": "http://localhost:3000"
+    }
+  }
+}
