@@ -79,9 +79,7 @@ export async function submitFeedback(
     scan_id: scanId,
     props: {
       category,
-      platform: input.platform,
       app_version: input.app_version,
-      feedback_id: id,
     },
   });
   return { id };

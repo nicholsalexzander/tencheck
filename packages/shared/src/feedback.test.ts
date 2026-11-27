@@ -5,12 +5,12 @@ describe("feedback input", () => {
   it("requires a message, version, and platform and forbids an email field", () => {
     const parsed = feedbackInputSchema.parse({
       message: "Corners look too harsh.",
-      category: "grading_wrong",
+      category: "feature",
       scan_id: "scan-1",
       app_version: "0.1.0",
       platform: "web",
     });
-    expect(parsed.message).toMatch(/Corners/);
+    expect(parsed.category).toBe("feature");
     expect(feedbackInputSchema.safeParse({ message: "   ", app_version: "0.1.0", platform: "ios" }).success).toBe(
       false,
     );

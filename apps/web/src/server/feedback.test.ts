@@ -24,7 +24,7 @@ afterEach(() => {
 
 const base = {
   message: "The 8–9 range felt high for that corner.",
-  category: "grading_wrong" as const,
+  category: "billing" as const,
   scan_id: "scan-abc",
   app_version: "0.1.0",
   platform: "web" as const,
@@ -37,13 +37,20 @@ describe("feedback API", () => {
     const rows = await listFeedback(db);
     expect(rows[0]?.id).toBe(id);
     expect(rows[0]?.message).toMatch(/corner/);
-    expect(rows[0]?.category).toBe("grading_wrong");
+    expect(rows[0]?.category).toBe("billing");
     expect(rows[0]?.scan_id).toBe("scan-abc");
     expect(rows[0]?.platform).toBe("web");
     expect(JSON.stringify(rows[0])).not.toMatch(/@example.com/);
     const events = await listEvents(db.db, 20);
-    expect(events.some((e) => e.event_name === "feedback_submitted")).toBe(true);
-    expect(events.find((e) => e.event_name === "feedback_submitted")?.scan_id).toBe("scan-abc");
+    const submitted = events.find((e) => e.event_name === "feedback_submitted");
+    expect(submitted?.user_id).toBeTruthy();
+    expect(submitted?.ts).toBeTruthy();
+    expect(submitted?.scan_id).toBe("scan-abc");
+    expect(submitted?.props).toMatchObject({
+      category: "billing",
+      app_version: "0.1.0",
+    });
+    expect(submitted?.props).not.toHaveProperty("platform");
   });
 
   it("rejects an empty message and an unknown category", async () => {

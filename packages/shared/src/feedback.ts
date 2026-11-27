@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const FEEDBACK_CATEGORIES = ["bug", "idea", "grading_wrong", "other"] as const;
+export const FEEDBACK_CATEGORIES = ["bug", "feature", "billing", "other"] as const;
 export type FeedbackCategory = (typeof FEEDBACK_CATEGORIES)[number];
 
 export const FEEDBACK_PLATFORMS = ["web", "ios", "android"] as const;

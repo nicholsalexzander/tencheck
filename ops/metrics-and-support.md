@@ -51,7 +51,7 @@ TenCheck Engineer agreed to these event names, each carrying a `user_id`, a `sca
 | `share_card_shared` | The user actually shares the card (for example, the system share sheet completes). This is not the same as creating the card. | `user_id`, `scan_id`, `ts` | none required |
 | `paywall_viewed` | The paywall is shown. | `user_id`, `ts`; `scan_id` if a scan triggered the wall | none required |
 | `sandbox_purchase_completed` | A sandbox or test-mode purchase completes. | `user_id`, `ts`; `scan_id` if a scan triggered the wall | `plan` (`monthly` or `annual`); `mock: true` on every mock paywall purchase |
-| `feedback_submitted` | The in-app feedback form is saved to the `feedback` table. | `user_id`, `ts`; `scan_id` if the tester attached one | `category`, `platform`, `app_version` |
+| `feedback_submitted` | The in-app feedback form is saved to the `feedback` table. | `user_id`, `ts`, `category`, `app_version`; `scan_id` optional | `category` (`bug` / `feature` / `billing` / `other`), `app_version` |
 
 ### Alignment with the metrics definitions
 

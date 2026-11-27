@@ -6,8 +6,8 @@ import { api } from "../lib/api";
 
 const LABELS: Record<(typeof FEEDBACK_CATEGORIES)[number], string> = {
   bug: "Bug",
-  idea: "Idea",
-  grading_wrong: "Grading wrong",
+  feature: "Feature",
+  billing: "Billing",
   other: "Other",
 };
 

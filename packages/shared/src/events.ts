@@ -37,8 +37,7 @@ export type SandboxPurchaseCompletedProps = {
 };
 
 export type FeedbackSubmittedProps = {
-  category: "bug" | "idea" | "grading_wrong" | "other" | null;
-  platform: string;
+  category: "bug" | "feature" | "billing" | "other" | null;
   app_version: string;
 };
 

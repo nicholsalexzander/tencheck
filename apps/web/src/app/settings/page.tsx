@@ -9,7 +9,7 @@ export default function SettingsPage() {
       <section className="grid">
         <article className="card">
           <h3>Feedback</h3>
-          <p className="muted">Bugs, ideas, and grading misses stay in our database. No email inbox.</p>
+          <p className="muted">Bugs, features, and billing notes stay in our database. No email inbox.</p>
           <Link className="btn" href="/feedback">Send feedback</Link>
         </article>
         <article className="card">
