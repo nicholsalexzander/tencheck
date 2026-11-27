@@ -1,0 +1,9 @@
+# SYNTHETIC TEST DATA – NOT REAL CARDS
+# For unit tests only. Never present these numbers as accuracy.
+card_id,game,set,card_name,number,photo_date,raw_or_graded,psa_cert,psa_grade,grade_date,notes,consent_ownership
+SYN-001,pokemon,Synthetic Set,Synthetic Card A,1,2026-11-01,raw,,9,2026-11-15,SYNTHETIC TEST DATA – NOT REAL CARDS,team-owned
+SYN-002,pokemon,Synthetic Set,Synthetic Card B,2,2026-11-02,raw,,8,2026-11-16,SYNTHETIC TEST DATA – NOT REAL CARDS,team-owned
+SYN-003,baseball,Synthetic Set,Synthetic Card C,3,2026-11-03,raw,,10,2026-11-17,SYNTHETIC TEST DATA – NOT REAL CARDS,team-owned
+SYN-004,pokemon,Synthetic Set,Synthetic Card D,4,2026-11-04,raw,,7,2026-11-18,SYNTHETIC TEST DATA – NOT REAL CARDS,team-owned
+SYN-005,basketball,Synthetic Set,Synthetic Card E,5,2026-11-05,raw,,8,2026-11-19,SYNTHETIC TEST DATA – NOT REAL CARDS,team-owned
+SYN-006,pokemon,Synthetic Set,Synthetic Card F,6,2026-11-06,raw,,9,2026-11-20,SYNTHETIC TEST DATA – NOT REAL CARDS,team-owned
