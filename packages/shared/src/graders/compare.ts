@@ -15,8 +15,8 @@ export type GraderComparison = {
 
 /**
  * Per-company net outcome for a future "which grader is worth it" panel.
- * Companies with no verified auto-pickable fee (currently SGC) are excluded
- * entirely. Sorted best-first by expected net vs raw. Ties keep PSA → CGC order.
+ * Companies with no verified auto-pickable fee are excluded entirely.
+ * Sorted best-first by expected net vs raw. Ties keep PSA → CGC → SGC order.
  */
 export function compareGraders(
   card: SampleValues,

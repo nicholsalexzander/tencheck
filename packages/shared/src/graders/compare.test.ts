@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SAMPLE_PRICES_LABEL } from "../constants";
 import type { SampleValues } from "../sample-prices";
-import { SGC_FEES_UNVERIFIED_COPY } from "./fees";
 import { compareGraders } from "./compare";
 
 const card: SampleValues = {
@@ -34,17 +33,18 @@ function estimate(low: number, high: number, confidence: number, reshoot = false
 }
 
 describe("compareGraders", () => {
-  it("excludes SGC entirely while its fees are unverified", () => {
+  it("includes SGC now that its fees are verified", () => {
     const ranked = compareGraders(card, estimate(9, 10, 0.85));
-    expect(ranked.map((row) => row.grader).sort()).toEqual(["CGC", "PSA"]);
-    expect(ranked).toHaveLength(2);
-    expect(ranked.some((row) => row.grader === "SGC")).toBe(false);
+    expect(ranked.map((row) => row.grader).sort()).toEqual(["CGC", "PSA", "SGC"]);
+    expect(ranked).toHaveLength(3);
     for (let i = 1; i < ranked.length; i++) {
       expect(ranked[i - 1]!.expectedNetUsd).toBeGreaterThanOrEqual(ranked[i]!.expectedNetUsd);
     }
     expect(ranked.find((row) => row.grader === "PSA")?.headline).toMatch(/PSA fee/);
     expect(ranked.find((row) => row.grader === "CGC")?.headline).toMatch(/CGC fee/);
-    expect(SGC_FEES_UNVERIFIED_COPY).toBe("SGC fees not yet verified");
+    expect(ranked.find((row) => row.grader === "SGC")?.headline).toMatch(/SGC fee/);
+    expect(ranked.find((row) => row.grader === "SGC")?.verdict.feeStatus).toBe("ok");
+    expect(ranked.find((row) => row.grader === "SGC")?.verdict.fee.tier?.feeUsd).toBe(50);
   });
 
   it("orders a cheaper grader first when its net is higher", () => {
@@ -64,7 +64,7 @@ describe("compareGraders", () => {
     const ranked = compareGraders(cheapTen, estimate(9, 10, 0.9));
     expect(ranked[0]!.grader).toBe("CGC");
     expect(ranked[0]!.expectedNetUsd).toBeGreaterThan(ranked[1]!.expectedNetUsd);
-    expect(ranked.map((row) => row.grader)).not.toContain("SGC");
+    expect(ranked.map((row) => row.grader)).toContain("SGC");
   });
 
   it("ranks the cheaper verified fee first when graded values equal raw", () => {
@@ -83,7 +83,7 @@ describe("compareGraders", () => {
       sgcPristine10: 100,
     };
     const ranked = compareGraders(flat, estimate(7, 7, 0.5));
-    expect(ranked.map((row) => row.grader)).toEqual(["CGC", "PSA"]);
-    expect(ranked[0]!.expectedNetUsd).toBeGreaterThan(ranked[1]!.expectedNetUsd);
+    expect(ranked.map((row) => row.grader)).toEqual(["CGC", "PSA", "SGC"]);
+    expect(ranked[0]!.expectedNetUsd).toBeGreaterThan(ranked[2]!.expectedNetUsd);
   });
 });

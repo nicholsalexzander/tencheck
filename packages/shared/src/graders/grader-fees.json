@@ -25,6 +25,10 @@
     ],
     "SGC": [
       "https://gosgc.com/card-grading/services-pricing",
+      "https://gosgc.com/card-grading/shipping-fees",
+      "https://gosgc.com/card-grading/scale",
+      "https://gosgc.com/pop-report",
+      "https://gosgc.com/service-level-update-2026-09-02",
       "https://gosgc.com/"
     ]
   },
@@ -47,16 +51,22 @@
     },
     "SGC": {
       "required_to_submit": null,
-      "notes": "UNVERIFIED: official SGC account and membership rules could not be read on 2026-11-28.",
-      "source_url": "https://gosgc.com/",
+      "notes": "The live Standard Services and Pricing page showed no membership fee, no submission minimum, and no paid club. A Login and Start New Submission control are visible on gosgc.com, so an account may be used to submit, but a required paid membership was not published. Capture: live 2026-11-28.",
+      "source_url": "https://gosgc.com/card-grading/services-pricing",
       "checked_date": "2026-11-28",
-      "verified": false
+      "verified": true,
+      "verified_parts": [
+        "No membership price or minimum appeared on the live fees pages"
+      ],
+      "unverified_parts": [
+        "Whether a free account/login is strictly required to submit"
+      ]
     }
   },
   "card_type_fee_differences": {
     "PSA": "No separate published TCG vs sports price list was found on the official pricing or services pages. The pricing page covers vintage, modern or TCG. Value Bulk (paused) is paused including TCG.",
     "CGC": "No separate TCG vs sports price on the standard card tiers. Grade-scale wording does differ for some grades (notably Mint 9). Jumbo is a separate oversized-card tier. Coin grading is a separate published line and is not included in tiers.",
-    "SGC": "UNVERIFIED."
+    "SGC": "No separate TCG vs sports price was shown on the live Standard Services and Pricing page (2026-11-28). Crossover pricing equals raw grading on that page. Oversized cards (larger than 3.5\" x 5.5\") have a separate table and must not be auto-selected for standard-size cards. A historical official URL https://gosgc.com/card-grading/tcg-services-pricing has Wayback captures through 2026-01-14 14:29:13 UTC; it was not opened in the live 2026-11-28 session, so whether a separate TCG schedule still exists is UNVERIFIED."
   },
   "tiers": [
     {
@@ -259,14 +269,300 @@
     },
     {
       "grader": "SGC",
-      "tier": "UNVERIFIED (official site unread)",
-      "price_usd": null,
-      "max_declared_value_usd": null,
-      "turnaround": null,
-      "notes": "UNVERIFIED: official SGC pricing page could not be read on 2026-11-28. https://gosgc.com/card-grading/services-pricing returned HTTP 500 (WebFetch) or HTTP 403 Cloudflare (direct fetch); https://gosgc.com/ also returned 500. No third-party number is included. Recheck the official URL before showing any SGC fee, max value, or turnaround. Do not use this row as a price.",
+      "tier": "Standard Size Standard (max $1,500)",
+      "price_usd": 50,
+      "max_declared_value_usd": 1500,
+      "turnaround": "40+ business days",
+      "notes": "Expedited is not offered at this declared-value cap (shown as \"-\"). Standard-size raw card grading, crossovers, and reviews. Turnaround is estimated business days and begins once the order is unboxed and logged. Crossovers submitted without a minimum grade take longer. No separate TCG price and no membership fee were shown on the live Standard Services page. live 2026-11-28, official gosgc.com browser capture (~10:15 AM America/Detroit). See grading-eval/sgc-live/sgc-live-2026-11-28.md.",
       "source_url": "https://gosgc.com/card-grading/services-pricing",
       "checked_date": "2026-11-28",
-      "verified": false
+      "verified": true
+    },
+    {
+      "grader": "SGC",
+      "tier": "Standard Size Standard (max $3,500)",
+      "price_usd": 85,
+      "max_declared_value_usd": 3500,
+      "turnaround": "40+ business days",
+      "notes": "Standard-size raw card grading, crossovers, and reviews. Turnaround is estimated business days and begins once the order is unboxed and logged. Crossovers submitted without a minimum grade take longer. No separate TCG price and no membership fee were shown on the live Standard Services page. live 2026-11-28, official gosgc.com browser capture (~10:15 AM America/Detroit). See grading-eval/sgc-live/sgc-live-2026-11-28.md.",
+      "source_url": "https://gosgc.com/card-grading/services-pricing",
+      "checked_date": "2026-11-28",
+      "verified": true
+    },
+    {
+      "grader": "SGC",
+      "tier": "Standard Size Expedited (max $3,500)",
+      "price_usd": 150,
+      "max_declared_value_usd": 3500,
+      "turnaround": "2–3 business days",
+      "notes": "Standard-size raw card grading, crossovers, and reviews. Turnaround is estimated business days and begins once the order is unboxed and logged. Crossovers submitted without a minimum grade take longer. No separate TCG price and no membership fee were shown on the live Standard Services page. live 2026-11-28, official gosgc.com browser capture (~10:15 AM America/Detroit). See grading-eval/sgc-live/sgc-live-2026-11-28.md.",
+      "source_url": "https://gosgc.com/card-grading/services-pricing",
+      "checked_date": "2026-11-28",
+      "verified": true
+    },
+    {
+      "grader": "SGC",
+      "tier": "Standard Size Expedited (max $7,500)",
+      "price_usd": 250,
+      "max_declared_value_usd": 7500,
+      "turnaround": "2–3 business days",
+      "notes": "Standard service is not offered at this declared-value cap (shown as \"-\"). Standard-size raw card grading, crossovers, and reviews. Turnaround is estimated business days and begins once the order is unboxed and logged. Crossovers submitted without a minimum grade take longer. No separate TCG price and no membership fee were shown on the live Standard Services page. live 2026-11-28, official gosgc.com browser capture (~10:15 AM America/Detroit). See grading-eval/sgc-live/sgc-live-2026-11-28.md.",
+      "source_url": "https://gosgc.com/card-grading/services-pricing",
+      "checked_date": "2026-11-28",
+      "verified": true
+    },
+    {
+      "grader": "SGC",
+      "tier": "Standard Size Expedited (max $20,000)",
+      "price_usd": 500,
+      "max_declared_value_usd": 20000,
+      "turnaround": "2–3 business days",
+      "notes": "Standard service is not offered at this declared-value cap. Standard-size raw card grading, crossovers, and reviews. Turnaround is estimated business days and begins once the order is unboxed and logged. Crossovers submitted without a minimum grade take longer. No separate TCG price and no membership fee were shown on the live Standard Services page. live 2026-11-28, official gosgc.com browser capture (~10:15 AM America/Detroit). See grading-eval/sgc-live/sgc-live-2026-11-28.md.",
+      "source_url": "https://gosgc.com/card-grading/services-pricing",
+      "checked_date": "2026-11-28",
+      "verified": true
+    },
+    {
+      "grader": "SGC",
+      "tier": "Standard Size Expedited (max $50,000)",
+      "price_usd": 1000,
+      "max_declared_value_usd": 50000,
+      "turnaround": "2–3 business days",
+      "notes": "Standard service is not offered at this declared-value cap. Standard-size raw card grading, crossovers, and reviews. Turnaround is estimated business days and begins once the order is unboxed and logged. Crossovers submitted without a minimum grade take longer. No separate TCG price and no membership fee were shown on the live Standard Services page. live 2026-11-28, official gosgc.com browser capture (~10:15 AM America/Detroit). See grading-eval/sgc-live/sgc-live-2026-11-28.md.",
+      "source_url": "https://gosgc.com/card-grading/services-pricing",
+      "checked_date": "2026-11-28",
+      "verified": true
+    },
+    {
+      "grader": "SGC",
+      "tier": "Standard Size Expedited (max $100,000)",
+      "price_usd": 2000,
+      "max_declared_value_usd": 100000,
+      "turnaround": "2–3 business days",
+      "notes": "Standard service is not offered at this declared-value cap. Standard-size raw card grading, crossovers, and reviews. Turnaround is estimated business days and begins once the order is unboxed and logged. Crossovers submitted without a minimum grade take longer. No separate TCG price and no membership fee were shown on the live Standard Services page. live 2026-11-28, official gosgc.com browser capture (~10:15 AM America/Detroit). See grading-eval/sgc-live/sgc-live-2026-11-28.md.",
+      "source_url": "https://gosgc.com/card-grading/services-pricing",
+      "checked_date": "2026-11-28",
+      "verified": true
+    },
+    {
+      "grader": "SGC",
+      "tier": "Standard Size Expedited ($100,000+)",
+      "price_usd": 3750,
+      "max_declared_value_usd": null,
+      "turnaround": "2–3 business days",
+      "notes": "Official footnote: for each additional $10,000 over $100,000 in card value, add $375 to the $3,750 base fee. price_usd is the base only. max_declared_value_usd is null because official value is $100,000+. Treatment of partial $10,000 increments is not published. Standard service is not offered. Standard-size raw card grading, crossovers, and reviews. Turnaround is estimated business days and begins once the order is unboxed and logged. Crossovers submitted without a minimum grade take longer. No separate TCG price and no membership fee were shown on the live Standard Services page. live 2026-11-28, official gosgc.com browser capture (~10:15 AM America/Detroit). See grading-eval/sgc-live/sgc-live-2026-11-28.md.",
+      "source_url": "https://gosgc.com/card-grading/services-pricing",
+      "checked_date": "2026-11-28",
+      "verified": true
+    },
+    {
+      "grader": "SGC",
+      "tier": "Reholder Standard (max $3,500)",
+      "price_usd": 50,
+      "max_declared_value_usd": 3500,
+      "turnaround": "40+ business days",
+      "notes": "Reholder (card already in an SGC holder), not a raw-card grading fee. Same official pricing page as standard-size raw grading. live 2026-11-28, official gosgc.com browser capture (~10:15 AM America/Detroit). See grading-eval/sgc-live/sgc-live-2026-11-28.md.",
+      "source_url": "https://gosgc.com/card-grading/services-pricing",
+      "checked_date": "2026-11-28",
+      "verified": true
+    },
+    {
+      "grader": "SGC",
+      "tier": "Reholder Expedited (max $3,500)",
+      "price_usd": 100,
+      "max_declared_value_usd": 3500,
+      "turnaround": "2–3 business days",
+      "notes": "Reholder (card already in an SGC holder), not a raw-card grading fee. Same official pricing page as standard-size raw grading. live 2026-11-28, official gosgc.com browser capture (~10:15 AM America/Detroit). See grading-eval/sgc-live/sgc-live-2026-11-28.md.",
+      "source_url": "https://gosgc.com/card-grading/services-pricing",
+      "checked_date": "2026-11-28",
+      "verified": true
+    },
+    {
+      "grader": "SGC",
+      "tier": "Reholder Standard (max $7,500)",
+      "price_usd": 75,
+      "max_declared_value_usd": 7500,
+      "turnaround": "40+ business days",
+      "notes": "Reholder (card already in an SGC holder), not a raw-card grading fee. Same official pricing page as standard-size raw grading. live 2026-11-28, official gosgc.com browser capture (~10:15 AM America/Detroit). See grading-eval/sgc-live/sgc-live-2026-11-28.md.",
+      "source_url": "https://gosgc.com/card-grading/services-pricing",
+      "checked_date": "2026-11-28",
+      "verified": true
+    },
+    {
+      "grader": "SGC",
+      "tier": "Reholder Expedited (max $7,500)",
+      "price_usd": 150,
+      "max_declared_value_usd": 7500,
+      "turnaround": "2–3 business days",
+      "notes": "Reholder (card already in an SGC holder), not a raw-card grading fee. Same official pricing page as standard-size raw grading. live 2026-11-28, official gosgc.com browser capture (~10:15 AM America/Detroit). See grading-eval/sgc-live/sgc-live-2026-11-28.md.",
+      "source_url": "https://gosgc.com/card-grading/services-pricing",
+      "checked_date": "2026-11-28",
+      "verified": true
+    },
+    {
+      "grader": "SGC",
+      "tier": "Reholder Expedited (max $50,000)",
+      "price_usd": 200,
+      "max_declared_value_usd": 50000,
+      "turnaround": "2–3 business days",
+      "notes": "Standard service is not offered at this declared-value cap. Reholder (card already in an SGC holder), not a raw-card grading fee. Same official pricing page as standard-size raw grading. live 2026-11-28, official gosgc.com browser capture (~10:15 AM America/Detroit). See grading-eval/sgc-live/sgc-live-2026-11-28.md.",
+      "source_url": "https://gosgc.com/card-grading/services-pricing",
+      "checked_date": "2026-11-28",
+      "verified": true
+    },
+    {
+      "grader": "SGC",
+      "tier": "Reholder Expedited (max $100,000)",
+      "price_usd": 250,
+      "max_declared_value_usd": 100000,
+      "turnaround": "2–3 business days",
+      "notes": "Standard service is not offered at this declared-value cap. Reholder (card already in an SGC holder), not a raw-card grading fee. Same official pricing page as standard-size raw grading. live 2026-11-28, official gosgc.com browser capture (~10:15 AM America/Detroit). See grading-eval/sgc-live/sgc-live-2026-11-28.md.",
+      "source_url": "https://gosgc.com/card-grading/services-pricing",
+      "checked_date": "2026-11-28",
+      "verified": true
+    },
+    {
+      "grader": "SGC",
+      "tier": "Reholder Expedited (max $250,000)",
+      "price_usd": 500,
+      "max_declared_value_usd": 250000,
+      "turnaround": "2–3 business days",
+      "notes": "Standard service is not offered at this declared-value cap. Reholder (card already in an SGC holder), not a raw-card grading fee. Same official pricing page as standard-size raw grading. live 2026-11-28, official gosgc.com browser capture (~10:15 AM America/Detroit). See grading-eval/sgc-live/sgc-live-2026-11-28.md.",
+      "source_url": "https://gosgc.com/card-grading/services-pricing",
+      "checked_date": "2026-11-28",
+      "verified": true
+    },
+    {
+      "grader": "SGC",
+      "tier": "Reholder Expedited (max $500,000)",
+      "price_usd": 1000,
+      "max_declared_value_usd": 500000,
+      "turnaround": "2–3 business days",
+      "notes": "Standard service is not offered at this declared-value cap. Reholder (card already in an SGC holder), not a raw-card grading fee. Same official pricing page as standard-size raw grading. live 2026-11-28, official gosgc.com browser capture (~10:15 AM America/Detroit). See grading-eval/sgc-live/sgc-live-2026-11-28.md.",
+      "source_url": "https://gosgc.com/card-grading/services-pricing",
+      "checked_date": "2026-11-28",
+      "verified": true
+    },
+    {
+      "grader": "SGC",
+      "tier": "Reholder Expedited ($500,000+)",
+      "price_usd": 1001,
+      "max_declared_value_usd": null,
+      "turnaround": "2–3 business days",
+      "notes": "Live table lists a $1,001 base at $500,000+. No official overage formula (unlike the raw-card +$375 per $10,000 footnote) was shown. max_declared_value_usd is null. Standard service is not offered. Reholder (card already in an SGC holder), not a raw-card grading fee. Same official pricing page as standard-size raw grading. live 2026-11-28, official gosgc.com browser capture (~10:15 AM America/Detroit). See grading-eval/sgc-live/sgc-live-2026-11-28.md.",
+      "source_url": "https://gosgc.com/card-grading/services-pricing",
+      "checked_date": "2026-11-28",
+      "verified": true
+    },
+    {
+      "grader": "SGC",
+      "tier": "Oversized Standard (max $1,500)",
+      "price_usd": 100,
+      "max_declared_value_usd": 1500,
+      "turnaround": "40+ business days",
+      "notes": "Oversized cards (official page: larger than 3.5\" x 5.5\"). Not auto-selectable for standard-size cards. Standard service only on the live table. live 2026-11-28, official gosgc.com browser capture (~10:15 AM America/Detroit). See grading-eval/sgc-live/sgc-live-2026-11-28.md.",
+      "source_url": "https://gosgc.com/card-grading/services-pricing",
+      "checked_date": "2026-11-28",
+      "verified": true
+    },
+    {
+      "grader": "SGC",
+      "tier": "Oversized Standard (max $3,500)",
+      "price_usd": 135,
+      "max_declared_value_usd": 3500,
+      "turnaround": "40+ business days",
+      "notes": "Oversized cards (official page: larger than 3.5\" x 5.5\"). Not auto-selectable for standard-size cards. Standard service only on the live table. live 2026-11-28, official gosgc.com browser capture (~10:15 AM America/Detroit). See grading-eval/sgc-live/sgc-live-2026-11-28.md.",
+      "source_url": "https://gosgc.com/card-grading/services-pricing",
+      "checked_date": "2026-11-28",
+      "verified": true
+    },
+    {
+      "grader": "SGC",
+      "tier": "Oversized Standard (max $7,500)",
+      "price_usd": 250,
+      "max_declared_value_usd": 7500,
+      "turnaround": "40+ business days",
+      "notes": "Oversized cards (official page: larger than 3.5\" x 5.5\"). Not auto-selectable for standard-size cards. Standard service only on the live table. live 2026-11-28, official gosgc.com browser capture (~10:15 AM America/Detroit). See grading-eval/sgc-live/sgc-live-2026-11-28.md.",
+      "source_url": "https://gosgc.com/card-grading/services-pricing",
+      "checked_date": "2026-11-28",
+      "verified": true
+    },
+    {
+      "grader": "SGC",
+      "tier": "Oversized Standard (max $20,000)",
+      "price_usd": 500,
+      "max_declared_value_usd": 20000,
+      "turnaround": "40+ business days",
+      "notes": "Oversized cards (official page: larger than 3.5\" x 5.5\"). Not auto-selectable for standard-size cards. Standard service only on the live table. live 2026-11-28, official gosgc.com browser capture (~10:15 AM America/Detroit). See grading-eval/sgc-live/sgc-live-2026-11-28.md.",
+      "source_url": "https://gosgc.com/card-grading/services-pricing",
+      "checked_date": "2026-11-28",
+      "verified": true
+    },
+    {
+      "grader": "SGC",
+      "tier": "Oversized Standard (max $50,000)",
+      "price_usd": 1000,
+      "max_declared_value_usd": 50000,
+      "turnaround": "40+ business days",
+      "notes": "Oversized cards (official page: larger than 3.5\" x 5.5\"). Not auto-selectable for standard-size cards. Standard service only on the live table. live 2026-11-28, official gosgc.com browser capture (~10:15 AM America/Detroit). See grading-eval/sgc-live/sgc-live-2026-11-28.md.",
+      "source_url": "https://gosgc.com/card-grading/services-pricing",
+      "checked_date": "2026-11-28",
+      "verified": true
+    },
+    {
+      "grader": "SGC",
+      "tier": "Oversized Standard (max $100,000)",
+      "price_usd": 2000,
+      "max_declared_value_usd": 100000,
+      "turnaround": "40+ business days",
+      "notes": "Oversized cards (official page: larger than 3.5\" x 5.5\"). Not auto-selectable for standard-size cards. Standard service only on the live table. live 2026-11-28, official gosgc.com browser capture (~10:15 AM America/Detroit). See grading-eval/sgc-live/sgc-live-2026-11-28.md.",
+      "source_url": "https://gosgc.com/card-grading/services-pricing",
+      "checked_date": "2026-11-28",
+      "verified": true
+    },
+    {
+      "grader": "SGC",
+      "tier": "Oversized Standard ($100,000+)",
+      "price_usd": 3750,
+      "max_declared_value_usd": null,
+      "turnaround": "40+ business days",
+      "notes": "Official add-on: +$375 per additional $10,000 over $100,000. price_usd is the $3,750 base. Not auto-selectable for standard-size cards. Oversized cards (official page: larger than 3.5\" x 5.5\"). Not auto-selectable for standard-size cards. Standard service only on the live table. live 2026-11-28, official gosgc.com browser capture (~10:15 AM America/Detroit). See grading-eval/sgc-live/sgc-live-2026-11-28.md.",
+      "source_url": "https://gosgc.com/card-grading/services-pricing",
+      "checked_date": "2026-11-28",
+      "verified": true
+    },
+    {
+      "grader": "SGC",
+      "tier": "Oversized Reholder Standard (max $1,500)",
+      "price_usd": 100,
+      "max_declared_value_usd": 1500,
+      "turnaround": "40+ business days",
+      "notes": "Oversized reholders, not a raw standard-size grading fee and not auto-selectable for standard-size cards. live 2026-11-28, official gosgc.com browser capture (~10:15 AM America/Detroit). See grading-eval/sgc-live/sgc-live-2026-11-28.md.",
+      "source_url": "https://gosgc.com/card-grading/services-pricing",
+      "checked_date": "2026-11-28",
+      "verified": true
+    },
+    {
+      "grader": "SGC",
+      "tier": "Oversized Reholder Standard (max $3,500)",
+      "price_usd": 135,
+      "max_declared_value_usd": 3500,
+      "turnaround": "40+ business days",
+      "notes": "Oversized reholders, not a raw standard-size grading fee and not auto-selectable for standard-size cards. live 2026-11-28, official gosgc.com browser capture (~10:15 AM America/Detroit). See grading-eval/sgc-live/sgc-live-2026-11-28.md.",
+      "source_url": "https://gosgc.com/card-grading/services-pricing",
+      "checked_date": "2026-11-28",
+      "verified": true
+    },
+    {
+      "grader": "SGC",
+      "tier": "Oversized Reholder Standard ($3,500+)",
+      "price_usd": 250,
+      "max_declared_value_usd": null,
+      "turnaround": "40+ business days",
+      "notes": "Live table lists $250 for oversized reholders over $3,500. max_declared_value_usd is null. Not auto-selectable for standard-size cards. Oversized reholders, not a raw standard-size grading fee and not auto-selectable for standard-size cards. live 2026-11-28, official gosgc.com browser capture (~10:15 AM America/Detroit). See grading-eval/sgc-live/sgc-live-2026-11-28.md.",
+      "source_url": "https://gosgc.com/card-grading/services-pricing",
+      "checked_date": "2026-11-28",
+      "verified": true
     }
   ],
   "scales": {
@@ -473,25 +769,196 @@
     },
     "SGC": {
       "grader": "SGC",
-      "numeric_steps": null,
-      "has_half_grades": null,
-      "has_9_5": null,
-      "labels_at_10": null,
-      "pristine_10": "UNVERIFIED",
-      "gem_mint_10": "UNVERIFIED",
-      "perfect_10": "UNVERIFIED",
-      "gold_label_10": "UNVERIFIED",
-      "subgrades": "UNVERIFIED",
-      "subgrades_offered": null,
-      "centering": "UNVERIFIED",
-      "verified": false,
-      "source_url": "https://gosgc.com/",
-      "recheck_urls": [
-        "https://gosgc.com/card-grading/services-pricing",
-        "https://gosgc.com/"
+      "numeric_steps": [
+        1,
+        1.5,
+        2,
+        2.5,
+        3,
+        3.5,
+        4,
+        4.5,
+        5,
+        5.5,
+        6,
+        6.5,
+        7,
+        7.5,
+        8,
+        8.5,
+        9,
+        9.5,
+        10
       ],
+      "has_half_grades": true,
+      "has_9_5": true,
+      "half_grade_notes": "The live official scale page lists half grades 1.5 through 9.5 (Mint+). SGC states that it uses a scale which eliminates the grades known as “tweeners,” and that the descriptions are guidelines; other factors may contribute to the final assigned grade even if not specifically noted.",
+      "labels_at_10": [
+        "10 PRI Pristine",
+        "10 GM Gem"
+      ],
+      "pristine_10": "Official quality name: Pristine (button label 10 PRI). Live official wording: a “virtually flawless” card. 50/50 centering, crisp focus, four sharp corners+, free of stains, no breaks in surface gloss, no print or refractor lines, and no visible wear under magnification.",
+      "gem_mint_10": "Official quality name: Gem (button label 10 GM). Live official wording (browser capture): 55/45 or better centering, sharp focus, four sharp corners, no visible wear; a slight print spot under close scrutiny is allowed.",
+      "perfect_10": null,
+      "gold_label_10": "The words “Gold Label” do not appear on the live official scale page (https://gosgc.com/card-grading/scale, 2026-11-28). Not recorded here as an official grade name. Treat as UNVERIFIED official terminology.",
+      "subgrades": "The live official scale page does not offer or describe numeric subgrades.",
+      "subgrades_offered": false,
+      "centering": {
+        "pristine_10": "50/50",
+        "gem_mint_10": "55/45 or better",
+        "mint_9": "60/40",
+        "nm_mt_plus_8_5": "65/35",
+        "nm_mt_8": "65/35",
+        "nm_plus_7_5": "70/30",
+        "nrmt_7": "70/30",
+        "ex_nm_6": "75/25",
+        "ex_5": "80/20",
+        "vg_ex_4": "85/15",
+        "vg_3": "90/10",
+        "good_2": "90/10",
+        "fair_1_5": "90/10",
+        "note": "The live official scale page publishes a single centering ratio per grade and does not label front vs back. A separate reverse-side tolerance is UNVERIFIED because it is not published. Half-grade plus steps (6.5, 5.5, 4.5, 3.5, 2.5) and Poor 1 have no centering figure in the live capture. 9.5 Mint+ has no published centering figure."
+      },
+      "grades": [
+        {
+          "grade": 10,
+          "label": "10 PRI",
+          "quality": "Pristine",
+          "notes": "50/50 centering; virtually flawless; no visible wear under magnification; four sharp corners+ (mark not footnoted in the captured 10 PRI view)."
+        },
+        {
+          "grade": 10,
+          "label": "10 GM",
+          "quality": "Gem",
+          "notes": "55/45 or better; slight print spot under close scrutiny allowed; no visible wear."
+        },
+        {
+          "grade": 9.5,
+          "label": "9.5",
+          "quality": "Mint+",
+          "notes": "Appears Gem at first glance; tiny flaw(s)."
+        },
+        {
+          "grade": 9,
+          "label": "9",
+          "quality": "Mint",
+          "notes": "60/40 centering."
+        },
+        {
+          "grade": 8.5,
+          "label": "8.5",
+          "quality": "NM/MT+",
+          "notes": "65/35 centering."
+        },
+        {
+          "grade": 8,
+          "label": "8",
+          "quality": "NM/MT",
+          "notes": "65/35 centering."
+        },
+        {
+          "grade": 7.5,
+          "label": "7.5",
+          "quality": "NM+",
+          "notes": "70/30 centering."
+        },
+        {
+          "grade": 7,
+          "label": "7",
+          "quality": "NRMT",
+          "notes": "70/30 centering."
+        },
+        {
+          "grade": 6.5,
+          "label": "6.5",
+          "quality": "EX/NM+",
+          "notes": "No centering figure in the live capture."
+        },
+        {
+          "grade": 6,
+          "label": "6",
+          "quality": "EX/NM",
+          "notes": "75/25 centering."
+        },
+        {
+          "grade": 5.5,
+          "label": "5.5",
+          "quality": "EX+",
+          "notes": "No centering figure in the live capture."
+        },
+        {
+          "grade": 5,
+          "label": "5",
+          "quality": "EX",
+          "notes": "80/20 centering."
+        },
+        {
+          "grade": 4.5,
+          "label": "4.5",
+          "quality": "VG/EX+",
+          "notes": "No centering figure in the live capture."
+        },
+        {
+          "grade": 4,
+          "label": "4",
+          "quality": "VG/EX",
+          "notes": "85/15 centering."
+        },
+        {
+          "grade": 3.5,
+          "label": "3.5",
+          "quality": "VG+",
+          "notes": "No centering figure in the live capture."
+        },
+        {
+          "grade": 3,
+          "label": "3",
+          "quality": "VG",
+          "notes": "90/10 centering."
+        },
+        {
+          "grade": 2.5,
+          "label": "2.5",
+          "quality": "Good+",
+          "notes": "No centering figure in the live capture."
+        },
+        {
+          "grade": 2,
+          "label": "2",
+          "quality": "Good",
+          "notes": "90/10 centering."
+        },
+        {
+          "grade": 1.5,
+          "label": "1.5",
+          "quality": "Fair",
+          "notes": "90/10 centering."
+        },
+        {
+          "grade": 1,
+          "label": "1",
+          "quality": "Poor",
+          "notes": "No centering figure in the live capture."
+        }
+      ],
+      "verified": true,
+      "source_url": "https://gosgc.com/card-grading/scale",
       "checked_date": "2026-11-28",
-      "notes": "UNVERIFIED: official SGC pages could not be read on 2026-11-28 (HTTP 500 / 403 Cloudflare). Pristine 10, Gold Label 10, Gem Mint 10, half grades, subgrades, and centering must be taken only from a successful official-page recheck. Do not use third-party blogs or search snippets."
+      "capture": "live",
+      "notes": "Gold Label wording is not on the live official scale page. Front vs back centering is not labeled. The “+” after “four sharp corners” on the 10 PRI description has no captured footnote. Official pop report (https://gosgc.com/pop-report) is public with reCAPTCHA; it was not scraped."
     }
+  },
+  "sgc_live_update": {
+    "checked_date": "2026-11-28",
+    "capture": "live",
+    "timezone": "America/Detroit",
+    "primary_source": "Browser capture of official gosgc.com pages, 2026-11-28 ~10:15 AM ET, recorded in grading-eval/sgc-live/sgc-live-2026-11-28.md",
+    "pages": [
+      "https://gosgc.com/card-grading/services-pricing",
+      "https://gosgc.com/card-grading/shipping-fees",
+      "https://gosgc.com/card-grading/scale",
+      "https://gosgc.com/pop-report"
+    ],
+    "wayback_note": "Most recent Wayback CDX captures of the pricing, scale, shipping, and service-level-update pages are dated 2026-09-10 15:42:51 / 15:40:52 / 15:43:03 UTC. Those captures are SPA/JavaScript shells and do not contain the fee or scale figures, so they cannot corroborate the live table."
   }
 }

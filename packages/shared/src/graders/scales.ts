@@ -4,15 +4,14 @@ import { DEFAULT_GRADER, GRADER_META, type GraderId } from "./ids";
 /**
  * Conservative Pristine threshold.
  *
- * An internal 10 maps to CGC Pristine 10 only when confidence is at least this
- * value AND predicted centering is not worse than 50/50. Below the threshold,
- * or with centering worse than 50/50, a 10 maps to CGC Gem Mint 10 (~55/45).
- *
- * SGC Pristine 10 and Gold Label 10 stay in scale data as unverified and are
- * never a predicted top grade until they verify.
+ * An internal 10 maps to CGC Pristine 10 / SGC 10 Pristine only when confidence
+ * is at least this value AND predicted centering is not worse than 50/50.
+ * Below the threshold, or with centering worse than 50/50, a 10 maps to
+ * CGC Gem Mint 10 (~55/45) / SGC 10 Gem (~55/45 or better).
  *
  * We never round *up* to a 10: only an internal grade >= 10 can land on 10.
  * CGC Perfect 10 is retired and is never assigned.
+ * "Gold Label" is not an official SGC grade name.
  */
 export const PRISTINE_CONFIDENCE_THRESHOLD = 0.9;
 
@@ -28,12 +27,12 @@ export type CompanyGradeTier = "standard" | "pristine";
 
 export type CompanyGrade = {
   grader: GraderId;
-  /** Numeric step on the company scale. Both Gem Mint 10 and Pristine 10 are 10. */
+  /** Numeric step on the company scale. Both Gem/Gem Mint 10 and Pristine 10 are 10. */
   step: number;
   tier: CompanyGradeTier;
-  /** Full hobby label, e.g. "PSA 10 GEM-MT", "CGC 10 Pristine". */
+  /** Full hobby label, e.g. "PSA 10 GEM-MT", "CGC 10 Pristine", "SGC 10 Gem". */
   label: string;
-  /** Short label used in verdict range copy, e.g. "PSA 9", "CGC 10 Pristine". */
+  /** Short label used in verdict range copy, e.g. "PSA 9", "SGC 10 Pristine". */
   shortLabel: string;
 };
 
@@ -48,16 +47,20 @@ export const CGC_GEM_MINT_CENTERING = "55/45";
 export const CGC_SUBGRADES_OFFERED = false;
 export const CGC_PERFECT_10_RETIRED = true;
 
-export type UnverifiedTopGrade = {
+export const SGC_PRISTINE_CENTERING = "50/50";
+export const SGC_GEM_CENTERING = "55/45";
+export const SGC_SUBGRADES_OFFERED = false;
+
+export type OfficialTopGrade = {
   grader: GraderId;
   label: string;
-  verified: false;
+  verified: boolean;
 };
 
-/** Kept in scale data; never shown as a predicted top grade while unverified. */
-export const SGC_UNVERIFIED_TOP_GRADES: UnverifiedTopGrade[] = [
-  { grader: "SGC", label: "Pristine 10", verified: false },
-  { grader: "SGC", label: "Gold Label 10", verified: false },
+/** Official SGC 10 labels. "Gold Label" is not a grade name. */
+export const SGC_TOP_GRADES: OfficialTopGrade[] = [
+  { grader: "SGC", label: "10 Pristine", verified: true },
+  { grader: "SGC", label: "10 Gem", verified: true },
 ];
 
 const PSA_NAMES: Record<string, string> = {
@@ -107,22 +110,22 @@ const SGC_NAMES: Record<string, string> = {
   "10": "Gem",
   "9.5": "Mint+",
   "9": "Mint",
-  "8.5": "NM-MT+",
-  "8": "NM-MT",
+  "8.5": "NM/MT+",
+  "8": "NM/MT",
   "7.5": "NM+",
-  "7": "NM",
-  "6.5": "EX-NM+",
-  "6": "EX-NM",
+  "7": "NRMT",
+  "6.5": "EX/NM+",
+  "6": "EX/NM",
   "5.5": "EX+",
   "5": "EX",
-  "4.5": "VG-EX+",
-  "4": "VG-EX",
+  "4.5": "VG/EX+",
+  "4": "VG/EX",
   "3.5": "VG+",
   "3": "VG",
-  "2.5": "GOOD+",
-  "2": "GOOD",
-  "1.5": "FAIR",
-  "1": "POOR",
+  "2.5": "Good+",
+  "2": "Good",
+  "1.5": "Fair",
+  "1": "Poor",
 };
 
 export const CGC_SCALE_RULES = {
@@ -143,7 +146,7 @@ function nameFor(grader: GraderId, step: number, tier: CompanyGradeTier): string
     return tier === "pristine" ? "Pristine" : "Gem Mint";
   }
   if (grader === "SGC" && step >= 10) {
-    return "Gem";
+    return tier === "pristine" ? "Pristine" : "Gem";
   }
   const key = String(step);
   if (grader === "CGC") return CGC_NAMES[key] ?? String(step);
@@ -194,17 +197,15 @@ function proven5050(centering?: CenteringEvidence | null): boolean {
 }
 
 /**
- * CGC Pristine 10 requires verified 50/50 centering and high confidence.
- * Centering worse than 50/50 never maps to Pristine, whatever the confidence.
- * Unknown centering is not proven 50/50, so it stays Gem Mint 10.
- * SGC Pristine / Gold Label stay unverified and are never predicted.
+ * CGC Pristine 10 / SGC 10 Pristine require verified 50/50 centering and high
+ * confidence. Centering worse than 50/50 never maps to Pristine, whatever the
+ * confidence. Unknown centering is not proven 50/50, so it stays Gem Mint / Gem.
  */
 export function canPredictPristine(
   grader: GraderId,
   confidence: number,
   centering?: CenteringEvidence | null,
 ): boolean {
-  if (grader === "SGC") return false;
   if (!GRADER_META[grader].hasPristine10) return false;
   if (centeringWorseThan5050(centering)) return false;
   if (confidence < PRISTINE_CONFIDENCE_THRESHOLD) return false;
@@ -220,15 +221,14 @@ export function canPredictPristine(
  * Top-tier handling (conservative):
  * - A 10 is assigned only when `internal >= 10`. Values in [9, 10) never round
  *   up to 10, even if 10 is the nearest PSA step.
- * - CGC Pristine 10 requires `internal >= 10`, confidence at the threshold,
- *   and centering that is not worse than 50/50 (proven 50/50). Otherwise a 10
- *   is CGC Gem Mint 10 (~55/45).
- * - SGC never predicts Pristine 10 or Gold Label 10 while those labels are
- *   unverified.
+ * - CGC Pristine 10 / SGC 10 Pristine require `internal >= 10`, confidence at
+ *   the threshold, and centering that is not worse than 50/50 (proven 50/50).
+ *   Otherwise a 10 is CGC Gem Mint 10 / SGC 10 Gem (~55/45).
  * - PSA has no 9.5; internal 9.5 (if ever produced) and (9, 10) snap to 9.
  * - CGC/SGC 9.5 is a valid step, so values in (9, 10) snap to 9.5 when that is
  *   the nearest step below 10. An internal 9 stays 9 (no upgrade to 9.5).
  * - CGC Perfect 10 is retired and is never assigned.
+ * - SGC has no "Gold Label" grade name.
  */
 export function mapInternalGrade(
   internal: number,

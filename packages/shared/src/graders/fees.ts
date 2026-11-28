@@ -110,8 +110,6 @@ export type FeePickUnverified = {
 
 export type FeePick = FeePickOk | FeePickUnverified;
 
-export const SGC_FEES_UNVERIFIED_COPY = "SGC fees not yet verified";
-
 function slugTier(_grader: GraderId, name: string): string {
   return name
     .toLowerCase()
@@ -125,9 +123,12 @@ function minCardsFor(record: GraderFeeRecord): number {
 }
 
 function appliesToStandardTradingCard(record: GraderFeeRecord): boolean {
-  if (/jumbo/i.test(record.tier)) return false;
-  if (/oversized/i.test(record.notes)) return false;
+  const blob = `${record.tier}\n${record.notes}`;
+  if (/jumbo/i.test(blob)) return false;
+  if (/oversized/i.test(blob)) return false;
+  if (/reholder/i.test(blob)) return false;
   if (/not the standard-size/i.test(record.notes)) return false;
+  if (/not auto-selectable for standard-size/i.test(record.notes)) return false;
   return true;
 }
 
@@ -166,8 +167,8 @@ export const GRADER_FEE_TIERS: Record<GraderId, FeeTier[]> = {
 /** PSA catalog including unverified high-value rows. Never auto-pick those. */
 export const FEE_TIERS: FeeTier[] = GRADER_FEE_TIERS.PSA;
 
+/** Generic copy for any grader whose auto-pickable fees are unverified. */
 export function feesUnverifiedCopy(grader: GraderId): string {
-  if (grader === "SGC") return SGC_FEES_UNVERIFIED_COPY;
   return `${grader} fees not yet verified`;
 }
 

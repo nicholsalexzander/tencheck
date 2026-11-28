@@ -11,7 +11,6 @@ import {
   GRADER_FEES_FILE,
   GRADER_MEMBERSHIP,
   GRADER_SHIPPING,
-  SGC_FEES_UNVERIFIED_COPY,
   autoSelectableTiers,
   feesUnverifiedCopy,
   pickFeeTier,
@@ -58,7 +57,7 @@ describe("grader-fees.json source", () => {
   it("never auto-picks Jumbo or unverified rows", () => {
     expect(autoSelectableTiers("CGC").some((tier) => /jumbo/i.test(tier.name))).toBe(false);
     expect(autoSelectableTiers("PSA").every((tier) => tier.verified)).toBe(true);
-    expect(autoSelectableTiers("SGC")).toEqual([]);
+    expect(autoSelectableTiers("SGC").every((tier) => tier.verified)).toBe(true);
   });
 });
 
@@ -103,6 +102,7 @@ describe("tier selection by declared value", () => {
     expect(result.feeStatus).toBe("unverified");
     expect(result.tier).toBeNull();
     expect(result.exceedsPreviewCaps).toBe(true);
+    expect(feesUnverifiedCopy("PSA")).toBe("PSA fees not yet verified");
   });
 
   it("picks the cheapest eligible CGC verified standard-card tier", () => {
@@ -120,13 +120,48 @@ describe("tier selection by declared value", () => {
     expect(pickFeeTier(100001, "CGC").tier?.id).toBe("unlimited-value");
     expect(pickFeeTier(100001, "CGC").tier?.feeUsd).toBe(1300.01);
   });
+});
 
-  it("does not invent an SGC fee while the company is unverified", () => {
-    const result = pickFeeTier(40, "SGC");
-    expect(result.feeStatus).toBe("unverified");
-    expect(result.tier).toBeNull();
-    expect(result.exceedsPreviewCaps).toBe(false);
-    expect(feesUnverifiedCopy("SGC")).toBe("SGC fees not yet verified");
-    expect(SGC_FEES_UNVERIFIED_COPY).toBe("SGC fees not yet verified");
+describe("SGC verified auto-select", () => {
+  it("keeps all 27 SGC tiers verified:true in the catalog", () => {
+    expect(GRADER_FEE_TIERS.SGC).toHaveLength(27);
+    expect(GRADER_FEE_TIERS.SGC.every((tier) => tier.verified)).toBe(true);
+  });
+
+  it("picks Standard $50 at $1,000, $85 at $2,000, and Expedited only at $5,000", () => {
+    const at1000 = pickFeeTier(1000, "SGC");
+    expect(at1000.feeStatus).toBe("ok");
+    expect(at1000.tier?.feeUsd).toBe(50);
+    expect(at1000.tier?.name).toBe("Standard Size Standard (max $1,500)");
+    expect(at1000.tier?.max_declared_value_usd).toBe(1500);
+
+    const at2000 = pickFeeTier(2000, "SGC");
+    expect(at2000.feeStatus).toBe("ok");
+    expect(at2000.tier?.feeUsd).toBe(85);
+    expect(at2000.tier?.name).toBe("Standard Size Standard (max $3,500)");
+    expect(at2000.tier?.max_declared_value_usd).toBe(3500);
+
+    const at5000 = pickFeeTier(5000, "SGC");
+    expect(at5000.feeStatus).toBe("ok");
+    expect(at5000.tier?.feeUsd).toBe(250);
+    expect(at5000.tier?.name).toBe("Standard Size Expedited (max $7,500)");
+    expect(at5000.tier?.name).toMatch(/Expedited/);
+  });
+
+  it("never auto-selects oversized or reholder records", () => {
+    const auto = autoSelectableTiers("SGC");
+    expect(auto.length).toBeGreaterThan(0);
+    expect(auto.every((tier) => !/oversized/i.test(tier.name))).toBe(true);
+    expect(auto.every((tier) => !/reholder/i.test(tier.name))).toBe(true);
+    expect(auto.every((tier) => !/oversized/i.test(tier.notes))).toBe(true);
+    expect(auto.every((tier) => !/reholder/i.test(tier.notes))).toBe(true);
+    expect(GRADER_FEE_TIERS.SGC.some((tier) => /oversized/i.test(tier.name))).toBe(true);
+    expect(GRADER_FEE_TIERS.SGC.some((tier) => /reholder/i.test(tier.name))).toBe(true);
+    for (const declared of [1000, 2000, 5000, 100_000]) {
+      const picked = pickFeeTier(declared, "SGC").tier;
+      expect(picked).not.toBeNull();
+      expect(picked!.name).not.toMatch(/oversized/i);
+      expect(picked!.name).not.toMatch(/reholder/i);
+    }
   });
 });

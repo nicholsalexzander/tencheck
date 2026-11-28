@@ -178,8 +178,10 @@ describe("scan API integration", () => {
       back: tinyPng(48, 68, 100),
     });
     expect(result.grader).toBe("SGC");
-    expect(result.verdict.headline).toBe("SGC fees not yet verified");
-    expect(result.verdict.feeStatus).toBe("unverified");
+    expect(result.verdict.headline).toMatch(/SGC fee/);
+    expect(result.verdict.feeStatus).toBe("ok");
+    expect(result.verdict.fee.tier?.feeUsd).toBeGreaterThan(0);
     expect(result.validation).toBe("unvalidated");
+    expect(result.official_graded_sample_count).toBeLessThan(30);
   });
 });

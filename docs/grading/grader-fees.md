@@ -6,6 +6,8 @@ Machine-readable companion: [`grader-fees.json`](grader-fees.json). Prices are l
 
 Recheck vs [`price-sources.md`](./price-sources.md) (filed 2026-11-27): PSA **Value**, **Standard**, and **Priority** prices, maximum insured values, and turnaround windows on the official pricing page were unchanged on 2026-11-28. Higher-tier **names** and some max values / turnarounds were still not visible in the extracted official pricing-page text, same as the 11/27 memo.
 
+SGC fees and the official scale were verified later the same day from a live browser capture of gosgc.com (~10:15 AM America/Detroit). Curl/WebFetch of those pages still received Cloudflare 403s; the live capture is the source of the verified SGC numbers. Residual SGC gaps are listed in the SGC section and in [`sgc-research.md`](sgc-research.md).
+
 ---
 
 ## PSA (Professional Sports Authenticator)
@@ -121,16 +123,115 @@ Numeric steps: 1, 1.5, …, 9, **9.5**, 10. A numeric 10 is ambiguous until `gra
 
 ## SGC (Sportscard Guaranty)
 
-**All SGC fees, max declared values, turnarounds, TCG vs sports differences, membership or account rules, grade-scale definitions (including Pristine 10 / Gold Label 10 vs Gem Mint 10), half-grade policy, centering tolerances, and subgrade offerings are UNVERIFIED as of 2026-11-28.**
+Primary source: **live** official pages, browser capture 2026-11-28 ~10:15 AM America/Detroit, recorded in [`sgc-live/sgc-live-2026-11-28.md`](sgc-live/sgc-live-2026-11-28.md). Curl and WebFetch of gosgc.com on the same date still returned HTTP 403 Cloudflare challenges, so the live browser session is the verification path. Archive.org captures and other official URLs are used only to fill gaps or to record what could not be corroborated; see [`sgc-research.md`](sgc-research.md).
 
-Reason: official pages could not be read. https://gosgc.com/card-grading/services-pricing returned HTTP 500 (WebFetch) or HTTP 403 Cloudflare (direct fetch). The gosgc.com homepage also returned 500. Other probed official paths returned 403. No official SGC number is restated here, and third-party blogs or search snippets were **not** used as sources.
+### Trading-card submission tiers
 
-Recheck, in a full browser session, at least:
+Official page: https://gosgc.com/card-grading/services-pricing (heading **STANDARD SERVICES AND PRICING**). Speeds are **STANDARD (40+ DAY)** and **EXPEDITED (2–3 DAY)**, estimated business days. A hyphen means the service is not offered at that declared-value cap. Turnaround begins once the order is unboxed and logged. Crossovers submitted without a minimum grade take longer. Crossover price equals raw grading. No membership fee, submission minimum, or separate TCG price was shown on this live page.
 
-- https://gosgc.com/card-grading/services-pricing
-- https://gosgc.com/ (follow official grading, services, help, or FAQ links from there)
+**Standard size — raw card grading, crossovers, and reviews** (verified, live 2026-11-28)
 
-Until that recheck succeeds, the app must not display an SGC fee, turnaround, or scale definition as a verified number. Show SGC as **unvalidated / UNVERIFIED**, and do not use it in a submit-or-don’t verdict that depends on a fee.
+| Max declared value | Standard (40+ business days) | Expedited (2–3 business days) | Verified | Source |
+| ---: | ---: | ---: | --- | --- |
+| $1,500 | $50 | not offered | yes | [services-pricing](https://gosgc.com/card-grading/services-pricing) |
+| $3,500 | $85 | $150 | yes | same |
+| $7,500 | not offered | $250 | yes | same |
+| $20,000 | not offered | $500 | yes | same |
+| $50,000 | not offered | $1,000 | yes | same |
+| $100,000 | not offered | $2,000 | yes | same |
+| $100,000+ | not offered | $3,750 + $375 per additional $10,000 over $100,000 | yes (base and footnote). Treatment of partial $10,000 increments is not published. | same |
+
+**Reholders** (already in an SGC holder; verified, live 2026-11-28)
+
+| Max declared value | Standard (40+ business days) | Expedited (2–3 business days) |
+| ---: | ---: | ---: |
+| $3,500 | $50 | $100 |
+| $7,500 | $75 | $150 |
+| $50,000 | not offered | $200 |
+| $100,000 | not offered | $250 |
+| $250,000 | not offered | $500 |
+| $500,000 | not offered | $1,000 |
+| $500,000+ | not offered | $1,001 base (no official overage formula was shown) |
+
+**Oversized** (official page: larger than 3.5" × 5.5"). Standard service only. **Not auto-selectable for standard-size cards.**
+
+| Max declared value | Standard (40+ business days) |
+| ---: | ---: |
+| $1,500 | $100 |
+| $3,500 | $135 |
+| $7,500 | $250 |
+| $20,000 | $500 |
+| $50,000 | $1,000 |
+| $100,000 | $2,000 |
+| $100,000+ | $3,750 + $375 per additional $10,000 over $100,000 |
+
+**Oversized reholders** (not auto-selectable for standard-size cards): $100 up to $1,500; $135 up to $3,500; $250 over $3,500. Standard service, 40+ business days.
+
+### Membership and account
+
+No paid membership, club price, or submission minimum appeared on the live fees pages. A **Login** and **Start New Submission** control are visible on gosgc.com, so an account may be used to submit; whether a free login is strictly required is not spelled out on the captured fees pages.
+
+### Shipping (ground domestic only, verified live)
+
+Official page: https://gosgc.com/card-grading/shipping-fees. The live capture opened the **STD. GROUND** tab only. Other visible tabs — **STD. 2 Day & Overnight**, **O/S Ground**, and **STD. INT'L** — were not opened, so those amounts are **UNVERIFIED**.
+
+Standard-size ground domestic (live 2026-11-28):
+
+| Item count | FedEx Ground or USPS under $10,000 | USPS Priority under $2,000 |
+| --- | ---: | ---: |
+| 1–5 | $25 | $15 |
+| 6–20 | $30 | $25 |
+| 21–30 | $35 (a) | $30 (a) |
+
+(a) For each item over 30, add $0.50 per item. Packages valued between $10,001 and $250,000 add a $40 surcharge. Packages valued at $250,000 or over: email support@gosgc.com to coordinate special shipping; **that price is not published**. FedEx Ground times vary by region; FedEx prices include residential delivery; all packages are sent with signature confirmation.
+
+### Grade scale
+
+Official page: https://gosgc.com/card-grading/scale (live 2026-11-28). SGC states that it uses a scale which eliminates the grades known as “tweeners,” and that these descriptions are **guidelines**; other factors may contribute to the final assigned grade even if not specifically noted. Half grades are official, including **9.5 Mint+**. There is **no 9.5-equivalent gap** like PSA’s missing 9.5. Numeric 10 is split into two official labels.
+
+| Grade | Official label / quality | Official points (live page) | Verified |
+| ---: | --- | --- | --- |
+| 10 | **10 PRI / Pristine** | A “virtually flawless” card. **50/50** centering, crisp focus, **four sharp corners+**, free of stains, no breaks in surface gloss, no print or refractor lines, and no visible wear under magnification. | yes |
+| 10 | **10 GM / Gem** | **55/45 or better** centering, sharp focus, four sharp corners, no visible wear; a slight print spot under close scrutiny is allowed. | yes |
+| 9.5 | Mint+ | Appears Gem at first glance; tiny flaw(s). No published centering figure. | yes |
+| 9 | Mint | 60/40 | yes |
+| 8.5 | NM/MT+ | 65/35 | yes |
+| 8 | NM/MT | 65/35 | yes |
+| 7.5 | NM+ | 70/30 | yes |
+| 7 | NRMT | 70/30 | yes |
+| 6.5 | EX/NM+ | No centering figure in the live capture | yes (label); centering not published |
+| 6 | EX/NM | 75/25 | yes |
+| 5.5 | EX+ | No centering figure in the live capture | yes (label) |
+| 5 | EX | 80/20 | yes |
+| 4.5 | VG/EX+ | No centering figure in the live capture | yes (label) |
+| 4 | VG/EX | 85/15 | yes |
+| 3.5 | VG+ | No centering figure in the live capture | yes (label) |
+| 3 | VG | 90/10 | yes |
+| 2.5 | Good+ | No centering figure in the live capture | yes (label) |
+| 2 | Good | 90/10 | yes |
+| 1.5 | Fair | 90/10 | yes |
+| 1 | Poor | No centering figure in the live capture | yes (label) |
+
+**Gold Label:** the words “Gold Label” **do not appear** on the live official scale page. That phrase is **UNVERIFIED** as official grade terminology and is not used as a `grade_label` value unless a later official page defines it.
+
+**Centering:** the live page publishes a **single ratio** per grade and does **not** label front vs back. A separate reverse-side tolerance is **UNVERIFIED** because it is not published.
+
+**Corners mark:** the live 10 PRI description reads “four sharp corners+”. No footnote defining the “+” (or any asterisk) was visible in the captured 10 PRI view, so the meaning of that mark is **UNVERIFIED**.
+
+**Subgrades:** not offered or described on the live official scale page.
+
+Numeric steps used in the eval harness: 1, 1.5, …, 9, **9.5**, 10. A numeric 10 is ambiguous until `grade_label` distinguishes 10 PRI / Pristine from 10 GM / Gem.
+
+### Residual UNVERIFIED items (SGC)
+
+- Amounts on the unopened shipping tabs (STD. 2 Day & Overnight, O/S Ground, STD. INT'L). The tabs themselves are public.
+- Special shipping pricing for packages valued at $250,000 or over (quoted on request).
+- Whether `/card-grading/tcg-services-pricing` still exists and differs from the standard table (last Wayback capture 2026-01-14 14:29:13 UTC; not opened live).
+- Official meaning of “four sharp corners+”; front vs back centering; “Gold Label” as official wording.
+- Reholder $500,000+ overage formula, if any, beyond the $1,001 base.
+- Treatment of partial $10,000 increments in the $100,000+ raw/oversized footnote.
+
+Wayback: the most recent official captures of the pricing, scale, shipping, and `service-level-update-2026-09-02` pages are dated **2026-09-10 15:42:51 / 15:40:52 / 15:43:03 UTC** (11:42:51 / 11:40:52 / 11:43:03 AM America/Detroit). Those captures are JavaScript application shells and **do not contain the fee or scale figures**, so they cannot corroborate the live table.
 
 ---
 

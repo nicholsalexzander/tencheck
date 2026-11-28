@@ -59,6 +59,9 @@ describe("valueAtCompanyGrade", () => {
     );
     expect(valueAtCompanyGrade(mapInternalGrade(9.5, "CGC"), griffin)).toBe(70);
     expect(valueAtCompanyGrade(mapInternalGrade(10, "SGC", 0.9), griffin)).toBe(220);
+    expect(
+      valueAtCompanyGrade(mapInternalGrade(10, "SGC", 0.9, { worseSidePercent: 50 }), griffin),
+    ).toBe(300);
     expect(valueAtCompanyGrade(mapInternalGrade(8, "SGC"), griffin)).toBe(40);
   });
 });
@@ -201,7 +204,7 @@ describe("computeVerdict per company", () => {
     expect(v.reason).not.toMatch(/\bEconomy\b/);
   });
 
-  it("does not invent an SGC fee and uses the exact unverified copy", () => {
+  it("uses SGC fees, shipping, and labels now that fees are verified", () => {
     const v = computeVerdict({
       estimate: estimate(8, 9, 0.8),
       values: griffin,
@@ -210,13 +213,16 @@ describe("computeVerdict per company", () => {
     expect(v.grader).toBe("SGC");
     expect(v.valueAtLowUsd).toBe(40);
     expect(v.valueAtHighUsd).toBe(55);
-    expect(v.feeStatus).toBe("unverified");
-    expect(v.fee.tier).toBeNull();
-    expect(v.headline).toBe("SGC fees not yet verified");
-    expect(v.reason).toBe("SGC fees not yet verified");
-    expect(v.kind).toBe("borderline");
+    expect(v.feeStatus).toBe("ok");
+    expect(v.fee.tier?.feeUsd).toBe(50);
+    expect(v.fee.tier?.name).toBe("Standard Size Standard (max $1,500)");
+    expect(v.shipping.estimateUsd).toBe(16);
+    expect(v.totalCostUsd).toBe(66);
+    expect(v.headline).toMatch(/after the \$50\.00 SGC fee \+ ~\$16 shipping/);
     expect(v.rangeNote).toMatch(/at SGC 8/);
     expect(v.rangeNote).toMatch(/at SGC 9/);
+    expect(v.headline).not.toMatch(/Gold Label/i);
+    expect(v.reason).not.toMatch(/Gold Label/i);
     expect(v.disclaimer).toBe(DISCLAIMER);
   });
 

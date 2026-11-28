@@ -9,7 +9,7 @@ import {
   CGC_SCALE_RULES,
   CGC_SUBGRADES_OFFERED,
   PRISTINE_CONFIDENCE_THRESHOLD,
-  SGC_UNVERIFIED_TOP_GRADES,
+  SGC_TOP_GRADES,
   canPredictPristine,
   companyGrade,
   isPerfect10Label,
@@ -128,27 +128,47 @@ describe("CGC verified scale rules", () => {
   });
 });
 
-describe("SGC unverified top grades", () => {
-  it("keeps Pristine 10 and Gold Label 10 in scale data flagged unverified", () => {
-    expect(SGC_UNVERIFIED_TOP_GRADES).toEqual([
-      { grader: "SGC", label: "Pristine 10", verified: false },
-      { grader: "SGC", label: "Gold Label 10", verified: false },
+describe("SGC official scale", () => {
+  it("uses 10 Pristine and 10 Gem as separate labels and never Gold Label", () => {
+    expect(SGC_TOP_GRADES).toEqual([
+      { grader: "SGC", label: "10 Pristine", verified: true },
+      { grader: "SGC", label: "10 Gem", verified: true },
     ]);
-    expect(bundled.scales.SGC.pristine_10).toBe("UNVERIFIED");
-    expect(bundled.scales.SGC.gold_label_10).toBe("UNVERIFIED");
-  });
-
-  it("never predicts SGC Pristine 10 or Gold Label 10", () => {
+    expect(GRADER_META.SGC.hasPristine10).toBe(true);
+    expect(GRADER_META.SGC.hasNineFive).toBe(true);
+    expect(bundled.scales.SGC.has_9_5).toBe(true);
+    expect(bundled.scales.SGC.verified).toBe(true);
     const gem = mapInternalGrade(10, "SGC", 0.5);
     expect(gem.tier).toBe("standard");
     expect(gem.label).toBe("SGC 10 Gem");
-    const stillGem = mapInternalGrade(10, "SGC", 0.99, { worseSidePercent: 50 });
-    expect(stillGem.tier).toBe("standard");
-    expect(stillGem.label).toBe("SGC 10 Gem");
-    expect(stillGem.label).not.toMatch(/Pristine/);
-    expect(stillGem.label).not.toMatch(/Gold Label/);
-    expect(canPredictPristine("SGC", 1, { worseSidePercent: 50 })).toBe(false);
-    expect(GRADER_META.SGC.hasPristine10).toBe(false);
+    const pristine = mapInternalGrade(10, "SGC", 0.99, { worseSidePercent: 50 });
+    expect(pristine.tier).toBe("pristine");
+    expect(pristine.label).toBe("SGC 10 Pristine");
+    expect(pristine.shortLabel).toBe("SGC 10 Pristine");
+    expect(canPredictPristine("SGC", 1, { worseSidePercent: 50 })).toBe(true);
+    for (const label of [
+      gem.label,
+      pristine.label,
+      labelForGrade(10, "SGC"),
+      labelForGrade(9.5, "SGC"),
+      companyGrade("SGC", 10, "pristine").label,
+    ]) {
+      expect(label).not.toMatch(/Gold Label/i);
+    }
+  });
+
+  it("treats SGC 9.5 as a valid step and never upgrades a 9", () => {
+    expect(stepsFor("SGC")).toContain(9.5);
+    expect(mapInternalGrade(9.5, "SGC").step).toBe(9.5);
+    expect(labelForGrade(9.5, "SGC")).toBe("SGC 9.5 Mint+");
+    expect(mapInternalGrade(9, "SGC").step).toBe(9);
+    expect(mapInternalGrade(9.7, "SGC").step).toBe(9.5);
+  });
+
+  it("never maps SGC to Pristine when centering is worse than 50/50", () => {
+    const gem = mapInternalGrade(10, "SGC", 1, { worseSidePercent: 55 });
+    expect(gem.tier).toBe("standard");
+    expect(gem.label).toBe("SGC 10 Gem");
   });
 });
 
@@ -178,6 +198,8 @@ describe("labels", () => {
     expect(labelForGrade(9, "CGC")).toBe("CGC 9 Mint");
     expect(labelForGrade(9.5, "CGC")).toBe("CGC 9.5 Mint+");
     expect(labelForGrade(9, "SGC")).toBe("SGC 9 Mint");
+    expect(labelForGrade(10, "SGC")).toBe("SGC 10 Gem");
+    expect(labelForGrade(10, "SGC", 0.95, { worseSidePercent: 50 })).toBe("SGC 10 Pristine");
   });
 });
 

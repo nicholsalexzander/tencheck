@@ -99,8 +99,7 @@ export default function ResultPage() {
     data.verdict.fee.feeStatus === "unverified" ||
     data.verdict.feeStatus === "unverified" ||
     !data.verdict.fee.tier;
-  const feeCopy =
-    grader === "SGC" ? "SGC fees not yet verified" : `${grader} fees not yet verified`;
+  const feeCopy = `${grader} fees not yet verified`;
   const feeLabel = feeUnverified
     ? feeCopy
     : `${grader} fee (declared up to ${money(data.verdict.fee.declaredUsd)})`;
