@@ -69,9 +69,6 @@ importers:
       '@types/react':
         specifier: ~19.1.10
         version: 19.1.17
-      babel-preset-expo:
-        specifier: ~54.0.12
-        version: 54.0.12(@babel/core@7.29.13)(@babel/runtime@7.29.15)(expo@54.0.38)(react-refresh@0.14.2)
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
