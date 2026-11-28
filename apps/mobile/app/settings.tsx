@@ -1,42 +1,52 @@
-import { APP_VERSION, DISCLAIMER } from "@tencheck/shared";
-import { Link } from "expo-router";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { APP_VERSION, DISCLAIMER, MOCK_PAYMENTS_LABEL, PREVIEW_GRADE_LABEL } from "@tencheck/shared";
+import { useRouter } from "expo-router";
+import { useEffect, useState } from "react";
+import { ScrollView, StyleSheet, Text } from "react-native";
+import { BackRow, Banner, Group, Row, Screen } from "../components/ui";
+import { apiBaseUrl, isPreviewMode } from "../lib/api";
+import { getEntitlement } from "../lib/scan";
+import { remainingLabel } from "../lib/ids";
+import { color, type } from "../lib/theme";
 
 export default function Settings() {
+  const router = useRouter();
+  const preview = isPreviewMode();
+  const [scansLine, setScansLine] = useState("…");
+
+  useEffect(() => {
+    void getEntitlement().then((e) => {
+      setScansLine(e.paid ? "TenCheck+ preview" : remainingLabel(e.scansRemaining, e.paid));
+    });
+  }, []);
+
   return (
-    <View style={styles.wrap}>
-      <Text style={styles.kicker}>SETTINGS</Text>
-      <Text style={styles.h1}>Preview controls</Text>
-      <Text style={styles.lede}>{DISCLAIMER}</Text>
-      <Text style={styles.tiny}>TenCheck {APP_VERSION}</Text>
-      <Link href="/feedback" asChild>
-        <Pressable style={styles.btn}>
-          <Text style={styles.btnText}>Send feedback</Text>
-        </Pressable>
-      </Link>
-      <Link href="/paywall" asChild>
-        <Pressable style={[styles.btn, styles.ghost]}>
-          <Text style={styles.ghostText}>Mock paywall</Text>
-        </Pressable>
-      </Link>
-    </View>
+    <Screen padded={false}>
+      <ScrollView contentContainerStyle={styles.scroll}>
+        <BackRow title="Settings" />
+        {preview ? <Banner>{PREVIEW_GRADE_LABEL}</Banner> : null}
+
+        <Group title="Account">
+          <Row label="Plan" value={scansLine} />
+          <Row label="Paywall" value={MOCK_PAYMENTS_LABEL} onPress={() => router.push("/paywall")} last />
+        </Group>
+
+        <Group title="Support">
+          <Row label="Send feedback" onPress={() => router.push("/feedback")} />
+          <Row label="Disclaimer" value="Required on results" last />
+        </Group>
+
+        <Group title="About">
+          <Row label="TenCheck" value={APP_VERSION} />
+          <Row label="API" value={preview ? "Preview mode" : apiBaseUrl() ?? "—"} last />
+        </Group>
+
+        <Text style={styles.disc}>{DISCLAIMER}</Text>
+      </ScrollView>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  wrap: { flex: 1, backgroundColor: "#0c0d10", padding: 24, gap: 12 },
-  kicker: { color: "#d4b56a", letterSpacing: 2 },
-  h1: { color: "#f3efe4", fontSize: 32, fontFamily: "Georgia" },
-  lede: { color: "#9a9486", lineHeight: 22 },
-  tiny: { color: "#9a9486", fontSize: 12 },
-  btn: {
-    backgroundColor: "#d4b56a",
-    padding: 14,
-    borderRadius: 999,
-    alignItems: "center",
-    marginTop: 8,
-  },
-  btnText: { color: "#1a1408", fontWeight: "700" },
-  ghost: { backgroundColor: "transparent", borderWidth: 1, borderColor: "#2c303a" },
-  ghostText: { color: "#f3efe4", fontWeight: "700" },
+  scroll: { paddingHorizontal: 20, paddingBottom: 40, gap: 20 },
+  disc: { ...type.caption, color: color.textTertiary, paddingHorizontal: 4 },
 });

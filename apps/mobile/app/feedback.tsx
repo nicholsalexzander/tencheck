@@ -1,8 +1,12 @@
 import { APP_VERSION, FEEDBACK_CATEGORIES } from "@tencheck/shared";
-import { useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import { api } from "../lib/api";
+import { BackRow, Banner, Button, ErrorCard, Screen } from "../components/ui";
+import { errorMessage } from "../lib/api";
+import { tapSuccess } from "../lib/haptics";
+import { submitFeedback } from "../lib/scan";
+import { color, fontFamily, radius, type } from "../lib/theme";
 
 const LABELS: Record<(typeof FEEDBACK_CATEGORIES)[number], string> = {
   bug: "Bug",
@@ -12,44 +16,42 @@ const LABELS: Record<(typeof FEEDBACK_CATEGORIES)[number], string> = {
 };
 
 export default function FeedbackScreen() {
+  const router = useRouter();
   const { scan_id } = useLocalSearchParams<{ scan_id?: string }>();
   const [message, setMessage] = useState("");
   const [category, setCategory] = useState<(typeof FEEDBACK_CATEGORIES)[number] | "">("");
   const [scanId, setScanId] = useState(typeof scan_id === "string" ? scan_id : "");
   const [status, setStatus] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const platform = Platform.OS === "ios" ? "ios" : Platform.OS === "android" ? "android" : "web";
 
   async function submit() {
-    const res = await api("/api/feedback", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        message,
-        category: category || null,
-        scan_id: scanId || null,
-        app_version: APP_VERSION,
-        platform,
-      }),
-    });
-    const json = (await res.json()) as { error?: string };
-    if (!res.ok) {
-      setStatus(json.error ?? "Could not send feedback");
-      return;
+    setBusy(true);
+    setError(null);
+    try {
+      await submitFeedback({ message, category, scanId, platform });
+      await tapSuccess();
+      setMessage("");
+      setStatus("Saved. No email is collected.");
+      setTimeout(() => router.back(), 900);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
     }
-    setMessage("");
-    setStatus("Saved in our database. No email is collected.");
   }
 
   return (
-    <View style={styles.wrap}>
-      <Text style={styles.kicker}>FEEDBACK</Text>
-      <Text style={styles.h1}>What should we know?</Text>
-      <Text style={styles.lede}>Stored in our feedback table. No email, no outside support tool.</Text>
+    <Screen>
+      <BackRow title="Feedback" />
+      <Text style={styles.title}>What should we know?</Text>
+      <Text style={type.body}>Stored in our feedback table. No email, no outside support tool.</Text>
       <TextInput
         style={styles.area}
         multiline
         placeholder="What happened?"
-        placeholderTextColor="#9a9486"
+        placeholderTextColor={color.textTertiary}
         value={message}
         onChangeText={setMessage}
       />
@@ -67,52 +69,51 @@ export default function FeedbackScreen() {
       <TextInput
         style={styles.input}
         placeholder="Optional scan id"
-        placeholderTextColor="#9a9486"
+        placeholderTextColor={color.textTertiary}
         value={scanId}
         onChangeText={setScanId}
       />
       <Text style={styles.tiny}>
         App version {APP_VERSION} · platform {platform}
       </Text>
-      <Pressable style={styles.btn} onPress={() => void submit()}>
-        <Text style={styles.btnText}>Submit feedback</Text>
-      </Pressable>
-      {status ? <Text style={styles.lede}>{status}</Text> : null}
-    </View>
+      <Button label="Submit feedback" loading={busy} disabled={!message.trim()} onPress={() => void submit()} />
+      {status ? <Banner tone="success">{status}</Banner> : null}
+      {error ? <ErrorCard message={error} onRetry={() => void submit()} /> : null}
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  wrap: { flex: 1, backgroundColor: "#0c0d10", padding: 20, gap: 12 },
-  kicker: { color: "#d4b56a", letterSpacing: 2 },
-  h1: { color: "#f3efe4", fontSize: 32, fontFamily: "Georgia" },
-  lede: { color: "#9a9486", lineHeight: 22 },
-  tiny: { color: "#9a9486", fontSize: 12 },
+  title: { ...type.title, marginBottom: 4 },
   area: {
     minHeight: 120,
-    borderColor: "#2c303a",
+    borderColor: color.border,
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: radius.md,
     padding: 12,
-    color: "#f3efe4",
+    color: color.text,
+    fontFamily,
     textAlignVertical: "top",
+    backgroundColor: color.bgCard,
   },
   input: {
-    borderColor: "#2c303a",
+    borderColor: color.border,
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: radius.md,
     padding: 12,
-    color: "#f3efe4",
+    color: color.text,
+    fontFamily,
+    backgroundColor: color.bgCard,
   },
   row: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  chip: { borderColor: "#2c303a", borderWidth: 1, borderRadius: 999, paddingVertical: 8, paddingHorizontal: 12 },
-  chipOn: { borderColor: "#d4b56a" },
-  chipText: { color: "#f3efe4" },
-  btn: {
-    backgroundColor: "#d4b56a",
-    padding: 14,
-    borderRadius: 999,
-    alignItems: "center",
+  chip: {
+    borderColor: color.border,
+    borderWidth: 1,
+    borderRadius: radius.pill,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
   },
-  btnText: { color: "#1a1408", fontWeight: "700" },
+  chipOn: { borderColor: color.accent, backgroundColor: color.accentDim },
+  chipText: { color: color.text, fontFamily, fontWeight: "600" },
+  tiny: { ...type.caption },
 });

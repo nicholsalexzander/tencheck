@@ -16,12 +16,20 @@ export const SAMPLE_PRICES_LABEL = "Sample prices, not live market data";
 
 export const MOCK_PAYMENTS_LABEL = "Preview mode, no real charge";
 
+/** Shown whenever the on-device stub grader runs instead of a live API. */
+export const PREVIEW_GRADE_LABEL = "Preview mode: sample grade, not a real AI grade";
+
 export const FREE_SCAN_LIMIT = 3;
 
 export const PLANS = {
   monthly: { id: "monthly" as const, priceUsd: 9.99, label: "$9.99/month" },
   annual: { id: "annual" as const, priceUsd: 79, label: "$79/year" },
 };
+
+export const ANNUAL_SAVINGS_USD = Math.round((PLANS.monthly.priceUsd * 12 - PLANS.annual.priceUsd) * 100) / 100;
+export const ANNUAL_SAVINGS_PERCENT = Math.round(
+  (1 - PLANS.annual.priceUsd / (PLANS.monthly.priceUsd * 12)) * 100,
+);
 
 export const STUB_MODEL_VERSION = "tencheck-stub-v0";
 export const VISION_MODEL_VERSION = "tencheck-vision-v0";

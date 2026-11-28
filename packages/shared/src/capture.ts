@@ -26,6 +26,13 @@ export const CAPTURE_TIPS = [
   },
 ] as const;
 
+/** Live viewfinder tips shown during capture (short, actionable). */
+export const LIVE_CAPTURE_TIPS = [
+  "Fill the frame",
+  "Avoid glare",
+  "Flat surface",
+] as const;
+
 export const CAPTURE_GUIDANCE_RESHOOT = [
   "Plain contrasting background",
   "Card out of sleeve and top-loader",

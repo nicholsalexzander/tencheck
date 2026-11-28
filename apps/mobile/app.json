@@ -35,8 +35,11 @@
       "expo-camera",
       "expo-image-picker"
     ],
-    "extra": {
-      "apiBaseUrl": "http://localhost:3000"
-    }
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "favicon": "./assets/icon.png"
+    },
+    "extra": {}
   }
 }

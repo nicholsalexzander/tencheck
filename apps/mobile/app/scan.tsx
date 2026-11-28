@@ -1,208 +1,199 @@
+import { LIVE_CAPTURE_TIPS, SAMPLE_CARDS } from "@tencheck/shared";
 import { CameraView, useCameraPermissions } from "expo-camera";
+import { LinearGradient } from "expo-linear-gradient";
 import * as ImagePicker from "expo-image-picker";
-import { CAPTURE_TIPS, SAMPLE_CARDS } from "@tencheck/shared";
 import { useRouter } from "expo-router";
-import { useRef, useState } from "react";
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { api } from "../lib/api";
+import { useEffect, useRef, useState } from "react";
+import {
+  Image,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { CardFrame } from "../components/CardFrame";
+import { Button } from "../components/ui";
+import { SAMPLE_CARD, SAMPLE_CARD_BACK } from "../lib/fixtures";
+import { tapMedium, tapSuccess } from "../lib/haptics";
+import { setScanDraft } from "../lib/scan";
+import { useShotMode } from "../lib/shot";
+import { color, fontFamily, WEB_SAFE_BOTTOM, WEB_SAFE_TOP } from "../lib/theme";
 
 type Side = "front" | "back";
 
 export default function ScanScreen() {
   const router = useRouter();
+  const shot = useShotMode();
+  const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
   const camera = useRef<CameraView>(null);
   const [permission, requestPermission] = useCameraPermissions();
-  const [cardIndex, setCardIndex] = useState(0);
   const [side, setSide] = useState<Side>("front");
   const [frontUri, setFrontUri] = useState<string | null>(null);
   const [backUri, setBackUri] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const card = SAMPLE_CARDS[cardIndex]!;
-  const tip = CAPTURE_TIPS[side === "front" ? 0 : 3];
+  const [reviewUri, setReviewUri] = useState<string | null>(null);
+  const [tipIndex, setTipIndex] = useState(0);
+  const card = SAMPLE_CARDS[0]!;
 
-  async function take() {
-    const shot = await camera.current?.takePictureAsync({ quality: 0.8 });
-    if (!shot?.uri) return;
-    if (side === "front") {
-      setFrontUri(shot.uri);
-      setSide("back");
-    } else {
-      setBackUri(shot.uri);
+  useEffect(() => {
+    const id = setInterval(() => setTipIndex((i) => (i + 1) % LIVE_CAPTURE_TIPS.length), 2600);
+    return () => clearInterval(id);
+  }, []);
+
+  const frameWidth = Math.min(width - 48, 320);
+  const mockCamera = shot || Platform.OS === "web" || !permission?.granted;
+  const mockSource = side === "front" ? SAMPLE_CARD : SAMPLE_CARD_BACK;
+  const liveTip = LIVE_CAPTURE_TIPS[tipIndex] ?? LIVE_CAPTURE_TIPS[0];
+
+  async function capture() {
+    await tapMedium();
+    if (mockCamera) {
+      const src = Image.resolveAssetSource(side === "front" ? SAMPLE_CARD : SAMPLE_CARD_BACK);
+      setReviewUri(src.uri);
+      return;
     }
+    const shotPic = await camera.current?.takePictureAsync({ quality: 0.85 });
+    if (!shotPic?.uri) return;
+    setReviewUri(shotPic.uri);
   }
 
   async function pick() {
-    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.8 });
+    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.85 });
     if (result.canceled || !result.assets[0]) return;
-    const uri = result.assets[0].uri;
+    setReviewUri(result.assets[0].uri);
+  }
+
+  function retake() {
+    setReviewUri(null);
+  }
+
+  function confirm() {
+    void tapSuccess();
+    const uri = reviewUri;
+    if (!uri) return;
     if (side === "front") {
       setFrontUri(uri);
       setSide("back");
-    } else {
-      setBackUri(uri);
-    }
-  }
-
-  async function submit() {
-    if (!frontUri) {
-      setError("Photograph the front first.");
+      setReviewUri(null);
       return;
     }
-    setBusy(true);
-    setError(null);
-    try {
-      const start = await api("/api/scans", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ action: "start", cardId: card.id }),
-      });
-      const started = (await start.json()) as { scan_id?: string };
-      const form = new FormData();
-      form.append("cardId", card.id);
-      if (started.scan_id) form.append("scanId", started.scan_id);
-      form.append("front", { uri: frontUri, name: "front.jpg", type: "image/jpeg" } as unknown as Blob);
-      if (backUri) {
-        form.append("back", { uri: backUri, name: "back.jpg", type: "image/jpeg" } as unknown as Blob);
-      }
-      const res = await api("/api/scans", { method: "POST", body: form });
-      const json = (await res.json()) as { id?: string; error?: string };
-      if (res.status === 402) {
-        router.push("/paywall");
-        return;
-      }
-      if (!res.ok || !json.id) {
-        setError(json.error ?? "Scan failed. Is the API running?");
-        return;
-      }
-      router.push(`/result/${json.id}`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Scan failed");
-    } finally {
-      setBusy(false);
-    }
+    setBackUri(uri);
+    const front = frontUri ?? uri;
+    setScanDraft({
+      cardId: card.id,
+      frontUri: front,
+      backUri: uri,
+    });
+    router.replace("/grading");
   }
 
+  const displayUri = reviewUri ?? (side === "front" ? frontUri : backUri);
+  const showPhoto = displayUri ? { uri: displayUri } : mockSource;
+
+  const topPad = Math.max(insets.top, Platform.OS === "web" ? WEB_SAFE_TOP : 0) + 8;
+  const bottomPad = Math.max(insets.bottom, Platform.OS === "web" ? WEB_SAFE_BOTTOM : 0) + 16;
+
   return (
-    <ScrollView style={styles.wrap} contentContainerStyle={{ paddingBottom: 40 }}>
-      <Text style={styles.kicker}>{side === "front" ? "STEP 1 · FRONT" : "STEP 2 · BACK"}</Text>
-      <Text style={styles.h1}>{card.name}</Text>
-      <Pressable
-        onPress={() => setCardIndex((i) => (i + 1) % SAMPLE_CARDS.length)}
-        style={styles.chip}
-      >
-        <Text style={styles.chipText}>
-          {card.year} {card.set} · tap to change sample card
-        </Text>
-      </Pressable>
-
-      <View style={styles.stage}>
-        {permission?.granted ? (
-          <CameraView ref={camera} style={StyleSheet.absoluteFill} facing="back" />
-        ) : (
-          <View style={[StyleSheet.absoluteFill, styles.perm]}>
-            <Text style={styles.lede}>Camera permission is needed, or pick from the library.</Text>
-            <Pressable style={styles.btn} onPress={() => void requestPermission()}>
-              <Text style={styles.btnText}>Allow camera</Text>
-            </Pressable>
+    <View style={styles.root}>
+      {permission?.granted && Platform.OS !== "web" && !shot && !reviewUri ? (
+        <CameraView ref={camera} style={StyleSheet.absoluteFill} facing="back" />
+      ) : (
+        <Image source={showPhoto} style={StyleSheet.absoluteFill} resizeMode="cover" />
+      )}
+      <LinearGradient
+        pointerEvents="none"
+        colors={["rgba(0,0,0,0.78)", "transparent"]}
+        style={[styles.scrimTop, { height: topPad + 72 }]}
+      />
+      <LinearGradient
+        pointerEvents="none"
+        colors={["transparent", "rgba(0,0,0,0.88)"]}
+        style={[styles.scrimBottom, { height: 220 }]}
+      />
+      <View style={[styles.hud, { paddingTop: topPad, paddingBottom: bottomPad }]}>
+        <View style={styles.top}>
+          <Pressable onPress={() => router.back()} hitSlop={12}>
+            <Text style={styles.link}>Close</Text>
+          </Pressable>
+          <View style={styles.steps}>
+            <Step label="Front" active={side === "front"} done={!!frontUri && side === "back"} />
+            <Text style={styles.dot}>·</Text>
+            <Step label="Back" active={side === "back"} done={false} />
           </View>
-        )}
-        <View style={styles.guides} pointerEvents="none" />
+          <Pressable onPress={() => void pick()} hitSlop={12}>
+            <Text style={styles.link}>Library</Text>
+          </Pressable>
+        </View>
+
+        <View style={[styles.stage, { minHeight: height * 0.48 }]} pointerEvents="none">
+          <CardFrame width={frameWidth} />
+        </View>
+
+        <View style={styles.bottom}>
+          <Text style={styles.tip}>{reviewUri ? "Looks square? Confirm or retake." : liveTip}</Text>
+          <Text style={styles.sub}>
+            {side === "front" ? "Step 1 of 2 — fill the 63:88 frame" : "Step 2 of 2 — same distance, reverse side"}
+          </Text>
+          {reviewUri ? (
+            <View style={styles.row}>
+              <View style={{ flex: 1 }}>
+                <Button label="Retake" variant="ghost" onPress={retake} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Button label="Use photo" onPress={confirm} />
+              </View>
+            </View>
+          ) : (
+            <View style={styles.row}>
+              <View style={{ flex: 1 }}>
+                <Button
+                  label={permission?.granted || mockCamera ? `Capture ${side}` : "Allow camera"}
+                  onPress={() => {
+                    if (!permission?.granted && Platform.OS !== "web" && !shot) {
+                      void requestPermission();
+                      return;
+                    }
+                    void capture();
+                  }}
+                />
+              </View>
+            </View>
+          )}
+        </View>
       </View>
-
-      <Text style={styles.tip}>
-        {tip?.title}. {tip?.body}
-      </Text>
-      <Text style={styles.lede}>
-        Corners in the frame. Square to the card. Out of sleeve. Even light, no glare.
-      </Text>
-
-      <View style={styles.thumbs}>
-        <Thumb label="Front" uri={frontUri} active={side === "front"} onPress={() => setSide("front")} />
-        <Thumb label="Back" uri={backUri} active={side === "back"} onPress={() => setSide("back")} />
-      </View>
-
-      {error ? <Text style={styles.banner}>{error}</Text> : null}
-
-      <Pressable style={styles.btn} onPress={() => void take()}>
-        <Text style={styles.btnText}>Capture {side}</Text>
-      </Pressable>
-      <Pressable style={[styles.btn, styles.ghost]} onPress={() => void pick()}>
-        <Text style={styles.ghostText}>Pick from library</Text>
-      </Pressable>
-      <Pressable style={styles.btn} disabled={busy} onPress={() => void submit()}>
-        <Text style={styles.btnText}>{busy ? "Grading…" : "Get range"}</Text>
-      </Pressable>
-    </ScrollView>
+    </View>
   );
 }
 
-function Thumb({
-  label,
-  uri,
-  active,
-  onPress,
-}: {
-  label: string;
-  uri: string | null;
-  active: boolean;
-  onPress: () => void;
-}) {
+function Step({ label, active, done }: { label: string; active: boolean; done: boolean }) {
   return (
-    <Pressable onPress={onPress} style={[styles.thumb, active && styles.thumbActive]}>
-      {uri ? <Image source={{ uri }} style={styles.thumbImg} /> : <Text style={styles.lede}>{label}</Text>}
-    </Pressable>
+    <Text style={[styles.step, active && styles.stepOn, done && styles.stepDone]}>{label}</Text>
   );
 }
 
 const styles = StyleSheet.create({
-  wrap: { flex: 1, backgroundColor: "#0c0d10", padding: 20 },
-  kicker: { color: "#d4b56a", letterSpacing: 2, fontSize: 12 },
-  h1: { color: "#f3efe4", fontSize: 28, marginTop: 6, fontFamily: "Georgia" },
-  chip: { marginTop: 8, marginBottom: 12 },
-  chipText: { color: "#9a9486" },
-  stage: {
-    height: 420,
-    borderRadius: 18,
-    overflow: "hidden",
-    backgroundColor: "#171920",
-  },
-  guides: {
-    position: "absolute",
-    top: 24,
-    left: 28,
-    right: 28,
-    bottom: 24,
-    borderWidth: 1.5,
-    borderColor: "rgba(212,181,106,0.85)",
-    borderStyle: "dashed",
-    borderRadius: 12,
-  },
-  perm: { alignItems: "center", justifyContent: "center", padding: 16, gap: 12 },
-  tip: { color: "#f3efe4", marginTop: 16, fontSize: 16 },
-  lede: { color: "#9a9486", marginTop: 6 },
-  thumbs: { flexDirection: "row", gap: 12, marginVertical: 16 },
-  thumb: {
-    flex: 1,
-    height: 88,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "#2c303a",
+  root: { flex: 1, backgroundColor: "#000" },
+  scrimTop: { position: "absolute", top: 0, left: 0, right: 0 },
+  scrimBottom: { position: "absolute", bottom: 0, left: 0, right: 0 },
+  hud: { flex: 1, justifyContent: "space-between" },
+  top: {
+    flexDirection: "row",
+    justifyContent: "space-between",
     alignItems: "center",
-    justifyContent: "center",
-    overflow: "hidden",
+    paddingHorizontal: 18,
   },
-  thumbActive: { borderColor: "#d4b56a" },
-  thumbImg: { width: "100%", height: "100%" },
-  banner: { color: "#d4b56a", marginBottom: 8 },
-  btn: {
-    backgroundColor: "#d4b56a",
-    padding: 14,
-    borderRadius: 999,
-    alignItems: "center",
-    marginTop: 8,
-  },
-  btnText: { color: "#1a1408", fontWeight: "700" },
-  ghost: { backgroundColor: "transparent", borderWidth: 1, borderColor: "#2c303a" },
-  ghostText: { color: "#f3efe4", fontWeight: "700" },
+  link: { color: color.accent, fontFamily, fontSize: 16, fontWeight: "600" },
+  steps: { flexDirection: "row", alignItems: "center", gap: 8 },
+  step: { color: color.textTertiary, fontFamily, fontSize: 15, fontWeight: "600" },
+  stepOn: { color: color.text },
+  stepDone: { color: color.success },
+  dot: { color: color.textTertiary },
+  stage: { alignItems: "center", justifyContent: "center" },
+  bottom: { paddingHorizontal: 20, gap: 8 },
+  tip: { color: color.text, fontFamily, fontSize: 22, fontWeight: "700", textAlign: "center" },
+  sub: { color: "rgba(245,242,234,0.7)", fontFamily, fontSize: 13, textAlign: "center", marginBottom: 8 },
+  row: { flexDirection: "row", gap: 10 },
 });

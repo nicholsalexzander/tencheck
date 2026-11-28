@@ -1,155 +1,162 @@
-import { DISCLAIMER, SAMPLE_PRICES_LABEL } from "@tencheck/shared";
-import * as Sharing from "expo-sharing";
-import { Link, useLocalSearchParams, useRouter } from "expo-router";
+import { DISCLAIMER, PREVIEW_GRADE_LABEL, SAMPLE_PRICES_LABEL } from "@tencheck/shared";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { api, apiBaseUrl } from "../../lib/api";
+import { ScrollView, Share, StyleSheet, Text, View } from "react-native";
+import Animated, { FadeInDown } from "react-native-reanimated";
+import { ConfidenceMeter, SubgradeBar } from "../../components/meters";
+import { BackRow, Banner, Button, ErrorCard, Screen, TextLink } from "../../components/ui";
+import { VerdictBanner } from "../../components/VerdictBanner";
+import { DEMO_SCAN_ID, demoScan } from "../../lib/fixtures";
+import { errorMessage } from "../../lib/api";
+import { tapSuccess } from "../../lib/haptics";
+import { formatGradeRange, formatMoney } from "../../lib/ids";
+import { getScan, isPreviewMode, markShared } from "../../lib/scan";
+import { useShotMode } from "../../lib/shot";
+import type { ScanPayload } from "../../lib/types";
+import { color, fontFamily, radius, type } from "../../lib/theme";
 
-type Payload = {
-  id: string;
-  grade: { low: number; high: number; confidence: number };
-  limiting_factor: string;
-  photo_quality: string[];
-  model_version: string;
-  cost_usd: number;
-  estimate: {
-    reshoot_required: boolean;
-    subgrades: Record<string, { score: number; evidence: string }>;
-  };
-  card: { cardName: string; raw: number; grade9: number; grade10: number };
-  verdict: {
-    kind: string;
-    label: string;
-    reason: string;
-    expectedNetUsd: number;
-    fee: { tier: { name: string; feeUsd: number } };
-    shipping: { estimateUsd: number; label: string };
-    netAtLowUsd: number;
-    netAtHighUsd: number;
-  };
-  share_image_url: string;
-};
-
-function money(n: number) {
-  return `$${n.toFixed(2)}`;
-}
+const ATTRS = ["centering", "corners", "edges", "surface"] as const;
 
 export default function ResultScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
-  const [data, setData] = useState<Payload | null>(null);
+  const shot = useShotMode();
+  const [data, setData] = useState<ScanPayload | null>(shot || id === DEMO_SCAN_ID ? demoScan() : null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (shot || id === DEMO_SCAN_ID) return;
+    let cancelled = false;
     void (async () => {
-      const res = await api(`/api/scans/${id}`);
-      if (!res.ok) {
-        setError("Could not load scan. Check EXPO_PUBLIC_API_URL.");
-        return;
+      try {
+        const loaded = await getScan(String(id));
+        if (!cancelled) {
+          setData(loaded);
+          void tapSuccess();
+        }
+      } catch (err) {
+        if (!cancelled) setError(errorMessage(err));
       }
-      setData((await res.json()) as Payload);
     })();
-  }, [id]);
+    return () => {
+      cancelled = true;
+    };
+  }, [id, shot]);
 
-  if (error) return <Text style={styles.banner}>{error}</Text>;
-  if (!data) return <Text style={styles.lede}>Loading…</Text>;
+  if (error) {
+    return (
+      <Screen>
+        <BackRow />
+        <ErrorCard message={error} onRetry={() => router.replace(`/result/${id}`)} />
+      </Screen>
+    );
+  }
 
-  const shareUrl = `${apiBaseUrl()}${data.share_image_url}`;
+  if (!data) {
+    return (
+      <Screen>
+        <Text style={type.body}>Loading result…</Text>
+      </Screen>
+    );
+  }
+
+  const scan = data;
+  const preview = scan.preview || isPreviewMode() || shot;
+  const range = formatGradeRange(scan.grade.low, scan.grade.high);
+
+  async function share() {
+    await markShared(scan.id);
+    const message = `TenCheck predicted ${range} for ${scan.card.cardName}. ${DISCLAIMER}`;
+    await Share.share({ message });
+  }
 
   return (
-    <ScrollView style={styles.wrap} contentContainerStyle={{ padding: 20, paddingBottom: 48 }}>
-      <Text style={styles.kicker}>{DISCLAIMER}</Text>
-      <Text style={styles.h1}>
-        {data.grade.low}–{data.grade.high}
-      </Text>
-      <Text style={styles.gold}>{Math.round(data.grade.confidence * 100)}% confidence</Text>
-      <Text style={styles.lede}>
-        {data.card.cardName}. Limiting factor: {data.limiting_factor}. Never a single guaranteed number.
-      </Text>
-      <Text style={styles.banner}>{SAMPLE_PRICES_LABEL}</Text>
-      {data.estimate.reshoot_required ? (
-        <Pressable style={styles.btn} onPress={() => router.push("/scan")}>
-          <Text style={styles.btnText}>Reshoot required — recapture</Text>
-        </Pressable>
-      ) : null}
-
-      <Text style={styles.h2}>Subgrades</Text>
-      {Object.entries(data.estimate.subgrades).map(([name, sub]) => (
-        <Text key={name} style={styles.lede}>
-          {name} {sub.score} — {sub.evidence}
-        </Text>
-      ))}
-
-      <Text style={styles.h2}>Sample values</Text>
-      <Text style={styles.lede}>
-        Raw {money(data.card.raw)} · 9 {money(data.card.grade9)} · 10 {money(data.card.grade10)}
-      </Text>
-
-      <Text style={styles.h2}>{data.verdict.label}</Text>
-      <Text style={styles.lede}>{data.verdict.reason}</Text>
-      <Text style={styles.lede}>
-        {data.verdict.fee.tier.name} {money(data.verdict.fee.tier.feeUsd)} · {data.verdict.shipping.label}{" "}
-        {money(data.verdict.shipping.estimateUsd)}
-      </Text>
-      <Text style={styles.lede}>
-        Expected net {money(data.verdict.expectedNetUsd)} (low {money(data.verdict.netAtLowUsd)} / high{" "}
-        {money(data.verdict.netAtHighUsd)})
-      </Text>
-      <Text style={styles.tiny}>
-        model {data.model_version} · cost ${data.cost_usd.toFixed(4)}
-      </Text>
-      {data.photo_quality.length ? (
-        <Text style={styles.tiny}>Photo flags: {data.photo_quality.join(", ")}</Text>
-      ) : null}
-
-      <Image source={{ uri: shareUrl }} style={styles.share} />
-      <Pressable
-        style={styles.btn}
-        onPress={async () => {
-          await api(`/api/scans/${data.id}/share`, { method: "POST" });
-          if (await Sharing.isAvailableAsync()) {
-            await Sharing.shareAsync(shareUrl);
-          }
-        }}
+    <Screen padded={false}>
+      <ScrollView
+        contentContainerStyle={styles.scroll}
+        showsVerticalScrollIndicator={false}
+        contentOffset={shot ? { x: 0, y: 0 } : undefined}
       >
-        <Text style={styles.btnText}>Share card</Text>
-      </Pressable>
-      <Link href={`/feedback?scan_id=${data.id}`} style={styles.gold}>
-        Send feedback on this scan
-      </Link>
-      <Link href="/paywall" style={styles.gold}>
-        Preview paywall
-      </Link>
-      <Link href="/settings" style={styles.gold}>
-        Settings
-      </Link>
-    </ScrollView>
+        <BackRow href="/" />
+        <Text style={styles.kicker}>
+          {scan.card.year} · {scan.card.set}
+        </Text>
+        <Text style={styles.cardName}>{scan.card.cardName}</Text>
+        {preview ? <Banner>{PREVIEW_GRADE_LABEL}</Banner> : null}
+
+        <Animated.View entering={FadeInDown.duration(450)} style={styles.hero}>
+          <Text style={styles.range}>{range}</Text>
+          <Text style={styles.limit}>Limiting factor: {scan.limiting_factor.replace(/_/g, " ")}</Text>
+        </Animated.View>
+
+        <ConfidenceMeter value={scan.grade.confidence} />
+
+        <Text style={styles.h2}>Subgrades</Text>
+        <View style={styles.subGrid}>
+          {ATTRS.map((name) => (
+            <View key={name} style={styles.subCell}>
+              <SubgradeBar name={name} score={scan.estimate.subgrades[name].score} />
+            </View>
+          ))}
+        </View>
+
+        <Text style={styles.h2}>Sample values</Text>
+        <Text style={styles.sample}>{SAMPLE_PRICES_LABEL}</Text>
+        <View style={styles.stats}>
+          <Stat label="Raw" value={formatMoney(scan.card.raw)} />
+          <Stat label="PSA 9" value={formatMoney(scan.card.grade9)} />
+          <Stat label="PSA 10" value={formatMoney(scan.card.grade10)} />
+        </View>
+
+        <VerdictBanner verdict={scan.verdict} />
+
+        <Text style={styles.disclaimer}>{DISCLAIMER}</Text>
+
+        <View style={styles.actions}>
+          <View style={{ flex: 1 }}>
+            <Button label="Share" onPress={() => void share()} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Button label="Scan another" variant="ghost" onPress={() => router.push("/scan")} />
+          </View>
+        </View>
+        <TextLink href={`/feedback?scan_id=${scan.id}`} label="Send feedback on this scan" />
+      </ScrollView>
+    </Screen>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.stat}>
+      <Text style={styles.statLabel}>{label}</Text>
+      <Text style={styles.statValue}>{value}</Text>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  wrap: { flex: 1, backgroundColor: "#0c0d10" },
-  kicker: { color: "#9a9486", fontSize: 12, marginBottom: 8 },
-  h1: { color: "#f3efe4", fontSize: 56, fontFamily: "Georgia" },
-  h2: { color: "#f3efe4", fontSize: 22, marginTop: 18, fontFamily: "Georgia" },
-  gold: { color: "#d4b56a", marginTop: 4 },
-  lede: { color: "#9a9486", marginTop: 6, lineHeight: 22 },
-  tiny: { color: "#9a9486", marginTop: 8, fontSize: 12 },
-  banner: {
-    color: "#d4b56a",
-    borderColor: "#8d7340",
+  scroll: { paddingHorizontal: 20, paddingBottom: 28, gap: 8 },
+  kicker: { ...type.overline, marginTop: 2 },
+  cardName: { ...type.title, fontSize: 24, lineHeight: 28 },
+  hero: { gap: 4, marginTop: 2 },
+  range: { ...type.display, fontSize: 48, lineHeight: 52, letterSpacing: -1.8 },
+  limit: { ...type.caption, textTransform: "capitalize" },
+  h2: { ...type.headline, fontSize: 17, marginTop: 2 },
+  subGrid: { flexDirection: "row", flexWrap: "wrap", marginHorizontal: -6 },
+  subCell: { width: "50%", paddingHorizontal: 6 },
+  sample: { ...type.caption, color: color.accent, marginTop: -4 },
+  stats: {
+    flexDirection: "row",
+    backgroundColor: color.bgCard,
+    borderRadius: radius.lg,
     borderWidth: 1,
-    padding: 10,
-    borderRadius: 10,
-    marginTop: 12,
+    borderColor: color.border,
+    overflow: "hidden",
   },
-  share: { width: "100%", aspectRatio: 9 / 16, borderRadius: 16, marginTop: 16, backgroundColor: "#171920" },
-  btn: {
-    backgroundColor: "#d4b56a",
-    padding: 14,
-    borderRadius: 999,
-    alignItems: "center",
-    marginTop: 16,
-  },
-  btnText: { color: "#1a1408", fontWeight: "700" },
+  stat: { flex: 1, paddingVertical: 12, paddingHorizontal: 8, alignItems: "center", gap: 2 },
+  statLabel: { color: color.textTertiary, fontFamily, fontSize: 11, fontWeight: "600" },
+  statValue: { color: color.text, fontFamily, fontSize: 15, fontWeight: "700" },
+  disclaimer: { ...type.caption, color: color.textTertiary },
+  actions: { flexDirection: "row", gap: 10, marginTop: 4 },
 });

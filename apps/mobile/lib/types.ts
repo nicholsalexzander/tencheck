@@ -1,0 +1,47 @@
+import type { Entitlement, GradeEstimate, SampleValues, VerdictMath } from "@tencheck/shared";
+
+export type ScanPayload = {
+  id: string;
+  created_at: string;
+  preview: boolean;
+  front_uri: string | null;
+  back_uri: string | null;
+  grade: { low: number; high: number; confidence: number };
+  limiting_factor: GradeEstimate["limiting_attribute"];
+  photo_quality: string[];
+  model_version: string;
+  cost_usd: number;
+  estimate: GradeEstimate;
+  card: SampleValues;
+  verdict: VerdictMath;
+  share_image_url: string;
+  disclaimer: string;
+  sample_prices_label: string;
+  entitlement: Entitlement;
+};
+
+export type ScanDraft = {
+  cardId: string;
+  frontUri: string;
+  backUri: string | null;
+};
+
+export type StoredEvent = {
+  event_name: string;
+  user_id: string;
+  scan_id: string | null;
+  ts: string;
+  props: Record<string, unknown>;
+};
+
+export type StoredFeedback = {
+  id: string;
+  message: string;
+  category: string | null;
+  scan_id: string | null;
+  app_version: string;
+  platform: string;
+  ts: string;
+};
+
+export type LocalPlan = "free" | "monthly" | "annual";
