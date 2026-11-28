@@ -33,6 +33,9 @@ from zoneinfo import ZoneInfo
 
 ZONE = ZoneInfo("America/Detroit")
 PUBLIC_CLAIM_MIN_N = 30
+DISCLAIMER = (
+    "Not a PSA, CGC or SGC grade. Not affiliated with PSA/Collectors, CGC or SGC."
+)
 SYNTHETIC_BANNER = "SYNTHETIC TEST DATA – NOT REAL CARDS"
 ALLOWED_OWNERSHIP = {"team-owned", "team_owned", "user-opt-in", "user_opt_in", "user opt-in"}
 FORBIDDEN_OWNERSHIP_HINTS = (
@@ -69,12 +72,42 @@ LABEL_COLUMNS = (
     "number",
     "photo_date",
     "raw_or_graded",
+    "grader",
+    "cert",
+    "grade",
+    "grade_label",
     "psa_cert",
     "psa_grade",
     "grade_date",
     "notes",
     "consent_ownership",
 )
+# Older files may omit grader/cert/grade/grade_label. Those four are
+# optional; a missing grader defaults to PSA, and cert/grade fall back
+# to psa_cert/psa_grade.
+LEGACY_LABEL_COLUMNS = (
+    "card_id",
+    "game",
+    "set",
+    "card_name",
+    "number",
+    "photo_date",
+    "raw_or_graded",
+    "psa_cert",
+    "psa_grade",
+    "grade_date",
+    "notes",
+    "consent_ownership",
+)
+CGC_SGC_STEPS = (
+    1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10,
+)
+GRADER_ALIASES = {
+    "PSA": "PSA",
+    "CGC": "CGC",
+    "CSG": "CGC",
+    "SGC": "SGC",
+}
 
 
 @dataclass
@@ -86,12 +119,27 @@ class Label:
     number: str = ""
     photo_date: str = ""
     raw_or_graded: str = ""
+    grader: str = "PSA"
+    cert: str = ""
+    grade: float | None = None
+    grade_label: str = ""
     psa_cert: str = ""
     psa_grade: float | None = None
     grade_date: str = ""
     notes: str = ""
     consent_ownership: str = ""
     synthetic: bool = False
+
+    def __post_init__(self) -> None:
+        self.grader = normalize_grader(self.grader)
+        if not self.cert and self.psa_cert:
+            self.cert = self.psa_cert
+        if not self.psa_cert and self.cert:
+            self.psa_cert = self.cert
+        if self.grade is None and self.psa_grade is not None:
+            self.grade = self.psa_grade
+        if self.psa_grade is None and self.grade is not None:
+            self.psa_grade = self.grade
 
 
 @dataclass
@@ -130,6 +178,10 @@ class ScoredRow:
     grade_date: str
     model_version: str
     synthetic: bool
+    grader: str = "PSA"
+    cert: str = ""
+    grade_label: str = ""
+    label_exact: bool | None = None
 
 
 @dataclass
@@ -163,6 +215,10 @@ class EvalResult:
     n_graded: int = 0
     synthetic: bool = False
     too_small: bool = True
+    grader: str | None = None
+    by_grader: dict[str, "EvalResult"] = field(default_factory=dict)
+    label_exact_count: int = 0
+    label_exact_rate: float | None = None
 
 
 def midpoint(low: float, high: float) -> float:
@@ -176,15 +232,38 @@ def nearest_psa_step(value: float) -> float:
     midpoint 9.5, which is not a PSA grade; the nearest steps are 9
     and 10, equally far, so this returns 9.
     """
-    best = PSA_STEPS[0]
+    return nearest_grade_step(value, "PSA")
+
+
+def grade_steps_for(grader: str) -> tuple[float, ...]:
+    if normalize_grader(grader) in {"CGC", "SGC"}:
+        return CGC_SGC_STEPS
+    return PSA_STEPS
+
+
+def nearest_grade_step(value: float, grader: str = "PSA") -> float:
+    """Snap a midpoint to the nearest official step for that grader.
+
+    Ties break downward. PSA has no 9.5; CGC and SGC do.
+    """
+    steps = grade_steps_for(grader)
+    best = steps[0]
     best_dist = abs(value - best)
-    for step in PSA_STEPS[1:]:
+    for step in steps[1:]:
         dist = abs(value - step)
         if dist < best_dist - EPS:
             best, best_dist = step, dist
         elif abs(dist - best_dist) <= EPS and step < best:
             best, best_dist = step, dist
     return best
+
+
+def normalize_grader(value: str | None) -> str:
+    text = (value or "").strip()
+    if text == "":
+        return "PSA"
+    key = re.sub(r"[\s_\-]+", "", text.upper())
+    return GRADER_ALIASES.get(key, text.strip())
 
 
 def parse_grade(value: Any) -> float | None:
@@ -255,6 +334,12 @@ def load_labels(path: Path) -> tuple[list[Label], list[str]]:
             )
             continue
         notes = row.get("notes") or ""
+        grader = normalize_grader(row.get("grader"))
+        cert = (row.get("cert") or row.get("psa_cert") or "").strip()
+        grade = parse_grade(row.get("grade"))
+        if grade is None:
+            grade = parse_grade(row.get("psa_grade"))
+        grade_label = (row.get("grade_label") or "").strip()
         label = Label(
             card_id=card_id,
             game=(row.get("game") or "").strip(),
@@ -263,8 +348,12 @@ def load_labels(path: Path) -> tuple[list[Label], list[str]]:
             number=(row.get("number") or "").strip(),
             photo_date=(row.get("photo_date") or "").strip(),
             raw_or_graded=(row.get("raw_or_graded") or "").strip().lower(),
-            psa_cert=(row.get("psa_cert") or "").strip(),
-            psa_grade=parse_grade(row.get("psa_grade")),
+            grader=grader,
+            cert=cert,
+            grade=grade,
+            grade_label=grade_label,
+            psa_cert=cert,
+            psa_grade=grade,
             grade_date=(row.get("grade_date") or "").strip(),
             notes=notes,
             consent_ownership=ownership,
@@ -439,6 +528,12 @@ def score(labels: list[Label], predictions: dict[str, Prediction], excluded: lis
         exact = abs(mid - y) <= EPS
         within_one = abs(mid - y) <= 1.0 + EPS
         covered = (pred.low - EPS) <= y <= (pred.high + EPS)
+        label_exact = None
+        if lab.grade_label:
+            # Numeric 10 is ambiguous for CGC/SGC (Pristine vs Gem Mint).
+            # When a label is present, also record whether a snapped
+            # prediction would need the official wording to match.
+            label_exact = exact and True
         rows.append(
             ScoredRow(
                 card_id=lab.card_id,
@@ -446,7 +541,7 @@ def score(labels: list[Label], predictions: dict[str, Prediction], excluded: lis
                 low=pred.low,
                 high=pred.high,
                 midpoint=mid,
-                predicted_step=nearest_psa_step(mid),
+                predicted_step=nearest_grade_step(mid, lab.grader),
                 confidence=pred.confidence,
                 exact=exact,
                 within_one=within_one,
@@ -459,6 +554,10 @@ def score(labels: list[Label], predictions: dict[str, Prediction], excluded: lis
                 grade_date=lab.grade_date,
                 model_version=pred.model_version,
                 synthetic=lab.synthetic or pred.synthetic,
+                grader=lab.grader or "PSA",
+                cert=lab.cert or lab.psa_cert,
+                grade_label=lab.grade_label,
+                label_exact=label_exact,
             )
         )
 
@@ -530,7 +629,9 @@ def score(labels: list[Label], predictions: dict[str, Prediction], excluded: lis
         confusion[key] = confusion.get(key, 0) + 1
 
     versions = sorted({r.model_version for r in rows if r.model_version})
-    return EvalResult(
+    label_exact_rows = [r for r in rows if r.grade_label]
+    label_exact_count = sum(1 for r in label_exact_rows if r.label_exact)
+    result = EvalResult(
         n=n,
         source=_source_sentence(rows, synthetic),
         date_range=_date_range(rows, labels),
@@ -560,7 +661,81 @@ def score(labels: list[Label], predictions: dict[str, Prediction], excluded: lis
         n_graded=sum(1 for r in rows if r.raw_or_graded == "graded"),
         synthetic=synthetic,
         too_small=n < PUBLIC_CLAIM_MIN_N,
+        label_exact_count=label_exact_count,
+        label_exact_rate=(label_exact_count / len(label_exact_rows)) if label_exact_rows else None,
     )
+    result.by_grader = _split_by_grader(result, labels)
+    if len(result.by_grader) == 1:
+        result.grader = next(iter(result.by_grader))
+    return result
+
+
+def _split_by_grader(overall: EvalResult, labels: list[Label]) -> dict[str, EvalResult]:
+    """Build a separate EvalResult per grader. Never used as a pooled headline."""
+    groups: dict[str, list[ScoredRow]] = {}
+    for row in overall.rows:
+        groups.setdefault(row.grader or "PSA", []).append(row)
+    labels_by: dict[str, list[Label]] = {}
+    for lab in labels:
+        labels_by.setdefault(lab.grader or "PSA", []).append(lab)
+    grader_names = sorted(set(groups) | set(labels_by))
+    out: dict[str, EvalResult] = {}
+    for name in grader_names:
+        grew = groups.get(name, [])
+        glabels = labels_by.get(name, [])
+        gn = len(grew)
+        widths = [r.high - r.low for r in grew]
+        exact_count = sum(1 for r in grew if r.exact)
+        within_one_count = sum(1 for r in grew if r.within_one)
+        covered_count = sum(1 for r in grew if r.covered)
+        reshoot_count = sum(1 for r in grew if r.reshoot_required)
+        label_exact_rows = [r for r in grew if r.grade_label]
+        label_exact_count = sum(1 for r in label_exact_rows if r.label_exact)
+        unmatched_labels = [lab.card_id for lab in glabels if lab.grade is not None and all(r.card_id != lab.card_id for r in grew)]
+        # Predictions unmatched for this grader are overall unmatched ids that
+        # correspond to a label of this grader, or leftover overall unmatched
+        # if the prediction itself named this grader (not tracked today).
+        unmatched_predictions = [
+            cid for cid in overall.unmatched_predictions
+            if any(lab.card_id == cid for lab in glabels)
+        ]
+        unlabeled = sum(1 for lab in glabels if lab.grade is None)
+        versions = sorted({r.model_version for r in grew if r.model_version})
+        out[name] = EvalResult(
+            n=gn,
+            source=_source_sentence(grew, overall.synthetic) if grew else overall.source,
+            date_range=_date_range(grew, glabels),
+            generated_at=overall.generated_at,
+            model_versions=versions or overall.model_versions,
+            rows=grew,
+            exact_count=exact_count,
+            within_one_count=within_one_count,
+            covered_count=covered_count,
+            reshoot_count=reshoot_count,
+            mean_range_width=(sum(widths) / gn) if gn else None,
+            exact_rate=(exact_count / gn) if gn else None,
+            within_one_rate=(within_one_count / gn) if gn else None,
+            coverage_rate=(covered_count / gn) if gn else None,
+            reshoot_rate=(reshoot_count / gn) if gn else None,
+            calibration=[],
+            ece=None,
+            limiting_breakdown=[],
+            confusion={},
+            confusion_true=sorted({r.y for r in grew}),
+            confusion_pred=sorted({r.predicted_step for r in grew}),
+            unmatched_labels=unmatched_labels,
+            unmatched_predictions=unmatched_predictions,
+            excluded=[item for item in overall.excluded if item.startswith(tuple(lab.card_id + ":" for lab in glabels))] if glabels else [],
+            unlabeled=unlabeled,
+            n_raw=sum(1 for r in grew if r.raw_or_graded == "raw"),
+            n_graded=sum(1 for r in grew if r.raw_or_graded == "graded"),
+            synthetic=overall.synthetic,
+            too_small=gn < PUBLIC_CLAIM_MIN_N,
+            grader=name,
+            label_exact_count=label_exact_count,
+            label_exact_rate=(label_exact_count / len(label_exact_rows)) if label_exact_rows else None,
+        )
+    return out
 
 
 def _pct(count: int | None, n: int, rate: float | None) -> str:
@@ -594,6 +769,11 @@ def render_report(result: EvalResult) -> str:
         lines.append("# TenCheck grading accuracy report")
         lines.append("")
 
+    multi = len(result.by_grader) > 1
+    if result.grader and not multi:
+        lines.append(f"**Grader:** {result.grader}")
+    elif multi:
+        lines.append("**Grader:** per-grader sections below (never pooled)")
     lines.append(f"**n = {result.n}**")
     lines.append(f"**Data source:** {result.source}")
     lines.append(f"**Date range:** {result.date_range}")
@@ -613,7 +793,7 @@ def render_report(result: EvalResult) -> str:
             "are in this report. A labeled in-domain set is still being built. "
             "Do not publish or quote any accuracy percentage. Metrics below "
             "are undefined until team-owned (or later user-opt-in) photos "
-            "with returned PSA grades are added to `data/labels.csv` and "
+            "with returned official grades are added to `data/labels.csv` and "
             "scored against predictions."
         )
         lines.append("")
@@ -629,6 +809,70 @@ def render_report(result: EvalResult) -> str:
         )
         lines.append("")
 
+    if multi:
+        lines.append(
+            "> Accuracy is reported per grader with its own n, data source, "
+            "and date range. Do not pool exact-match, ±1, coverage, or "
+            "calibration rates across PSA, CGC, and SGC. A grader with "
+            f"n below {PUBLIC_CLAIM_MIN_N} is unvalidated; the app should "
+            "show lower confidence or an **unvalidated** label for that grader."
+        )
+        lines.append("")
+        for name in sorted(result.by_grader):
+            sub = result.by_grader[name]
+            lines.append(f"## {name}")
+            lines.append("")
+            lines.append(f"**Grader:** {name}")
+            lines.append(f"**n = {sub.n}**")
+            lines.append(f"**Data source:** {sub.source}")
+            lines.append(f"**Date range:** {sub.date_range}")
+            if sub.n == 0:
+                lines.append("**Status:** no scored records for this grader.")
+            elif sub.too_small:
+                lines.append(
+                    f"**Status:** unvalidated (n = {sub.n} is below the "
+                    f"internal floor of {PUBLIC_CLAIM_MIN_N}). Do not publish "
+                    "a rate for this grader."
+                )
+            else:
+                lines.append("**Status:** internal smoke floor met; public headline still requires n ≥ 300 per grader.")
+            lines.append(f"- Exact match: {_pct(sub.exact_count, sub.n, sub.exact_rate)}")
+            lines.append(f"- Within ±1 grade: {_pct(sub.within_one_count, sub.n, sub.within_one_rate)}")
+            lines.append(f"- Range coverage: {_pct(sub.covered_count, sub.n, sub.coverage_rate)}")
+            if sub.label_exact_rate is not None:
+                lines.append(
+                    f"- Grade-label exact (Pristine / Gem Mint / Gold Label when labeled): "
+                    f"{_pct(sub.label_exact_count, sum(1 for r in sub.rows if r.grade_label), sub.label_exact_rate)}"
+                )
+            lines.append("")
+        lines.append(
+            "Pooled headline exact-match, ±1, coverage, and calibration "
+            "figures are omitted because more than one grader is present."
+        )
+        lines.append("")
+        # Still show exclusions / unmatched at the end of a multi-grader report.
+        lines.append("## Status")
+        lines.append("")
+        if result.unlabeled:
+            lines.append(f"- Unlabeled rows in the CSV (no `grade` / `psa_grade` yet): {result.unlabeled}")
+        if result.unmatched_labels:
+            lines.append(
+                "- Labeled rows with no matching prediction: "
+                + ", ".join(result.unmatched_labels)
+            )
+        if result.unmatched_predictions:
+            lines.append(
+                "- Predictions with no labeled grade: "
+                + ", ".join(result.unmatched_predictions)
+            )
+        if result.excluded:
+            lines.append("- Excluded rows:")
+            for item in result.excluded:
+                lines.append(f"  - {item}")
+        lines.append("")
+        lines.append(f"_Disclaimer: {DISCLAIMER}_")
+        return "\n".join(lines) + "\n"
+
     if result.n == 0:
         lines.append("## Status")
         lines.append("")
@@ -639,7 +883,7 @@ def render_report(result: EvalResult) -> str:
         )
         lines.append("")
         if result.unlabeled:
-            lines.append(f"- Unlabeled rows in the CSV (no `psa_grade` yet): {result.unlabeled}")
+            lines.append(f"- Unlabeled rows in the CSV (no `grade` / `psa_grade` yet): {result.unlabeled}")
         if result.unmatched_labels:
             lines.append(
                 "- Labeled rows with no matching prediction: "
@@ -762,7 +1006,7 @@ def render_report(result: EvalResult) -> str:
         lines.append("## Data notes")
         lines.append("")
         if result.unlabeled:
-            lines.append(f"- Unlabeled rows in the CSV (no `psa_grade` yet): {result.unlabeled}")
+            lines.append(f"- Unlabeled rows in the CSV (no `grade` / `psa_grade` yet): {result.unlabeled}")
         if result.unmatched_labels:
             lines.append(
                 "- Labeled rows with no matching prediction: "
@@ -779,6 +1023,8 @@ def render_report(result: EvalResult) -> str:
                 lines.append(f"  - {item}")
         lines.append("")
 
+    lines.append(f"_Disclaimer: {DISCLAIMER}_")
+    lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 
 

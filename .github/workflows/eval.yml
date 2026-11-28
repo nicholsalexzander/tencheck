@@ -4,10 +4,12 @@ on:
   pull_request:
     paths:
       - "eval/**"
+      - "docs/grading/**"
       - ".github/workflows/eval.yml"
+      - ".github/workflows/ci.yml"
 
 jobs:
-  test:
+  check:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -17,4 +19,4 @@ jobs:
         with:
           python-version: "3.12"
       - name: Run eval unit tests
-        run: python -m unittest discover -s eval/tests
+        run: python -m unittest discover -s eval/tests -v

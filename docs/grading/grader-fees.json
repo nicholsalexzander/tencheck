@@ -1,0 +1,497 @@
+{
+  "checked_date": "2026-11-28",
+  "timezone": "America/Detroit",
+  "disclaimer": "Not a PSA, CGC or SGC grade. Not affiliated with PSA/Collectors, CGC or SGC.",
+  "source_rule": "Official sites only (psacard.com, cgccards.com, gosgc.com and official help/FAQ). Third-party blogs may locate a URL but must never be the source of a number. A record with verified=false must not be treated as a live price or scale definition.",
+  "psa_recheck_vs_price_sources_md": "Rechecked 2026-11-28 against /workspace/tencheck/price-sources.md (filed 2026-11-27). PSA Value, Standard, and Priority prices, maximum insured values, and turnaround windows on the official pricing page were unchanged. Higher-tier names and some max values / turnarounds were still not visible in the extracted official pricing-page text, same as the 11/27 memo.",
+  "additional_official_urls": {
+    "PSA": [
+      "https://www.psacard.com/services/grading-prices",
+      "https://www.psacard.com/services",
+      "https://www.psacard.com/info/submission-updates",
+      "https://www.psacard.com/gradingstandards",
+      "https://www.psacard.com/articles/articleview/5212/introducing-psa-half-grades-more-precise-grading-your-cards",
+      "https://www.psacard.com/support/faq",
+      "https://www.psacard.com/join"
+    ],
+    "CGC": [
+      "https://www.cgccards.com/submit/services-fees/cgc-grading/",
+      "https://www.cgccards.com/submit/services-fees/cgc/",
+      "https://www.cgccards.com/submit/declared-value-policy/",
+      "https://www.cgccards.com/submit/how-to-submit/",
+      "https://www.cgccards.com/join/",
+      "https://www.cgccards.com/card-grading/grading-scale/",
+      "https://www.cgccards.com/news/article/11754/cgc-cards-merger/"
+    ],
+    "SGC": [
+      "https://gosgc.com/card-grading/services-pricing",
+      "https://gosgc.com/"
+    ]
+  },
+  "membership": {
+    "PSA": {
+      "required_to_submit": false,
+      "notes": "Collectors Club membership is not required to submit a few items. Official FAQ: non-members may submit a few items via the Online Submission Center. Club is required for Value Bulk (paused, including TCG) and member specials. Published Club prices on the official join page: $149 and $199 per year. Join page mentions bulk starting at $24.99/card, but Value Bulk remains paused so that is not a current live submit price.",
+      "source_url": "https://www.psacard.com/support/faq",
+      "join_url": "https://www.psacard.com/join",
+      "checked_date": "2026-11-28",
+      "verified": true
+    },
+    "CGC": {
+      "required_to_submit": true,
+      "notes": "A free CGC account is required to submit and includes full CGC / CGC x JSA submit privileges. Official join prices on 2026-11-28: Free $0; Associate $39 (10% off); Premium $159 (10% off + $150 credit); Elite $329 (20% off + $150 credit + drop-off/pick-up). Fees page: Associate and Premium save 10%, Elite 20%. A 2023 merger article said memberships start at $25/year; that figure is outdated versus the current official $39 start. Listed tier prices in this file are pre-discount Collector-member direct-submission fees.",
+      "source_url": "https://www.cgccards.com/join/",
+      "how_to_submit_url": "https://www.cgccards.com/submit/how-to-submit/",
+      "checked_date": "2026-11-28",
+      "verified": true
+    },
+    "SGC": {
+      "required_to_submit": null,
+      "notes": "UNVERIFIED: official SGC account and membership rules could not be read on 2026-11-28.",
+      "source_url": "https://gosgc.com/",
+      "checked_date": "2026-11-28",
+      "verified": false
+    }
+  },
+  "card_type_fee_differences": {
+    "PSA": "No separate published TCG vs sports price list was found on the official pricing or services pages. The pricing page covers vintage, modern or TCG. Value Bulk (paused) is paused including TCG.",
+    "CGC": "No separate TCG vs sports price on the standard card tiers. Grade-scale wording does differ for some grades (notably Mint 9). Jumbo is a separate oversized-card tier. Coin grading is a separate published line and is not included in tiers.",
+    "SGC": "UNVERIFIED."
+  },
+  "tiers": [
+    {
+      "grader": "PSA",
+      "tier": "Value",
+      "price_usd": 39.99,
+      "max_declared_value_usd": 500,
+      "turnaround": "90–100 business days",
+      "notes": "Name from official submission-updates (new submissions as of 2026-10-29). Price, max insured value, and turnaround from the official pricing page. Covers vintage, modern or TCG; no separate TCG vs sports price published. ETAs are not guaranteed. Value Bulk remains paused, including TCG.",
+      "source_url": "https://www.psacard.com/services/grading-prices",
+      "checked_date": "2026-11-28",
+      "verified": true
+    },
+    {
+      "grader": "PSA",
+      "tier": "Standard",
+      "price_usd": 59.99,
+      "max_declared_value_usd": 1000,
+      "turnaround": "70–80 business days",
+      "notes": "Name from official submission-updates. Price, max, and turnaround from the official pricing page. ETAs are not guaranteed. Same card page covers vintage, modern or TCG.",
+      "source_url": "https://www.psacard.com/services/grading-prices",
+      "checked_date": "2026-11-28",
+      "verified": true
+    },
+    {
+      "grader": "PSA",
+      "tier": "Priority",
+      "price_usd": 79.99,
+      "max_declared_value_usd": 1500,
+      "turnaround": "50–60 business days",
+      "notes": "Name from official submission-updates. Price, max, and turnaround from the official pricing page. ETAs are not guaranteed.",
+      "source_url": "https://www.psacard.com/services/grading-prices",
+      "checked_date": "2026-11-28",
+      "verified": true
+    },
+    {
+      "grader": "PSA",
+      "tier": "UNVERIFIED name ($199)",
+      "price_usd": 199,
+      "max_declared_value_usd": 2500,
+      "turnaround": "20–30 business days",
+      "notes": "UNVERIFIED service-level name: not visible in extracted official pricing-page text on 2026-11-28 (likely client-rendered). Price, max insured value, and turnaround were visible on the official pricing page. Submission-updates refers to “Express and higher” without a price. Do not display a guessed name in the app.",
+      "source_url": "https://www.psacard.com/services/grading-prices",
+      "checked_date": "2026-11-28",
+      "verified": false
+    },
+    {
+      "grader": "PSA",
+      "tier": "UNVERIFIED name ($349)",
+      "price_usd": 349,
+      "max_declared_value_usd": 5000,
+      "turnaround": null,
+      "notes": "UNVERIFIED name and turnaround: not visible in extracted official pricing-page text on 2026-11-28. Price and max insured value were visible on the official pricing page.",
+      "source_url": "https://www.psacard.com/services/grading-prices",
+      "checked_date": "2026-11-28",
+      "verified": false
+    },
+    {
+      "grader": "PSA",
+      "tier": "UNVERIFIED name ($599)",
+      "price_usd": 599,
+      "max_declared_value_usd": null,
+      "turnaround": null,
+      "notes": "UNVERIFIED name, max declared value, and turnaround. Only the $599 price was visible in extracted official pricing-page text on 2026-11-28.",
+      "source_url": "https://www.psacard.com/services/grading-prices",
+      "checked_date": "2026-11-28",
+      "verified": false
+    },
+    {
+      "grader": "PSA",
+      "tier": "UNVERIFIED name ($999)",
+      "price_usd": 999,
+      "max_declared_value_usd": null,
+      "turnaround": null,
+      "notes": "UNVERIFIED name, max declared value, and turnaround. Only the $999 price was visible in extracted official pricing-page text on 2026-11-28.",
+      "source_url": "https://www.psacard.com/services/grading-prices",
+      "checked_date": "2026-11-28",
+      "verified": false
+    },
+    {
+      "grader": "PSA",
+      "tier": "UNVERIFIED name ($1999)",
+      "price_usd": 1999,
+      "max_declared_value_usd": null,
+      "turnaround": null,
+      "notes": "UNVERIFIED name, max declared value, and turnaround. Only the $1,999 price was visible in extracted official pricing-page text on 2026-11-28.",
+      "source_url": "https://www.psacard.com/services/grading-prices",
+      "checked_date": "2026-11-28",
+      "verified": false
+    },
+    {
+      "grader": "PSA",
+      "tier": "UNVERIFIED name ($2999)",
+      "price_usd": 2999,
+      "max_declared_value_usd": null,
+      "turnaround": null,
+      "notes": "UNVERIFIED name, max declared value, and turnaround. Only the $2,999 price was visible in extracted official pricing-page text on 2026-11-28.",
+      "source_url": "https://www.psacard.com/services/grading-prices",
+      "checked_date": "2026-11-28",
+      "verified": false
+    },
+    {
+      "grader": "PSA",
+      "tier": "UNVERIFIED name ($4999)",
+      "price_usd": 4999,
+      "max_declared_value_usd": null,
+      "turnaround": null,
+      "notes": "UNVERIFIED name, max declared value, and turnaround. Only the $4,999 price was visible in extracted official pricing-page text on 2026-11-28.",
+      "source_url": "https://www.psacard.com/services/grading-prices",
+      "checked_date": "2026-11-28",
+      "verified": false
+    },
+    {
+      "grader": "PSA",
+      "tier": "Premium 10",
+      "price_usd": 9999,
+      "max_declared_value_usd": 250001,
+      "turnaround": null,
+      "notes": "Official pricing-page footnote: $9,999+; max insured value $250,001 or higher; +$399 per $10,000 of declared value over $350,000 (example: $425,000 → $13,191). price_usd is the $9,999 base, not the overage. Turnaround UNVERIFIED (not visible in extracted official text). ETAs are not guaranteed.",
+      "source_url": "https://www.psacard.com/services/grading-prices",
+      "checked_date": "2026-11-28",
+      "verified": false
+    },
+    {
+      "grader": "CGC",
+      "tier": "Bulk",
+      "price_usd": 17,
+      "max_declared_value_usd": 500,
+      "turnaround": "150 working days",
+      "notes": "US direct submissions by Collector members. 25-card minimum; mix of types/games allowed. Times are working days and not guaranteed. Same price for TCG and sports on this tier. Membership discounts are not included in price_usd (Associate/Premium 10% off, Elite 20% off).",
+      "source_url": "https://www.cgccards.com/submit/services-fees/cgc-grading/",
+      "checked_date": "2026-11-28",
+      "verified": true
+    },
+    {
+      "grader": "CGC",
+      "tier": "Economy",
+      "price_usd": 20,
+      "max_declared_value_usd": 1000,
+      "turnaround": "90 working days",
+      "notes": "US direct submissions by Collector members. Working days, not guaranteed. Same published price for TCG and sports. Membership discounts not included in price_usd.",
+      "source_url": "https://www.cgccards.com/submit/services-fees/cgc-grading/",
+      "checked_date": "2026-11-28",
+      "verified": true
+    },
+    {
+      "grader": "CGC",
+      "tier": "Standard",
+      "price_usd": 55,
+      "max_declared_value_usd": 3000,
+      "turnaround": "10 working days",
+      "notes": "US direct submissions by Collector members. Working days, not guaranteed. Same published price for TCG and sports. Membership discounts not included in price_usd.",
+      "source_url": "https://www.cgccards.com/submit/services-fees/cgc-grading/",
+      "checked_date": "2026-11-28",
+      "verified": true
+    },
+    {
+      "grader": "CGC",
+      "tier": "Express",
+      "price_usd": 100,
+      "max_declared_value_usd": 10000,
+      "turnaround": "5 working days",
+      "notes": "US direct submissions by Collector members. Working days, not guaranteed. Membership discounts not included in price_usd.",
+      "source_url": "https://www.cgccards.com/submit/services-fees/cgc-grading/",
+      "checked_date": "2026-11-28",
+      "verified": true
+    },
+    {
+      "grader": "CGC",
+      "tier": "WalkThrough",
+      "price_usd": 300,
+      "max_declared_value_usd": 100000,
+      "turnaround": "2 working days",
+      "notes": "US direct submissions by Collector members. Working days, not guaranteed. Membership discounts not included in price_usd.",
+      "source_url": "https://www.cgccards.com/submit/services-fees/cgc-grading/",
+      "checked_date": "2026-11-28",
+      "verified": true
+    },
+    {
+      "grader": "CGC",
+      "tier": "Unlimited Value",
+      "price_usd": 300,
+      "max_declared_value_usd": null,
+      "turnaround": "2 working days",
+      "notes": "Official price is $300 + 1% of FMV. price_usd is the $300 base only; add 1% of fair market value at submit time. max_declared_value_usd is null because official value is unlimited. Working days, not guaranteed.",
+      "source_url": "https://www.cgccards.com/submit/services-fees/cgc-grading/",
+      "checked_date": "2026-11-28",
+      "verified": true
+    },
+    {
+      "grader": "CGC",
+      "tier": "Jumbo",
+      "price_usd": 20,
+      "max_declared_value_usd": null,
+      "turnaround": "120 working days",
+      "notes": "Oversized cards, not the standard-size trading-card path. Official max declared value is unlimited (null in this field). Working days, not guaranteed.",
+      "source_url": "https://www.cgccards.com/submit/services-fees/cgc-grading/",
+      "checked_date": "2026-11-28",
+      "verified": true
+    },
+    {
+      "grader": "SGC",
+      "tier": "UNVERIFIED (official site unread)",
+      "price_usd": null,
+      "max_declared_value_usd": null,
+      "turnaround": null,
+      "notes": "UNVERIFIED: official SGC pricing page could not be read on 2026-11-28. https://gosgc.com/card-grading/services-pricing returned HTTP 500 (WebFetch) or HTTP 403 Cloudflare (direct fetch); https://gosgc.com/ also returned 500. No third-party number is included. Recheck the official URL before showing any SGC fee, max value, or turnaround. Do not use this row as a price.",
+      "source_url": "https://gosgc.com/card-grading/services-pricing",
+      "checked_date": "2026-11-28",
+      "verified": false
+    }
+  ],
+  "scales": {
+    "PSA": {
+      "grader": "PSA",
+      "numeric_steps": [
+        1,
+        1.5,
+        2,
+        2.5,
+        3,
+        3.5,
+        4,
+        4.5,
+        5,
+        5.5,
+        6,
+        6.5,
+        7,
+        7.5,
+        8,
+        8.5,
+        9,
+        10
+      ],
+      "has_half_grades": true,
+      "has_9_5": false,
+      "half_grade_notes": "Official since 2008-02-01. Halves exist within 1–10 except there is no PSA 9.5. A half-point is the high end of the grade, not the midpoint. Cards usually need centering 5–10 percentage points better than the listed whole-grade tolerance, and must be unqualified before a half-point is applied. Packs and tickets are not on the half-point system; pins and coins have no half-points.",
+      "half_grade_source_url": "https://www.psacard.com/articles/articleview/5212/introducing-psa-half-grades-more-precise-grading-your-cards",
+      "labels_at_10": [
+        "GEM-MT 10"
+      ],
+      "pristine_10": null,
+      "gem_mint_10": "GEM-MT PSA 10: virtually perfect; centering not to exceed approximately 55/45 front and 75/25 reverse; a slight printing imperfection may be allowed. Eye-appeal discretion is part of the official standards text.",
+      "perfect_10": null,
+      "gold_label_10": null,
+      "subgrades": "Not offered as a standard numeric subgrade scale on the current official standards page. Grader Notes are a separate higher-fee offering, not a subgrade scale.",
+      "subgrades_offered": false,
+      "centering": {
+        "10_front": "55/45",
+        "10_reverse": "75/25",
+        "grades_1_through_9": "UNVERIFIED on 2026-11-28: official definitions and centering tolerances for PSA 1–9 live on https://www.psacard.com/gradingstandards but were not visible in the extracted official text (carousel / JavaScript). Do not invent or import unofficial numbers. Recheck that URL in a full browser render."
+      },
+      "verified": false,
+      "verified_parts": [
+        "PSA 10 definition and 55/45–75/25 centering",
+        "half-grade policy including no 9.5"
+      ],
+      "unverified_parts": [
+        "Full official definitions and centering tolerances for grades 1–9"
+      ],
+      "source_url": "https://www.psacard.com/gradingstandards",
+      "checked_date": "2026-11-28",
+      "notes": "Qualifiers (for example MK) and no-grade codes N1–N9 are described on the official standards page."
+    },
+    "CGC": {
+      "grader": "CGC",
+      "numeric_steps": [
+        1,
+        1.5,
+        2,
+        2.5,
+        3,
+        3.5,
+        4,
+        4.5,
+        5,
+        5.5,
+        6,
+        6.5,
+        7,
+        7.5,
+        8,
+        8.5,
+        9,
+        9.5,
+        10
+      ],
+      "has_half_grades": true,
+      "has_9_5": true,
+      "half_grade_notes": "Half grades are official from Poor 1 through Pristine 10, including Mint+ 9.5. Autograph grades are 5–10 with no halves.",
+      "labels_at_10": [
+        "Pristine 10",
+        "Gem Mint 10"
+      ],
+      "pristine_10": "Virtually flawless to the naked eye; 50/50 centering; flawless color and registration; special Pristine 10 label. The official scale-page intro also requires the card to be flawless under 10-times magnification.",
+      "gem_mint_10": "Overall a 10, but one criterion fails Pristine. Corners perfect to the naked eye and Mint+ at 10x. No print spots; perfect gloss. Centering not to exceed approximately 55/45, reverse 75/25.",
+      "perfect_10": "Retired. Cards that already have a Perfect 10 retain that status. No longer assigned. Official legacy mapping: CGC/CSG Gem Mint 9.5 → CGC Cards Gem Mint 10.",
+      "gold_label_10": null,
+      "subgrades": "No longer offered. Stated in the official 2023 CGC Cards merger article; the current official scale page does not list a subgrade product.",
+      "subgrades_offered": false,
+      "designations": [
+        "Authentic (AU)",
+        "Authentic Altered (AA)",
+        "Authentic ART"
+      ],
+      "grades": [
+        {
+          "grade": 10,
+          "label": "Pristine 10",
+          "notes": "50/50 centering; virtually flawless naked eye; flawless under 10x per page intro."
+        },
+        {
+          "grade": 10,
+          "label": "Gem Mint 10",
+          "notes": "One Pristine criterion fails; centering not to exceed approx. 55/45 front, 75/25 reverse."
+        },
+        {
+          "grade": 9.5,
+          "label": "Mint+",
+          "notes": "Premium eye appeal for a Mint card."
+        },
+        {
+          "grade": 9,
+          "label": "Mint",
+          "notes": "Four sharp corners, minor wear. TCG: a few minor manufacturing or handling defects. Sports/non-sports: centering 60/40 front, 90/10 back."
+        },
+        {
+          "grade": 8.5,
+          "label": "Near Mint/Mint+"
+        },
+        {
+          "grade": 8,
+          "label": "Near Mint/Mint",
+          "notes": "Sports/non-sports centering 65/35 (see official page)."
+        },
+        {
+          "grade": 7.5,
+          "label": "Near Mint+",
+          "notes": "65/35 allowed (see official page)."
+        },
+        {
+          "grade": 7,
+          "label": "Near Mint",
+          "notes": "70/30 or better (see official page)."
+        },
+        {
+          "grade": 6.5,
+          "label": "Excellent/Near Mint+"
+        },
+        {
+          "grade": 6,
+          "label": "Excellent/Near Mint",
+          "notes": "No worse than 75/25 (see official page)."
+        },
+        {
+          "grade": 5.5,
+          "label": "Excellent+"
+        },
+        {
+          "grade": 5,
+          "label": "Excellent"
+        },
+        {
+          "grade": 4.5,
+          "label": "Very Good/Excellent+",
+          "notes": "85/15 (see official page)."
+        },
+        {
+          "grade": 4,
+          "label": "Very Good/Excellent"
+        },
+        {
+          "grade": 3.5,
+          "label": "Very Good+",
+          "notes": "May have 90/10 (see official page)."
+        },
+        {
+          "grade": 3,
+          "label": "Very Good"
+        },
+        {
+          "grade": 2.5,
+          "label": "Good+"
+        },
+        {
+          "grade": 2,
+          "label": "Good"
+        },
+        {
+          "grade": 1.5,
+          "label": "Fair"
+        },
+        {
+          "grade": 1,
+          "label": "Poor"
+        }
+      ],
+      "centering": {
+        "pristine_10": "50/50",
+        "gem_mint_10_front": "55/45",
+        "gem_mint_10_reverse": "75/25",
+        "mint_9_sports_nonsports_front": "60/40",
+        "mint_9_sports_nonsports_back": "90/10",
+        "note": "Some official wording differs for TCG vs sports/non-sports (notably Mint 9). Use the official scale page, not a single shared TCG/sports table, when mapping a 9."
+      },
+      "verified": true,
+      "source_url": "https://www.cgccards.com/card-grading/grading-scale/",
+      "related_urls": [
+        "https://www.cgccards.com/news/article/11754/cgc-cards-merger/"
+      ],
+      "checked_date": "2026-11-28",
+      "notes": "A separate official telephone-card scale exists for unused Chinese generic magnetic cards only and is not this trading-card scale."
+    },
+    "SGC": {
+      "grader": "SGC",
+      "numeric_steps": null,
+      "has_half_grades": null,
+      "has_9_5": null,
+      "labels_at_10": null,
+      "pristine_10": "UNVERIFIED",
+      "gem_mint_10": "UNVERIFIED",
+      "perfect_10": "UNVERIFIED",
+      "gold_label_10": "UNVERIFIED",
+      "subgrades": "UNVERIFIED",
+      "subgrades_offered": null,
+      "centering": "UNVERIFIED",
+      "verified": false,
+      "source_url": "https://gosgc.com/",
+      "recheck_urls": [
+        "https://gosgc.com/card-grading/services-pricing",
+        "https://gosgc.com/"
+      ],
+      "checked_date": "2026-11-28",
+      "notes": "UNVERIFIED: official SGC pages could not be read on 2026-11-28 (HTTP 500 / 403 Cloudflare). Pristine 10, Gold Label 10, Gem Mint 10, half grades, subgrades, and centering must be taken only from a successful official-page recheck. Do not use third-party blogs or search snippets."
+    }
+  }
+}

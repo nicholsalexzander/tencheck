@@ -317,5 +317,159 @@ class SyntheticReportMustNotLookOfficial(unittest.TestCase):
             self.assertNotIn("# TenCheck grading accuracy report", text)
 
 
+class MultiGraderCompat(unittest.TestCase):
+    def _pred(self, card_id, low, high, confidence=0.8):
+        return grading_eval.Prediction(
+            card_id=card_id,
+            low=low,
+            high=high,
+            confidence=confidence,
+            reshoot_required=False,
+            limiting_factor="none",
+            model_version="unit-test",
+            synthetic=True,
+        )
+
+    def test_missing_grader_column_defaults_to_psa(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "labels.csv"
+            path.write_text(
+                "card_id,game,set,card_name,number,photo_date,raw_or_graded,"
+                "psa_cert,psa_grade,grade_date,notes,consent_ownership\n"
+                "c1,pokemon,X,Y,1,2026-11-01,raw,CERT1,9,2026-11-02,,team-owned\n",
+                encoding="utf-8",
+            )
+            labels, excluded = grading_eval.load_labels(path)
+            self.assertEqual(excluded, [])
+            self.assertEqual(len(labels), 1)
+            lab = labels[0]
+            self.assertEqual(lab.grader, "PSA")
+            self.assertEqual(lab.grade, 9)
+            self.assertEqual(lab.psa_grade, 9)
+            self.assertEqual(lab.cert, "CERT1")
+            self.assertEqual(lab.psa_cert, "CERT1")
+
+    def test_grader_cert_grade_columns_alias_psa_fields(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "labels.csv"
+            path.write_text(
+                "card_id,game,set,card_name,number,photo_date,raw_or_graded,"
+                "grader,cert,grade,grade_label,grade_date,notes,consent_ownership\n"
+                "c1,pokemon,X,Y,1,2026-11-01,raw,CGC,CGC123,9.5,Mint+,2026-11-02,,"
+                "team-owned\n",
+                encoding="utf-8",
+            )
+            labels, excluded = grading_eval.load_labels(path)
+            self.assertEqual(excluded, [])
+            lab = labels[0]
+            self.assertEqual(lab.grader, "CGC")
+            self.assertEqual(lab.cert, "CGC123")
+            self.assertEqual(lab.psa_cert, "CGC123")
+            self.assertEqual(lab.grade, 9.5)
+            self.assertEqual(lab.psa_grade, 9.5)
+            self.assertEqual(lab.grade_label, "Mint+")
+
+    def test_constructed_label_without_grader_is_psa(self):
+        lab = grading_eval.Label(
+            card_id="x",
+            psa_grade=8,
+            consent_ownership="team-owned",
+            raw_or_graded="raw",
+        )
+        self.assertEqual(lab.grader, "PSA")
+        self.assertEqual(lab.grade, 8)
+
+    def test_normalize_grader_aliases(self):
+        self.assertEqual(grading_eval.normalize_grader(""), "PSA")
+        self.assertEqual(grading_eval.normalize_grader(None), "PSA")
+        self.assertEqual(grading_eval.normalize_grader("psa"), "PSA")
+        self.assertEqual(grading_eval.normalize_grader("cgc"), "CGC")
+        self.assertEqual(grading_eval.normalize_grader("CSG"), "CGC")
+        self.assertEqual(grading_eval.normalize_grader("sgc"), "SGC")
+
+    def test_cgc_and_sgc_keep_9_5_psa_does_not(self):
+        self.assertEqual(grading_eval.nearest_psa_step(9.5), 9)
+        self.assertEqual(grading_eval.nearest_grade_step(9.5, "PSA"), 9)
+        self.assertEqual(grading_eval.nearest_grade_step(9.5, "CGC"), 9.5)
+        self.assertEqual(grading_eval.nearest_grade_step(9.5, "SGC"), 9.5)
+        labels = [
+            grading_eval.Label(
+                card_id="cgc95",
+                grader="CGC",
+                grade=9.5,
+                grade_label="Mint+",
+                consent_ownership="team-owned",
+                raw_or_graded="raw",
+            )
+        ]
+        preds = {"cgc95": self._pred("cgc95", 9, 10)}
+        result = grading_eval.score(labels, preds)
+        self.assertEqual(result.n, 1)
+        self.assertEqual(result.rows[0].predicted_step, 9.5)
+        self.assertTrue(result.rows[0].exact)
+        self.assertTrue(result.rows[0].covered)
+        self.assertEqual(result.grader, "CGC")
+
+    def test_accuracy_is_reported_per_grader_never_pooled(self):
+        labels = [
+            grading_eval.Label(
+                card_id="psa-a",
+                grader="PSA",
+                psa_grade=9,
+                consent_ownership="team-owned",
+                raw_or_graded="raw",
+            ),
+            grading_eval.Label(
+                card_id="psa-b",
+                grader="PSA",
+                psa_grade=8,
+                consent_ownership="team-owned",
+                raw_or_graded="raw",
+            ),
+            grading_eval.Label(
+                card_id="cgc-a",
+                grader="CGC",
+                grade=10,
+                grade_label="Gem Mint 10",
+                consent_ownership="team-owned",
+                raw_or_graded="raw",
+            ),
+            grading_eval.Label(
+                card_id="cgc-b",
+                grader="CGC",
+                grade=9,
+                consent_ownership="team-owned",
+                raw_or_graded="raw",
+            ),
+        ]
+        preds = {
+            "psa-a": self._pred("psa-a", 9, 9),
+            "psa-b": self._pred("psa-b", 8, 8),
+            "cgc-a": self._pred("cgc-a", 8, 8),
+            "cgc-b": self._pred("cgc-b", 8, 8),
+        }
+        result = grading_eval.score(labels, preds)
+        self.assertEqual(result.n, 4)
+        self.assertEqual(set(result.by_grader), {"PSA", "CGC"})
+        self.assertEqual(result.by_grader["PSA"].n, 2)
+        self.assertEqual(result.by_grader["CGC"].n, 2)
+        self.assertEqual(result.by_grader["PSA"].exact_count, 2)
+        self.assertEqual(result.by_grader["CGC"].exact_count, 0)
+        self.assertTrue(result.by_grader["PSA"].too_small)
+        self.assertTrue(result.by_grader["CGC"].too_small)
+        report = grading_eval.render_report(result)
+        self.assertIn("never pooled", report.lower())
+        self.assertIn("## PSA", report)
+        self.assertIn("## CGC", report)
+        self.assertIn("**n = 2**", report)
+        self.assertIn("unvalidated", report.lower())
+        self.assertIn("2 / 2", report)
+        self.assertIn("0 / 2", report)
+        self.assertIn(grading_eval.DISCLAIMER, report)
+        # The pooled 2/4 exact rate must not be the headline figure.
+        self.assertNotIn("2 / 4 (50.0%)", report)
+        self.assertIn("Pooled headline", report)
+
+
 if __name__ == "__main__":
     unittest.main()
