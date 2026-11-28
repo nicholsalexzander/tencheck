@@ -2,13 +2,21 @@
 
 This repo builds an iOS IPA on **GitHub-hosted `macos-latest`** and uploads it to **internal TestFlight only**. There is no EAS, no Expo account, and no `expo login`. CI runs `npx expo prebuild --platform ios --clean` locally to generate `apps/mobile/ios/` (that folder is gitignored and must not be committed).
 
-The workflow is **manual only** (`workflow_dispatch`). It does not run on pull requests or pushes, so it does not spend macOS minutes on every change.
+The workflow does **not** run on pull requests or on ordinary pushes. GitHub only allows `workflow_dispatch` (Actions → Run workflow) after this file exists on the **default branch** (`main`). Until that is true, start a build by pushing a branch whose name matches `testflight-build/**`.
 
 ## How to run
 
-1. Add the secrets below in the GitHub repo: **Settings → Secrets and variables → Actions**.
+1. Add the secrets below in the GitHub repo: **Settings → Secrets and variables → Actions**. Do not push a `testflight-build/**` branch until those secrets exist; the job will fail immediately if they are missing.
 2. Optional: set repository variable `IOS_BUNDLE_ID` if it should not be `com.tencheck.app`.
-3. Open **Actions → iOS TestFlight → Run workflow**.
+3. Start a build with one of:
+   - **Preferred while this file is not on `main`:** push a branch matching `testflight-build/**` from the commit you want to ship, for example:
+     ```bash
+     git checkout <commit-that-contains-this-workflow>
+     git checkout -b testflight-build/internal
+     git push -u origin testflight-build/internal
+     ```
+     That push is the only `push` trigger. It does not run on PRs, on `main`, or on other feature branches.
+   - **After this workflow file is on `main`:** Actions → **iOS TestFlight** → Run workflow (`workflow_dispatch`).
 4. After the job succeeds, the build appears in App Store Connect under TestFlight for App Store Connect users on the team (internal testers). It is **not** submitted for App Store review, **not** sent to external groups, and **not** given a public link.
 
 The iOS build number is the GitHub Actions run number (`github.run_number`), passed into Expo as `IOS_BUILD_NUMBER`.
