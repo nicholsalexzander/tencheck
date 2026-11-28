@@ -3,10 +3,15 @@ import { VAULT_UNDO_WINDOW_MS } from "@tencheck/shared";
 import { demoVaultHistory, demoVaultItems, demoVaultTotal } from "./vault-demo";
 import {
   beginUndo,
+  dayOverDayChange,
   filterVault,
+  formatHistoryDay,
+  groupHistoryByWeek,
+  historyDayChanges,
   historyTotals,
   isUndoActive,
   vaultTotal,
+  weekStartMonday,
 } from "./vault-view";
 
 describe("Vault sort and filter", () => {
@@ -65,5 +70,62 @@ describe("Vault history", () => {
     expect(series[series.length - 1]!.total).toBe(demoVaultTotal());
     expect(historyTotals(series).every((n) => n > 0)).toBe(true);
     expect(series.every((p) => p.isSample)).toBe(true);
+  });
+});
+
+describe("day-over-day change", () => {
+  it("has no change on the first snapshot", () => {
+    expect(dayOverDayChange(960, undefined)).toEqual({ delta: null, pct: null });
+  });
+
+  it("computes dollar and percent change from the previous day", () => {
+    expect(dayOverDayChange(1100, 1000)).toEqual({ delta: 100, pct: 10 });
+    expect(dayOverDayChange(950, 1000)).toEqual({ delta: -50, pct: -5 });
+    expect(dayOverDayChange(1000, 1000)).toEqual({ delta: 0, pct: 0 });
+  });
+
+  it("omits percent when the previous total is zero", () => {
+    expect(dayOverDayChange(40, 0)).toEqual({ delta: 40, pct: null });
+  });
+
+  it("walks a series in date order even if the input is shuffled", () => {
+    const rows = historyDayChanges([
+      { date: "2026-11-17", total: 1006, providerId: "sample", isSample: true },
+      { date: "2026-11-15", total: 960, providerId: "sample", isSample: true },
+      { date: "2026-11-16", total: 993, providerId: "sample", isSample: true },
+    ]);
+    expect(rows.map((r) => r.date)).toEqual(["2026-11-15", "2026-11-16", "2026-11-17"]);
+    expect(rows[0]).toMatchObject({ total: 960, delta: null, pct: null });
+    expect(rows[1]!.delta).toBe(33);
+    expect(rows[1]!.pct).toBeCloseTo((33 / 960) * 100);
+    expect(rows[2]!.delta).toBe(13);
+  });
+
+  it("matches demo history last-day change vs the prior snapshot", () => {
+    const series = demoVaultHistory();
+    const rows = historyDayChanges(series);
+    const last = rows[rows.length - 1]!;
+    const prev = series[series.length - 2]!;
+    expect(last.total).toBe(demoVaultTotal());
+    expect(last.delta).toBe(last.total - prev.total);
+    expect(last.pct).toBeCloseTo(((last.total - prev.total) / prev.total) * 100);
+    expect(last.isSample).toBe(true);
+  });
+});
+
+describe("history week groups", () => {
+  it("groups by Monday week, newest first, with This week on the latest", () => {
+    const rows = historyDayChanges([
+      { date: "2026-11-15", total: 960, providerId: "sample", isSample: true },
+      { date: "2026-11-16", total: 993, providerId: "sample", isSample: true },
+      { date: "2026-11-23", total: 1204, providerId: "sample", isSample: true },
+      { date: "2026-11-28", total: 1284, providerId: "sample", isSample: true },
+    ]);
+    expect(weekStartMonday("2026-11-28")).toBe("2026-11-23");
+    expect(weekStartMonday("2026-11-15")).toBe("2026-11-09");
+    const groups = groupHistoryByWeek(rows);
+    expect(groups.map((g) => g.label)).toEqual(["This week", "Nov 16–Nov 22", "Nov 9–Nov 15"]);
+    expect(groups[0]!.rows.map((r) => r.date)).toEqual(["2026-11-28", "2026-11-23"]);
+    expect(formatHistoryDay("2026-11-28")).toBe("Nov 28");
   });
 });

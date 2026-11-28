@@ -1,4 +1,5 @@
 import {
+  DISCLAIMER,
   SAMPLE_PRICES_LABEL,
   VAULT_UNDO_WINDOW_MS,
   type VaultItem,
@@ -11,19 +12,23 @@ import { Aurora, Glass } from "../../components/Aurora";
 import { GradeChip } from "../../components/GradeChip";
 import { Sparkline } from "../../components/Sparkline";
 import { TabBar, TAB_SCROLL_PAD } from "../../components/TabBar";
-import { BackRow, Button, PreviewChip, Screen } from "../../components/ui";
+import { BackRow, Button, Disclaimer, PreviewChip, Screen } from "../../components/ui";
 import { artForCardName } from "../../lib/fixtures";
 import { formatMoney, formatMoneyParts } from "../../lib/ids";
 import { gradeTone } from "../../lib/result-view";
 import { useShotFocus, useShotMode } from "../../lib/shot";
-import { color, fontFamily, fontMono, radius, type } from "../../lib/theme";
+import { color, fontFamily, radius, type } from "../../lib/theme";
 import {
   VAULT_GRADER_FILTERS,
   VAULT_SORTS,
   beginUndo,
   filterVault,
+  formatHistoryDay,
+  groupHistoryByWeek,
+  historyDayChanges,
   isUndoActive,
   vaultTotal,
+  type HistoryChange,
   type UndoState,
   type VaultGraderFilter,
 } from "../../lib/vault-view";
@@ -66,6 +71,7 @@ export default function VaultScreen() {
   const total = shot ? vaultTotal(demoVaultItems(), { grader, sort }) : vaultTotal(items, { grader, sort });
   const money = formatMoneyParts(total);
   const chartFocus = focus === "history";
+  const historyGroups = groupHistoryByWeek(historyDayChanges(history));
 
   async function removeItem(id: string) {
     if (shot) {
@@ -124,16 +130,23 @@ export default function VaultScreen() {
           <Sparkline
             data={history.map((p) => p.total)}
             width={353}
-            height={chartFocus ? 180 : 78}
+            height={chartFocus ? 148 : 78}
           />
         </View>
         {chartFocus ? (
-          <View style={styles.legend}>
-            {history.map((p) => (
-              <Text key={p.date} style={styles.legendItem}>
-                {p.date.slice(5)}  {formatMoney(p.total)}
-              </Text>
+          <View style={{ gap: 12 }}>
+            {historyGroups.map((group) => (
+              <View key={group.key} style={{ gap: 8 }}>
+                <Text style={styles.weekLabel}>{group.label}</Text>
+                <Glass padded={false} style={styles.historyCard}>
+                  {group.rows.map((row, index) => (
+                    <HistoryRow key={row.date} row={row} last={index === group.rows.length - 1} />
+                  ))}
+                </Glass>
+              </View>
             ))}
+            <Text style={styles.sample}>{SAMPLE_PRICES_LABEL}</Text>
+            <Disclaimer>{DISCLAIMER}</Disclaimer>
           </View>
         ) : (
           <>
@@ -212,14 +225,48 @@ export default function VaultScreen() {
   );
 }
 
+function HistoryRow({ row, last }: { row: HistoryChange; last: boolean }) {
+  const up = (row.delta ?? 0) > 0;
+  const down = (row.delta ?? 0) < 0;
+  const tone = up ? color.mint : down ? color.coralSoft : color.muted;
+  const money =
+    row.delta === null ? "—" : row.delta > 0 ? `+${formatMoney(row.delta)}` : formatMoney(row.delta);
+  const percent =
+    row.pct === null ? "" : row.pct > 0 ? `+${row.pct.toFixed(1)}%` : `${row.pct.toFixed(1)}%`;
+  return (
+    <View style={[styles.historyRow, last && { borderBottomWidth: 0 }]}>
+      <Text style={styles.historyDay}>{formatHistoryDay(row.date)}</Text>
+      <Text style={styles.historyTotal}>{formatMoney(row.total)}</Text>
+      <View style={styles.historyChange}>
+        <Text style={[styles.historyDelta, { color: tone }]}>{money}</Text>
+        {percent ? <Text style={[styles.historyPct, { color: tone }]}>{percent}</Text> : null}
+      </View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   scroll: { paddingHorizontal: 20, paddingBottom: TAB_SCROLL_PAD + 24, gap: 10 },
   totalLabel: { ...type.overline, marginTop: 8 },
   total: { ...type.display },
   cents: { color: color.muted, fontSize: 30, letterSpacing: -1 },
   caption: { ...type.caption },
-  legend: { gap: 2 },
-  legendItem: { fontFamily: fontMono, fontSize: 11, color: color.muted },
+  weekLabel: { ...type.overline },
+  historyCard: { overflow: "hidden" },
+  historyRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: "rgba(255,255,255,0.06)",
+  },
+  historyDay: { width: 72, ...type.callout },
+  historyTotal: { flex: 1, ...type.callout, color: color.mint },
+  historyChange: { alignItems: "flex-end", minWidth: 78 },
+  historyDelta: { fontFamily, fontSize: 14, fontWeight: "600" },
+  historyPct: { fontFamily, fontSize: 12, marginTop: 1 },
+  sample: { ...type.caption, color: color.mint, textAlign: "center" },
   row: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   chip: {
     borderWidth: 1,
