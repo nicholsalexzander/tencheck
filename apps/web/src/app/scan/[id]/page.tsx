@@ -41,7 +41,13 @@ type ScanPayload = {
     valueAtLowUsd: number;
     valueAtHighUsd: number;
     expectedGradedUsd: number;
-    fee: { tier: { name: string; feeUsd: number }; exceedsPreviewCaps: boolean; declaredUsd: number };
+    fee: {
+      tier: { name: string; feeUsd: number } | null;
+      exceedsPreviewCaps: boolean;
+      declaredUsd: number;
+      feeStatus?: "ok" | "unverified";
+    };
+    feeStatus?: "ok" | "unverified";
     shipping: { estimateUsd: number; label: string };
     totalCostUsd: number;
     netAtLowUsd: number;
@@ -89,7 +95,15 @@ export default function ResultPage() {
     },
     grader,
   );
-  const feeLabel = `${grader} fee (declared up to ${money(data.verdict.fee.declaredUsd)})`;
+  const feeUnverified =
+    data.verdict.fee.feeStatus === "unverified" ||
+    data.verdict.feeStatus === "unverified" ||
+    !data.verdict.fee.tier;
+  const feeCopy =
+    grader === "SGC" ? "SGC fees not yet verified" : `${grader} fees not yet verified`;
+  const feeLabel = feeUnverified
+    ? feeCopy
+    : `${grader} fee (declared up to ${money(data.verdict.fee.declaredUsd)})`;
 
   return (
     <main className="hero">
@@ -144,7 +158,10 @@ export default function ResultPage() {
           <div><span>Value at range low</span><span>{money(data.verdict.valueAtLowUsd)}</span></div>
           <div><span>Value at range high</span><span>{money(data.verdict.valueAtHighUsd)}</span></div>
           <div><span>Expected graded (range × confidence)</span><span>{money(data.verdict.expectedGradedUsd)}</span></div>
-          <div><span>{feeLabel}</span><span>{money(data.verdict.fee.tier.feeUsd)}</span></div>
+          <div>
+            <span>{feeLabel}</span>
+            <span>{feeUnverified ? "—" : money(data.verdict.fee.tier!.feeUsd)}</span>
+          </div>
           <div><span>{data.verdict.shipping.label}</span><span>{money(data.verdict.shipping.estimateUsd)}</span></div>
           <div><strong>Expected net vs raw</strong><strong>{money(data.verdict.expectedNetUsd)}</strong></div>
           <div><span>Net at low / high</span><span>{money(data.verdict.netAtLowUsd)} / {money(data.verdict.netAtHighUsd)}</span></div>

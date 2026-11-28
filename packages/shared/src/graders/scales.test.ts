@@ -1,8 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { parseGraderId, resolveGrader, disclaimerFor, DEFAULT_GRADER } from "./ids";
+import { DISCLAIMER, LEGAL_GRADE_STEPS } from "../constants";
+import { parseGraderId, resolveGrader, disclaimerFor, DEFAULT_GRADER, GRADER_META } from "./ids";
+import bundled from "./grader-fees.json";
 import {
+  CGC_GEM_MINT_CENTERING,
+  CGC_PERFECT_10_RETIRED,
+  CGC_PRISTINE_CENTERING,
+  CGC_SCALE_RULES,
+  CGC_SUBGRADES_OFFERED,
   PRISTINE_CONFIDENCE_THRESHOLD,
+  SGC_UNVERIFIED_TOP_GRADES,
+  canPredictPristine,
   companyGrade,
+  isPerfect10Label,
   labelForGrade,
   mapInternalGrade,
   mapPredictedRange,
@@ -30,6 +40,18 @@ describe("parseGraderId / resolveGrader", () => {
     expect(resolveGrader(undefined, "SGC")).toBe("SGC");
     expect(resolveGrader("nope", "CGC")).toBe("CGC");
     expect(resolveGrader(undefined, undefined)).toBe("PSA");
+  });
+});
+
+describe("PSA has no 9.5", () => {
+  it("omits 9.5 from the PSA step list, legal steps, and JSON numeric_steps", () => {
+    expect(stepsFor("PSA")).not.toContain(9.5);
+    expect(LEGAL_GRADE_STEPS).not.toContain(9.5);
+    expect(GRADER_META.PSA.hasNineFive).toBe(false);
+    expect(bundled.scales.PSA.has_9_5).toBe(false);
+    expect(bundled.scales.PSA.numeric_steps).not.toContain(9.5);
+    expect(mapInternalGrade(9.5, "PSA").step).toBe(9);
+    expect(labelForGrade(9.5, "PSA")).not.toMatch(/9\.5/);
   });
 });
 
@@ -67,60 +89,105 @@ describe("scale rounding", () => {
   });
 });
 
-describe("top-tier handling", () => {
-  it("keeps PSA 10 as Gem Mint even at high confidence", () => {
-    const grade = mapInternalGrade(10, "PSA", 0.99);
-    expect(grade.tier).toBe("standard");
-    expect(grade.label).toBe("PSA 10 Gem Mint");
-    expect(grade.shortLabel).toBe("PSA 10");
+describe("CGC verified scale rules", () => {
+  it("does not offer subgrades or Perfect 10", () => {
+    expect(CGC_SUBGRADES_OFFERED).toBe(false);
+    expect(CGC_PERFECT_10_RETIRED).toBe(true);
+    expect(CGC_SCALE_RULES.subgradesOffered).toBe(false);
+    expect(CGC_SCALE_RULES.perfect10Retired).toBe(true);
+    expect(GRADER_META.CGC.subgradesOffered).toBe(false);
+    expect(GRADER_META.CGC.perfect10Retired).toBe(true);
+    expect(bundled.scales.CGC.subgrades_offered).toBe(false);
+    expect(bundled.scales.CGC.perfect_10).toMatch(/Retired/i);
+    expect(isPerfect10Label(labelForGrade(10, "CGC", 0.99, { worseSidePercent: 50 }))).toBe(false);
+    expect(isPerfect10Label(labelForGrade(10, "CGC", 0.99))).toBe(false);
   });
 
-  it("assigns CGC Pristine 10 only at or above the conservative threshold", () => {
+  it("requires 50/50 centering for Pristine 10 and treats Gem Mint as ~55/45", () => {
+    expect(CGC_PRISTINE_CENTERING).toBe("50/50");
+    expect(CGC_GEM_MINT_CENTERING).toBe("55/45");
     expect(PRISTINE_CONFIDENCE_THRESHOLD).toBe(0.9);
-    const gem = mapInternalGrade(10, "CGC", 0.89);
+    const gem = mapInternalGrade(10, "CGC", 0.89, { worseSidePercent: 50 });
     expect(gem.tier).toBe("standard");
     expect(gem.label).toBe("CGC 10 Gem Mint");
-    const pristine = mapInternalGrade(10, "CGC", 0.9);
+    const pristine = mapInternalGrade(10, "CGC", 0.9, { worseSidePercent: 50 });
     expect(pristine.tier).toBe("pristine");
     expect(pristine.label).toBe("CGC 10 Pristine");
     expect(pristine.shortLabel).toBe("CGC 10 Pristine");
   });
 
-  it("assigns SGC Pristine 10 (Gold Label) only at or above the threshold", () => {
+  it("never maps to Pristine 10 when centering is worse than 50/50, whatever the confidence", () => {
+    const gemFrom55 = mapInternalGrade(10, "CGC", 1, { worseSidePercent: 55 });
+    expect(gemFrom55.tier).toBe("standard");
+    expect(gemFrom55.label).toBe("CGC 10 Gem Mint");
+    const gemFrom60 = mapInternalGrade(10, "CGC", 0.99, { worseThan5050: true });
+    expect(gemFrom60.tier).toBe("standard");
+    expect(canPredictPristine("CGC", 1, { worseSidePercent: 55 })).toBe(false);
+    expect(canPredictPristine("CGC", 1, { worseSidePercent: 50 })).toBe(true);
+    expect(canPredictPristine("CGC", 1)).toBe(false);
+  });
+});
+
+describe("SGC unverified top grades", () => {
+  it("keeps Pristine 10 and Gold Label 10 in scale data flagged unverified", () => {
+    expect(SGC_UNVERIFIED_TOP_GRADES).toEqual([
+      { grader: "SGC", label: "Pristine 10", verified: false },
+      { grader: "SGC", label: "Gold Label 10", verified: false },
+    ]);
+    expect(bundled.scales.SGC.pristine_10).toBe("UNVERIFIED");
+    expect(bundled.scales.SGC.gold_label_10).toBe("UNVERIFIED");
+  });
+
+  it("never predicts SGC Pristine 10 or Gold Label 10", () => {
     const gem = mapInternalGrade(10, "SGC", 0.5);
     expect(gem.tier).toBe("standard");
     expect(gem.label).toBe("SGC 10 Gem");
-    const pristine = mapInternalGrade(10, "SGC", 0.95);
-    expect(pristine.tier).toBe("pristine");
-    expect(pristine.label).toBe("SGC 10 Pristine (Gold Label)");
-    expect(pristine.shortLabel).toBe("SGC 10 Pristine");
+    const stillGem = mapInternalGrade(10, "SGC", 0.99, { worseSidePercent: 50 });
+    expect(stillGem.tier).toBe("standard");
+    expect(stillGem.label).toBe("SGC 10 Gem");
+    expect(stillGem.label).not.toMatch(/Pristine/);
+    expect(stillGem.label).not.toMatch(/Gold Label/);
+    expect(canPredictPristine("SGC", 1, { worseSidePercent: 50 })).toBe(false);
+    expect(GRADER_META.SGC.hasPristine10).toBe(false);
+  });
+});
+
+describe("top-tier handling", () => {
+  it("keeps PSA 10 as GEM-MT even at high confidence", () => {
+    const grade = mapInternalGrade(10, "PSA", 0.99);
+    expect(grade.tier).toBe("standard");
+    expect(grade.label).toBe("PSA 10 GEM-MT");
+    expect(grade.shortLabel).toBe("PSA 10");
   });
 
   it("does not treat a 9–10 range low endpoint as a 10", () => {
-    const range = mapPredictedRange({ low: 9, high: 10 }, "CGC", 0.95);
+    const range = mapPredictedRange({ low: 9, high: 10 }, "CGC", 0.95, { worseSidePercent: 50 });
     expect(range.low.step).toBe(9);
     expect(range.high.tier).toBe("pristine");
   });
 });
 
 describe("labels", () => {
-  it("models PSA 10 Gem Mint and PSA 9 Mint", () => {
-    expect(labelForGrade(10, "PSA")).toBe("PSA 10 Gem Mint");
+  it("models PSA 10 GEM-MT and PSA 9 Mint", () => {
+    expect(labelForGrade(10, "PSA")).toBe("PSA 10 GEM-MT");
     expect(labelForGrade(9, "PSA")).toBe("PSA 9 Mint");
     expect(companyGrade("PSA", 8).label).toBe("PSA 8 Near Mint–Mint");
   });
 
-  it("models CGC and SGC 9 / 10 / Pristine labels", () => {
+  it("models CGC and SGC 9 / 10 / Pristine labels from the JSON scale", () => {
     expect(labelForGrade(9, "CGC")).toBe("CGC 9 Mint");
-    expect(labelForGrade(9.5, "CGC")).toBe("CGC 9.5 Gem Mint+");
+    expect(labelForGrade(9.5, "CGC")).toBe("CGC 9.5 Mint+");
     expect(labelForGrade(9, "SGC")).toBe("SGC 9 Mint");
   });
 });
 
 describe("disclaimerFor", () => {
-  it("keeps the PSA product disclaimer unchanged", () => {
-    expect(disclaimerFor("PSA")).toBe("Not a PSA grade. Not affiliated with PSA or Collectors.");
-    expect(disclaimerFor("CGC")).toMatch(/Not a CGC grade/);
-    expect(disclaimerFor("SGC")).toMatch(/Not an SGC grade/);
+  it("uses the JSON product disclaimer for every company", () => {
+    expect(disclaimerFor("PSA")).toBe(DISCLAIMER);
+    expect(disclaimerFor("CGC")).toBe(DISCLAIMER);
+    expect(disclaimerFor("SGC")).toBe(DISCLAIMER);
+    expect(disclaimerFor("PSA")).toBe(
+      "Not a PSA, CGC or SGC grade. Not affiliated with PSA/Collectors, CGC or SGC.",
+    );
   });
 });

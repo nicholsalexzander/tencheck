@@ -15,8 +15,10 @@ export type GraderMeta = {
   hasHalfGrades: boolean;
   /** True when 9.5 is a published step. */
   hasNineFive: boolean;
-  /** True when a 10 splits into Pristine vs Gem Mint / 10. */
+  /** True when a 10 splits into a verified Pristine vs Gem Mint / 10. */
   hasPristine10: boolean;
+  subgradesOffered: boolean;
+  perfect10Retired: boolean;
 };
 
 export const GRADER_META: Record<GraderId, GraderMeta> = {
@@ -28,24 +30,30 @@ export const GRADER_META: Record<GraderId, GraderMeta> = {
     hasHalfGrades: true,
     hasNineFive: false,
     hasPristine10: false,
+    subgradesOffered: false,
+    perfect10Retired: false,
   },
   CGC: {
     id: "CGC",
     displayName: "CGC",
     shortName: "CGC",
-    scaleSummary: "1–10 with half grades including 9.5; Pristine 10 vs Gem Mint 10",
+    scaleSummary: "1–10 with half grades including 9.5; Pristine 10 vs Gem Mint 10; no subgrades; Perfect 10 retired",
     hasHalfGrades: true,
     hasNineFive: true,
     hasPristine10: true,
+    subgradesOffered: false,
+    perfect10Retired: true,
   },
   SGC: {
     id: "SGC",
     displayName: "SGC",
     shortName: "SGC",
-    scaleSummary: "1–10 with half grades including 9.5; Pristine 10 (Gold Label) vs 10",
+    scaleSummary: "1–10 with half grades including 9.5; Pristine 10 and Gold Label 10 unverified",
     hasHalfGrades: true,
     hasNineFive: true,
-    hasPristine10: true,
+    hasPristine10: false,
+    subgradesOffered: false,
+    perfect10Retired: false,
   },
 };
 
@@ -77,12 +85,7 @@ export function graderMeta(id: GraderId): GraderMeta {
   return GRADER_META[id];
 }
 
-export function disclaimerFor(grader: GraderId = DEFAULT_GRADER): string {
-  if (grader === "CGC") {
-    return "Not a CGC grade. Not affiliated with CGC or Certified Guaranty Company.";
-  }
-  if (grader === "SGC") {
-    return "Not an SGC grade. Not affiliated with SGC.";
-  }
+/** Product copy is company-agnostic; the JSON disclaimer is the single source. */
+export function disclaimerFor(_grader: GraderId = DEFAULT_GRADER): string {
   return DISCLAIMER;
 }

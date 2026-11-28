@@ -19,6 +19,8 @@ export type ScanPayload = {
   share_image_url: string;
   disclaimer: string;
   sample_prices_label: string;
+  validation?: "validated" | "unvalidated";
+  official_graded_sample_count?: number;
   entitlement: Entitlement;
 };
 

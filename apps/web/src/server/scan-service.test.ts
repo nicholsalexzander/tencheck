@@ -43,7 +43,11 @@ describe("scan API integration", () => {
     expect(result.cost_usd).toBe(0);
     expect(result.verdict.shipping.label).toMatch(/estimate, not verified/i);
     expect(result.card.label).toMatch(/Sample prices/i);
-    expect(result.disclaimer).toMatch(/Not a PSA grade/);
+    expect(result.disclaimer).toBe(
+      "Not a PSA, CGC or SGC grade. Not affiliated with PSA/Collectors, CGC or SGC.",
+    );
+    expect(result.validation).toBe("unvalidated");
+    expect(result.official_graded_sample_count).toBeLessThan(30);
 
     const events = await listEvents(db.db, 50);
     const names = events.map((e) => e.event_name);
@@ -133,7 +137,9 @@ describe("scan API integration", () => {
     expect(result.verdict.grader).toBe("PSA");
     expect(result.verdict.headline).toMatch(/PSA fee/);
     expect(result.grade_labels.low).toMatch(/^PSA /);
-    expect(result.disclaimer).toMatch(/Not a PSA grade/);
+    expect(result.disclaimer).toBe(
+      "Not a PSA, CGC or SGC grade. Not affiliated with PSA/Collectors, CGC or SGC.",
+    );
     const me = await getMe(db, "device-psa");
     expect(me.default_grader).toBe("PSA");
   });
@@ -152,7 +158,10 @@ describe("scan API integration", () => {
     expect(result.verdict.headline).toMatch(/CGC fee/);
     expect(result.verdict.headline).not.toMatch(/PSA fee/);
     expect(result.grade_labels.low).toMatch(/^CGC /);
-    expect(result.disclaimer).toMatch(/Not a CGC grade/);
+    expect(result.disclaimer).toBe(
+      "Not a PSA, CGC or SGC grade. Not affiliated with PSA/Collectors, CGC or SGC.",
+    );
+    expect(result.validation).toBe("unvalidated");
     expect(result.card.cgc9).toBeGreaterThan(0);
     expect(result.card.grade9).toBe(result.card.psa9);
   });
@@ -169,6 +178,8 @@ describe("scan API integration", () => {
       back: tinyPng(48, 68, 100),
     });
     expect(result.grader).toBe("SGC");
-    expect(result.verdict.headline).toMatch(/SGC fee/);
+    expect(result.verdict.headline).toBe("SGC fees not yet verified");
+    expect(result.verdict.feeStatus).toBe("unverified");
+    expect(result.validation).toBe("unvalidated");
   });
 });

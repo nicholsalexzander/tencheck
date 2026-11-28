@@ -1,6 +1,7 @@
 import type { GradeEstimate } from "../grading-schema";
 import type { SampleValues } from "../sample-prices";
 import { computeVerdict, type VerdictKind, type VerdictMath } from "../verdict";
+import { autoSelectableTiers } from "./fees";
 import { GRADER_IDS, GRADER_META, type GraderId } from "./ids";
 
 export type GraderComparison = {
@@ -14,13 +15,15 @@ export type GraderComparison = {
 
 /**
  * Per-company net outcome for a future "which grader is worth it" panel.
- * Sorted best-first by expected net vs raw. Ties keep PSA → CGC → SGC order.
+ * Companies with no verified auto-pickable fee (currently SGC) are excluded
+ * entirely. Sorted best-first by expected net vs raw. Ties keep PSA → CGC order.
  */
 export function compareGraders(
   card: SampleValues,
   prediction: Pick<GradeEstimate, "grade_range" | "reshoot_required" | "confidence">,
 ): GraderComparison[] {
-  const rows: GraderComparison[] = GRADER_IDS.map((grader) => {
+  const eligible = GRADER_IDS.filter((grader) => autoSelectableTiers(grader).length > 0);
+  const rows: GraderComparison[] = eligible.map((grader) => {
     const verdict = computeVerdict({ estimate: prediction, values: card, grader });
     return {
       grader,

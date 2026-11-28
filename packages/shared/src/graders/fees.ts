@@ -1,19 +1,63 @@
+import { z } from "zod";
 import { DEFAULT_GRADER, type GraderId } from "./ids";
+import rawFees from "./grader-fees.json";
 
 /**
- * Grading-service fee tiers used for submit-or-don't math.
+ * Grading-service fees typed against docs/grading/grader-fees.json
+ * (copied to this folder so web and Expo can import it). The JSON is the
+ * single source: grader, tier, price_usd, max_declared_value_usd, turnaround,
+ * notes, source_url, checked_date, verified.
  *
- * Every dollar amount and cap in this file is a **placeholder**. Drop in
- * Grading Lead–verified figures by editing the literals, setting
- * `verified: true`, and pointing `sourceUrl` at the official page. Callers
- * already read `feeUsd` / `maxDeclaredUsd` / shipping `estimateUsd`, so no
- * code changes are required.
- *
- * Swap-in checklist:
- * 1. Replace each number.
- * 2. Set `verified: true` and `sourceUrl` on that tier (or shipping row).
- * 3. Remove the matching `TODO(verify)` comment.
+ * Auto-pick only uses verified:true rows that apply to a standard trading card
+ * and whose minCards is met (default scan is one card, so CGC Bulk stays out).
+ * verified:false rows stay in the catalog and are never used as a real fee.
  */
+
+const graderIdSchema = z.enum(["PSA", "CGC", "SGC"]);
+
+export const graderFeeRecordSchema = z.object({
+  grader: graderIdSchema,
+  tier: z.string(),
+  price_usd: z.number().nullable(),
+  max_declared_value_usd: z.number().nullable(),
+  turnaround: z.string().nullable(),
+  notes: z.string(),
+  source_url: z.string(),
+  checked_date: z.string(),
+  verified: z.boolean(),
+});
+
+export type GraderFeeRecord = z.infer<typeof graderFeeRecordSchema>;
+
+const membershipSchema = z.object({
+  required_to_submit: z.union([z.boolean(), z.null()]),
+  notes: z.string(),
+  source_url: z.string(),
+  checked_date: z.string(),
+  verified: z.boolean(),
+});
+
+const graderFeesFileSchema = z.object({
+  checked_date: z.string(),
+  disclaimer: z.string(),
+  membership: z.record(graderIdSchema, membershipSchema),
+  card_type_fee_differences: z.record(graderIdSchema, z.string()),
+  tiers: z.array(graderFeeRecordSchema),
+  scales: z.record(z.string(), z.unknown()),
+});
+
+export const GRADER_FEES_FILE = graderFeesFileSchema.parse(rawFees);
+
+export const GRADER_FEE_RECORDS: GraderFeeRecord[] = GRADER_FEES_FILE.tiers;
+
+export const GRADER_MEMBERSHIP = GRADER_FEES_FILE.membership as Record<
+  GraderId,
+  z.infer<typeof membershipSchema>
+>;
+export const CARD_TYPE_FEE_DIFFERENCES = GRADER_FEES_FILE.card_type_fee_differences as Record<
+  GraderId,
+  string
+>;
 
 export type FeeTierId = string;
 
@@ -21,11 +65,24 @@ export type FeeTier = {
   id: FeeTierId;
   graderId: GraderId;
   name: string;
+  /** JSON `tier`. */
+  tier: string;
   feeUsd: number;
-  maxDeclaredUsd: number;
-  etaBusinessDays: string;
+  /** JSON `price_usd` (null when the company has no readable official price). */
+  price_usd: number | null;
+  maxDeclaredUsd: number | null;
+  max_declared_value_usd: number | null;
+  etaBusinessDays: string | null;
+  turnaround: string | null;
+  notes: string;
+  sourceUrl: string;
+  source_url: string;
+  checkedDate: string;
+  checked_date: string;
   verified: boolean;
-  sourceUrl: string | null;
+  /** 1 for a single card. CGC Bulk is 25. */
+  minCards: number;
+  appliesToStandardTradingCard: boolean;
 };
 
 export type ShippingConfig = {
@@ -35,180 +92,172 @@ export type ShippingConfig = {
   sourceUrl: string | null;
 };
 
-const UNVERIFIED = { verified: false as const, sourceUrl: null };
+export type FeePickOk = {
+  status: "ok";
+  feeStatus: "ok";
+  tier: FeeTier;
+  exceedsVerifiedCaps: false;
+  exceedsPreviewCaps: false;
+};
+
+export type FeePickUnverified = {
+  status: "unverified";
+  feeStatus: "unverified";
+  tier: null;
+  exceedsVerifiedCaps: boolean;
+  exceedsPreviewCaps: boolean;
+};
+
+export type FeePick = FeePickOk | FeePickUnverified;
+
+export const SGC_FEES_UNVERIFIED_COPY = "SGC fees not yet verified";
+
+function slugTier(_grader: GraderId, name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+}
+
+function minCardsFor(record: GraderFeeRecord): number {
+  if (record.tier === "Bulk" || /25-card minimum/i.test(record.notes)) return 25;
+  return 1;
+}
+
+function appliesToStandardTradingCard(record: GraderFeeRecord): boolean {
+  if (/jumbo/i.test(record.tier)) return false;
+  if (/oversized/i.test(record.notes)) return false;
+  if (/not the standard-size/i.test(record.notes)) return false;
+  return true;
+}
+
+export function toFeeTier(record: GraderFeeRecord): FeeTier {
+  const feeUsd = record.price_usd ?? 0;
+  return {
+    id: slugTier(record.grader, record.tier),
+    graderId: record.grader,
+    name: record.tier,
+    tier: record.tier,
+    feeUsd,
+    price_usd: record.price_usd,
+    maxDeclaredUsd: record.max_declared_value_usd,
+    max_declared_value_usd: record.max_declared_value_usd,
+    etaBusinessDays: record.turnaround,
+    turnaround: record.turnaround,
+    notes: record.notes,
+    sourceUrl: record.source_url,
+    source_url: record.source_url,
+    checkedDate: record.checked_date,
+    checked_date: record.checked_date,
+    verified: record.verified,
+    minCards: minCardsFor(record),
+    appliesToStandardTradingCard: appliesToStandardTradingCard(record),
+  };
+}
+
+export const ALL_FEE_TIERS: FeeTier[] = GRADER_FEE_RECORDS.map(toFeeTier);
 
 export const GRADER_FEE_TIERS: Record<GraderId, FeeTier[]> = {
-  PSA: [
-    {
-      id: "value",
-      graderId: "PSA",
-      name: "Value",
-      // TODO(verify): official fee pending Grading Lead source link
-      feeUsd: 39.99,
-      // TODO(verify): official fee pending Grading Lead source link
-      maxDeclaredUsd: 500,
-      // TODO(verify): official fee pending Grading Lead source link
-      etaBusinessDays: "90–100",
-      ...UNVERIFIED,
-    },
-    {
-      id: "standard",
-      graderId: "PSA",
-      name: "Standard",
-      // TODO(verify): official fee pending Grading Lead source link
-      feeUsd: 59.99,
-      // TODO(verify): official fee pending Grading Lead source link
-      maxDeclaredUsd: 1000,
-      // TODO(verify): official fee pending Grading Lead source link
-      etaBusinessDays: "70–80",
-      ...UNVERIFIED,
-    },
-    {
-      id: "priority",
-      graderId: "PSA",
-      name: "Priority",
-      // TODO(verify): official fee pending Grading Lead source link
-      feeUsd: 79.99,
-      // TODO(verify): official fee pending Grading Lead source link
-      maxDeclaredUsd: 1500,
-      // TODO(verify): official fee pending Grading Lead source link
-      etaBusinessDays: "50–60",
-      ...UNVERIFIED,
-    },
-  ],
-  CGC: [
-    {
-      id: "economy",
-      graderId: "CGC",
-      name: "Economy",
-      // TODO(verify): official fee pending Grading Lead source link
-      feeUsd: 20,
-      // TODO(verify): official fee pending Grading Lead source link
-      maxDeclaredUsd: 500,
-      // TODO(verify): official fee pending Grading Lead source link
-      etaBusinessDays: "40–60",
-      ...UNVERIFIED,
-    },
-    {
-      id: "standard",
-      graderId: "CGC",
-      name: "Standard",
-      // TODO(verify): official fee pending Grading Lead source link
-      feeUsd: 30,
-      // TODO(verify): official fee pending Grading Lead source link
-      maxDeclaredUsd: 1000,
-      // TODO(verify): official fee pending Grading Lead source link
-      etaBusinessDays: "20–30",
-      ...UNVERIFIED,
-    },
-    {
-      id: "express",
-      graderId: "CGC",
-      name: "Express",
-      // TODO(verify): official fee pending Grading Lead source link
-      feeUsd: 50,
-      // TODO(verify): official fee pending Grading Lead source link
-      maxDeclaredUsd: 2500,
-      // TODO(verify): official fee pending Grading Lead source link
-      etaBusinessDays: "10–15",
-      ...UNVERIFIED,
-    },
-  ],
-  SGC: [
-    {
-      id: "economy",
-      graderId: "SGC",
-      name: "Economy",
-      // TODO(verify): official fee pending Grading Lead source link
-      feeUsd: 15,
-      // TODO(verify): official fee pending Grading Lead source link
-      maxDeclaredUsd: 500,
-      // TODO(verify): official fee pending Grading Lead source link
-      etaBusinessDays: "30–50",
-      ...UNVERIFIED,
-    },
-    {
-      id: "standard",
-      graderId: "SGC",
-      name: "Standard",
-      // TODO(verify): official fee pending Grading Lead source link
-      feeUsd: 25,
-      // TODO(verify): official fee pending Grading Lead source link
-      maxDeclaredUsd: 1000,
-      // TODO(verify): official fee pending Grading Lead source link
-      etaBusinessDays: "15–25",
-      ...UNVERIFIED,
-    },
-    {
-      id: "express",
-      graderId: "SGC",
-      name: "Express",
-      // TODO(verify): official fee pending Grading Lead source link
-      feeUsd: 40,
-      // TODO(verify): official fee pending Grading Lead source link
-      maxDeclaredUsd: 2500,
-      // TODO(verify): official fee pending Grading Lead source link
-      etaBusinessDays: "5–10",
-      ...UNVERIFIED,
-    },
-  ],
+  PSA: ALL_FEE_TIERS.filter((tier) => tier.graderId === "PSA"),
+  CGC: ALL_FEE_TIERS.filter((tier) => tier.graderId === "CGC"),
+  SGC: ALL_FEE_TIERS.filter((tier) => tier.graderId === "SGC"),
 };
 
-/** PSA preview tiers. Same array as `GRADER_FEE_TIERS.PSA`. */
+/** PSA catalog including unverified high-value rows. Never auto-pick those. */
 export const FEE_TIERS: FeeTier[] = GRADER_FEE_TIERS.PSA;
 
-export const SHIPPING_LINE_LABEL = "Shipping & insurance (estimate, not verified)";
+export function feesUnverifiedCopy(grader: GraderId): string {
+  if (grader === "SGC") return SGC_FEES_UNVERIFIED_COPY;
+  return `${grader} fees not yet verified`;
+}
 
-export const GRADER_SHIPPING: Record<GraderId, ShippingConfig> = {
-  PSA: {
-    // TODO(verify): official fee pending Grading Lead source link
-    estimateUsd: 18,
-    label: SHIPPING_LINE_LABEL,
-    ...UNVERIFIED,
-  },
-  CGC: {
-    // TODO(verify): official fee pending Grading Lead source link
-    estimateUsd: 16,
-    label: SHIPPING_LINE_LABEL,
-    ...UNVERIFIED,
-  },
-  SGC: {
-    // TODO(verify): official fee pending Grading Lead source link
-    estimateUsd: 16,
-    label: SHIPPING_LINE_LABEL,
-    ...UNVERIFIED,
-  },
-};
+export function autoSelectableTiers(
+  grader: GraderId,
+  opts?: { cardCount?: number },
+): FeeTier[] {
+  const cardCount = opts?.cardCount ?? 1;
+  return GRADER_FEE_TIERS[grader].filter((tier) => {
+    if (!tier.verified) return false;
+    if (tier.price_usd == null) return false;
+    if (!tier.appliesToStandardTradingCard) return false;
+    if (tier.minCards > cardCount) return false;
+    return true;
+  });
+}
 
-/** Default shipping/insurance line (PSA). Unverified estimate. */
-// TODO(verify): official fee pending Grading Lead source link
-export const DEFAULT_SHIPPING_ESTIMATE_USD = GRADER_SHIPPING.PSA.estimateUsd;
+function effectiveFeeUsd(tier: FeeTier, declaredUsd: number): number {
+  const base = tier.price_usd ?? tier.feeUsd;
+  if (/1%\s+of\s+(FMV|fair market)/i.test(tier.notes)) {
+    return Math.round((base + 0.01 * declaredUsd) * 100) / 100;
+  }
+  return base;
+}
 
-export const DEFAULT_SHIPPING: ShippingConfig = GRADER_SHIPPING.PSA;
-
-export function shippingFor(grader: GraderId = DEFAULT_GRADER): ShippingConfig {
-  return GRADER_SHIPPING[grader];
+function coversDeclared(tier: FeeTier, declaredUsd: number): boolean {
+  if (tier.max_declared_value_usd == null) return true;
+  return declaredUsd <= tier.max_declared_value_usd;
 }
 
 /**
- * Cheapest open tier whose max insured/declared value is at least `declaredUsd`.
- * If the value exceeds every preview cap, return the most expensive listed tier
- * and flag `exceedsPreviewCaps`.
- *
- * Second argument defaults to PSA so existing `pickFeeTier(declaredUsd)` calls
- * keep their previous behaviour.
+ * Cheapest verified, standard-card tier whose max declared value covers
+ * `declaredUsd` and whose minCards is met. Never returns a verified:false row.
  */
 export function pickFeeTier(
   declaredUsd: number,
   grader: GraderId = DEFAULT_GRADER,
-): {
-  tier: FeeTier;
-  exceedsPreviewCaps: boolean;
-} {
-  const sorted = [...GRADER_FEE_TIERS[grader]].sort((a, b) => a.feeUsd - b.feeUsd);
-  const fit = sorted.find((tier) => declaredUsd <= tier.maxDeclaredUsd);
+  opts?: { cardCount?: number },
+): FeePick {
+  const eligible = autoSelectableTiers(grader, opts)
+    .filter((tier) => coversDeclared(tier, declaredUsd))
+    .sort((a, b) => effectiveFeeUsd(a, declaredUsd) - effectiveFeeUsd(b, declaredUsd));
+  const fit = eligible[0];
   if (fit) {
-    return { tier: fit, exceedsPreviewCaps: false };
+    const feeUsd = effectiveFeeUsd(fit, declaredUsd);
+    return {
+      status: "ok",
+      feeStatus: "ok",
+      tier: { ...fit, feeUsd },
+      exceedsVerifiedCaps: false,
+      exceedsPreviewCaps: false,
+    };
   }
-  return { tier: sorted[sorted.length - 1]!, exceedsPreviewCaps: true };
+  const hasAnyAuto = autoSelectableTiers(grader, opts).length > 0;
+  return {
+    status: "unverified",
+    feeStatus: "unverified",
+    tier: null,
+    exceedsVerifiedCaps: hasAnyAuto,
+    exceedsPreviewCaps: hasAnyAuto,
+  };
+}
+
+export const SHIPPING_LINE_LABEL = "Shipping & insurance (estimate, not verified)";
+
+/** Shipping add-ons are not in the official fee JSON and stay unverified. */
+export const GRADER_SHIPPING: Record<GraderId, ShippingConfig> = {
+  PSA: {
+    estimateUsd: 18,
+    label: SHIPPING_LINE_LABEL,
+    verified: false,
+    sourceUrl: null,
+  },
+  CGC: {
+    estimateUsd: 16,
+    label: SHIPPING_LINE_LABEL,
+    verified: false,
+    sourceUrl: null,
+  },
+  SGC: {
+    estimateUsd: 16,
+    label: SHIPPING_LINE_LABEL,
+    verified: false,
+    sourceUrl: null,
+  },
+};
+
+export const DEFAULT_SHIPPING_ESTIMATE_USD = GRADER_SHIPPING.PSA.estimateUsd;
+export const DEFAULT_SHIPPING: ShippingConfig = GRADER_SHIPPING.PSA;
+
+export function shippingFor(grader: GraderId = DEFAULT_GRADER): ShippingConfig {
+  return GRADER_SHIPPING[grader];
 }

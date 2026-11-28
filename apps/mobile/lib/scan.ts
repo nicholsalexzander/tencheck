@@ -9,6 +9,7 @@ import {
   gradeWithStub,
   mapPredictedRange,
   photoQualityFlags,
+  validationFor,
   requireSampleCard,
   resolveGrader,
   sampleValuesFor,
@@ -105,6 +106,9 @@ function fromApiJson(json: Record<string, unknown>, preview: boolean, uris?: { f
     share_image_url: String(json.share_image_url ?? ""),
     disclaimer: String(json.disclaimer ?? disclaimerFor(grader)),
     sample_prices_label: String(json.sample_prices_label ?? ""),
+    validation: json.validation === "validated" || json.validation === "unvalidated" ? json.validation : undefined,
+    official_graded_sample_count:
+      typeof json.official_graded_sample_count === "number" ? json.official_graded_sample_count : undefined,
     entitlement: json.entitlement as ScanPayload["entitlement"],
   };
 }
@@ -137,6 +141,7 @@ export async function createPreviewScan(input: ScanDraft): Promise<ScanPayload> 
   const values = sampleValuesFor(card);
   const verdict = computeVerdict({ estimate: graded.estimate, values, grader });
   const mapped = mapPredictedRange(graded.estimate.grade_range, grader, graded.estimate.confidence);
+  const validation = validationFor(grader);
   const nextEntitlement = computeEntitlement({
     completedScanCount: (await loadScans()).length + 1,
     plan: await loadPlan(),
@@ -161,6 +166,8 @@ export async function createPreviewScan(input: ScanDraft): Promise<ScanPayload> 
     share_image_url: "",
     disclaimer: disclaimerFor(grader),
     sample_prices_label: values.label,
+    validation: validation.validation,
+    official_graded_sample_count: validation.officialGradedSampleCount,
     entitlement: nextEntitlement,
   };
 

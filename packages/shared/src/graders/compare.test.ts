@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SAMPLE_PRICES_LABEL } from "../constants";
 import type { SampleValues } from "../sample-prices";
+import { SGC_FEES_UNVERIFIED_COPY } from "./fees";
 import { compareGraders } from "./compare";
 
 const card: SampleValues = {
@@ -33,17 +34,17 @@ function estimate(low: number, high: number, confidence: number, reshoot = false
 }
 
 describe("compareGraders", () => {
-  it("returns all three companies sorted best-first by expected net", () => {
+  it("excludes SGC entirely while its fees are unverified", () => {
     const ranked = compareGraders(card, estimate(9, 10, 0.85));
-    expect(ranked.map((row) => row.grader).sort()).toEqual(["CGC", "PSA", "SGC"]);
-    expect(ranked).toHaveLength(3);
+    expect(ranked.map((row) => row.grader).sort()).toEqual(["CGC", "PSA"]);
+    expect(ranked).toHaveLength(2);
+    expect(ranked.some((row) => row.grader === "SGC")).toBe(false);
     for (let i = 1; i < ranked.length; i++) {
       expect(ranked[i - 1]!.expectedNetUsd).toBeGreaterThanOrEqual(ranked[i]!.expectedNetUsd);
     }
-    expect(ranked[0]!.expectedNetUsd).toBeGreaterThan(ranked[2]!.expectedNetUsd);
     expect(ranked.find((row) => row.grader === "PSA")?.headline).toMatch(/PSA fee/);
     expect(ranked.find((row) => row.grader === "CGC")?.headline).toMatch(/CGC fee/);
-    expect(ranked.find((row) => row.grader === "SGC")?.headline).toMatch(/SGC fee/);
+    expect(SGC_FEES_UNVERIFIED_COPY).toBe("SGC fees not yet verified");
   });
 
   it("orders a cheaper grader first when its net is higher", () => {
@@ -63,9 +64,10 @@ describe("compareGraders", () => {
     const ranked = compareGraders(cheapTen, estimate(9, 10, 0.9));
     expect(ranked[0]!.grader).toBe("CGC");
     expect(ranked[0]!.expectedNetUsd).toBeGreaterThan(ranked[1]!.expectedNetUsd);
+    expect(ranked.map((row) => row.grader)).not.toContain("SGC");
   });
 
-  it("ranks the cheapest fee first when graded values equal raw", () => {
+  it("ranks the cheaper verified fee first when graded values equal raw", () => {
     const flat: SampleValues = {
       ...card,
       raw: 100,
@@ -81,7 +83,7 @@ describe("compareGraders", () => {
       sgcPristine10: 100,
     };
     const ranked = compareGraders(flat, estimate(7, 7, 0.5));
-    expect(ranked.map((row) => row.grader)).toEqual(["SGC", "CGC", "PSA"]);
-    expect(ranked[0]!.expectedNetUsd).toBeGreaterThan(ranked[2]!.expectedNetUsd);
+    expect(ranked.map((row) => row.grader)).toEqual(["CGC", "PSA"]);
+    expect(ranked[0]!.expectedNetUsd).toBeGreaterThan(ranked[1]!.expectedNetUsd);
   });
 });

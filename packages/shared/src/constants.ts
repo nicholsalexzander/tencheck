@@ -6,7 +6,7 @@ export const FREE_TO_PAID_WINDOW_DAYS = 35;
 
 /** User-facing disclaimer. Required on results and share cards. */
 export const DISCLAIMER =
-  "Not a PSA grade. Not affiliated with PSA or Collectors.";
+  "Not a PSA, CGC or SGC grade. Not affiliated with PSA/Collectors, CGC or SGC.";
 
 /** Rubric-v0 disclaimer string, stored on the estimate for schema alignment. */
 export const RUBRIC_DISCLAIMER =

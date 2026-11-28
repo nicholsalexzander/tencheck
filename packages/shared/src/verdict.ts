@@ -1,15 +1,22 @@
 import { DEFAULT_GRADER, disclaimerFor, type GraderId } from "./graders/ids";
 import {
+  feesUnverifiedCopy,
   pickFeeTier,
   shippingFor,
   type FeeTier,
   type ShippingConfig,
 } from "./graders/fees";
-import { mapInternalGrade, type CompanyGrade } from "./graders/scales";
+import {
+  mapInternalGrade,
+  type CenteringEvidence,
+  type CompanyGrade,
+} from "./graders/scales";
 import type { GradeEstimate } from "./grading-schema";
 import type { SampleValues } from "./sample-prices";
 
 export type VerdictKind = "submit" | "dont_submit" | "borderline" | "reshoot";
+
+export type FeeStatus = "ok" | "unverified";
 
 export type VerdictMath = {
   kind: VerdictKind;
@@ -26,10 +33,12 @@ export type VerdictMath = {
   valueAtHighUsd: number;
   expectedGradedUsd: number;
   expectedUpliftUsd: number;
+  feeStatus: FeeStatus;
   fee: {
-    tier: FeeTier;
+    tier: FeeTier | null;
     exceedsPreviewCaps: boolean;
     declaredUsd: number;
+    feeStatus: FeeStatus;
   };
   shipping: {
     estimateUsd: number;
@@ -160,13 +169,15 @@ export function computeVerdict(input: {
   values: SampleValues;
   shipping?: ShippingConfig;
   grader?: GraderId;
+  centering?: CenteringEvidence | null;
+  cardCount?: number;
 }): VerdictMath {
   const grader = input.grader ?? DEFAULT_GRADER;
   const shipping = input.shipping ?? shippingFor(grader);
   const { low, high } = input.estimate.grade_range;
   const confidence = input.estimate.confidence;
-  const mappedLow = mapInternalGrade(low, grader, confidence);
-  const mappedHigh = mapInternalGrade(high, grader, confidence);
+  const mappedLow = mapInternalGrade(low, grader, confidence, input.centering);
+  const mappedHigh = mapInternalGrade(high, grader, confidence, input.centering);
   const rawUsd = input.values.raw;
   const valueAtLowUsd = valueAtCompanyGrade(mappedLow, input.values);
   const valueAtHighUsd = valueAtCompanyGrade(mappedHigh, input.values);
@@ -177,14 +188,20 @@ export function computeVerdict(input: {
     confidence,
   });
   const declaredUsd = Math.max(valueAtHighUsd, expectedGradedUsd);
-  const { tier, exceedsPreviewCaps } = pickFeeTier(declaredUsd, grader);
-  const totalCostUsd = roundMoney(tier.feeUsd + shipping.estimateUsd);
+  const picked = pickFeeTier(declaredUsd, grader, { cardCount: input.cardCount });
+  const feeStatus = picked.feeStatus;
+  const tier = picked.tier;
+  const feeUsd = tier?.feeUsd ?? 0;
+  const totalCostUsd = feeStatus === "ok" ? roundMoney(feeUsd + shipping.estimateUsd) : 0;
   const expectedUpliftUsd = roundMoney(expectedGradedUsd - rawUsd);
   const netAtLowUsd = roundMoney(valueAtLowUsd - rawUsd - totalCostUsd);
   const netAtHighUsd = roundMoney(valueAtHighUsd - rawUsd - totalCostUsd);
   const expectedNetUsd = roundMoney(expectedGradedUsd - rawUsd - totalCostUsd);
 
-  const headline = verdictHeadline(expectedNetUsd, tier.feeUsd, shipping.estimateUsd, grader);
+  const headline =
+    feeStatus === "ok"
+      ? verdictHeadline(expectedNetUsd, feeUsd, shipping.estimateUsd, grader)
+      : feesUnverifiedCopy(grader);
   const rangeNote = verdictRangeNoteFromLabels(
     mappedLow.shortLabel,
     mappedHigh.shortLabel,
@@ -201,7 +218,13 @@ export function computeVerdict(input: {
     valueAtHighUsd,
     expectedGradedUsd,
     expectedUpliftUsd,
-    fee: { tier, exceedsPreviewCaps, declaredUsd },
+    feeStatus,
+    fee: {
+      tier,
+      exceedsPreviewCaps: picked.exceedsPreviewCaps,
+      declaredUsd,
+      feeStatus,
+    },
     shipping: { estimateUsd: shipping.estimateUsd, label: shipping.label },
     totalCostUsd,
     netAtLowUsd,
@@ -218,8 +241,19 @@ export function computeVerdict(input: {
       label: "Reshoot",
       reason:
         "Photo quality is not good enough for a submit-or-don't call. Recapture using the on-screen guides, then run the verdict again.",
-      headline: "Reshoot the photos",
+      headline: feeStatus === "ok" ? "Reshoot the photos" : feesUnverifiedCopy(grader),
       rangeNote: "",
+      ...base,
+    };
+  }
+
+  if (feeStatus !== "ok") {
+    return {
+      kind: "borderline",
+      label: "Borderline",
+      reason: feesUnverifiedCopy(grader),
+      headline,
+      rangeNote,
       ...base,
     };
   }

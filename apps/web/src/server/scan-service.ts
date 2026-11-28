@@ -10,6 +10,7 @@ import {
   disclaimerFor,
   mapPredictedRange,
   photoQualityFlags,
+  validationFor,
   requireSampleCard,
   resolveGrader,
   sampleValuesFor,
@@ -60,6 +61,8 @@ export type ScanResult = {
   share_image_url: string;
   disclaimer: string;
   sample_prices_label: string;
+  validation: "validated" | "unvalidated";
+  official_graded_sample_count: number;
   entitlement: ReturnType<typeof computeEntitlement>;
 };
 
@@ -99,6 +102,7 @@ function toResult(
   const card = sampleValuesFor(requireSampleCard(row.cardId));
   const grader = resolveGrader(row.grader, verdict.grader);
   const mapped = mapPredictedRange(estimate.grade_range, grader, estimate.confidence);
+  const validation = validationFor(grader);
   return {
     id: row.id,
     user_id: row.userId,
@@ -116,6 +120,8 @@ function toResult(
     share_image_url: `/api/share/${row.id}/image`,
     disclaimer: disclaimerFor(grader),
     sample_prices_label: card.label,
+    validation: validation.validation,
+    official_graded_sample_count: validation.officialGradedSampleCount,
     entitlement,
   };
 }

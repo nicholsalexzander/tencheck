@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SAMPLE_PRICES_LABEL } from "./constants";
+import { DISCLAIMER, SAMPLE_PRICES_LABEL } from "./constants";
 import { pickFeeTier } from "./fees";
 import {
   computeVerdict,
@@ -54,30 +54,33 @@ describe("valueAtCompanyGrade", () => {
   it("uses CGC/SGC 9 and 10 columns, and pristine only for the pristine tier", () => {
     expect(valueAtCompanyGrade(mapInternalGrade(9, "CGC"), griffin)).toBe(70);
     expect(valueAtCompanyGrade(mapInternalGrade(10, "CGC", 0.5), griffin)).toBe(300);
-    expect(valueAtCompanyGrade(mapInternalGrade(10, "CGC", 0.9), griffin)).toBe(400);
+    expect(valueAtCompanyGrade(mapInternalGrade(10, "CGC", 0.9, { worseSidePercent: 50 }), griffin)).toBe(
+      400,
+    );
     expect(valueAtCompanyGrade(mapInternalGrade(9.5, "CGC"), griffin)).toBe(70);
-    expect(valueAtCompanyGrade(mapInternalGrade(10, "SGC", 0.9), griffin)).toBe(300);
+    expect(valueAtCompanyGrade(mapInternalGrade(10, "SGC", 0.9), griffin)).toBe(220);
     expect(valueAtCompanyGrade(mapInternalGrade(8, "SGC"), griffin)).toBe(40);
   });
 });
 
 describe("pickFeeTier", () => {
   it("picks Value at or under $500 declared", () => {
-    expect(pickFeeTier(40).tier.id).toBe("value");
-    expect(pickFeeTier(500).tier.id).toBe("value");
+    expect(pickFeeTier(40).tier?.id).toBe("value");
+    expect(pickFeeTier(500).tier?.id).toBe("value");
     expect(pickFeeTier(500).exceedsPreviewCaps).toBe(false);
   });
 
   it("steps to Standard then Priority as declared value rises", () => {
-    expect(pickFeeTier(501).tier.id).toBe("standard");
-    expect(pickFeeTier(1000).tier.feeUsd).toBe(59.99);
-    expect(pickFeeTier(1001).tier.id).toBe("priority");
-    expect(pickFeeTier(1500).tier.feeUsd).toBe(79.99);
+    expect(pickFeeTier(501).tier?.id).toBe("standard");
+    expect(pickFeeTier(1000).tier?.feeUsd).toBe(59.99);
+    expect(pickFeeTier(1001).tier?.id).toBe("priority");
+    expect(pickFeeTier(1500).tier?.feeUsd).toBe(79.99);
   });
 
-  it("flags values above the $1,500 preview cap", () => {
+  it("does not invent a fee above the verified $1,500 PSA cap", () => {
     const result = pickFeeTier(250000);
-    expect(result.tier.id).toBe("priority");
+    expect(result.tier).toBeNull();
+    expect(result.feeStatus).toBe("unverified");
     expect(result.exceedsPreviewCaps).toBe(true);
   });
 });
@@ -97,7 +100,7 @@ describe("computeVerdict", () => {
     const v = computeVerdict({ estimate: estimate(8, 9, 0.8), values: cheap });
     expect(v.kind).toBe("dont_submit");
     expect(v.netAtHighUsd).toBeLessThanOrEqual(0);
-    expect(v.fee.tier.feeUsd).toBe(39.99);
+    expect(v.fee.tier?.feeUsd).toBe(39.99);
   });
 
   it("says Submit when the whole range covers the $39.99 PSA fee", () => {
@@ -161,13 +164,16 @@ describe("computeVerdict", () => {
     );
   });
 
-  it("steps the fee tier when the high-end sample value exceeds $500", () => {
+  it("does not invent an unverified PSA tier when expected value exceeds verified caps", () => {
     const v = computeVerdict({
       estimate: estimate(9, 10, 0.8),
       values: { ...griffin, raw: 280, grade9: 420, grade10: 3200 },
     });
+    expect(v.feeStatus).toBe("unverified");
+    expect(v.fee.tier).toBeNull();
     expect(v.fee.exceedsPreviewCaps).toBe(true);
-    expect(v.fee.tier.id).toBe("priority");
+    expect(v.headline).toBe("PSA fees not yet verified");
+    expect(v.kind).toBe("borderline");
   });
 });
 
@@ -182,7 +188,7 @@ describe("computeVerdict per company", () => {
     const expected = 0.85 * mid + 0.15 * 40;
     expect(v.grader).toBe("CGC");
     expect(v.expectedGradedUsd).toBeCloseTo(expected, 1);
-    expect(v.fee.tier.feeUsd).toBe(20);
+    expect(v.fee.tier?.feeUsd).toBe(20);
     expect(v.shipping.estimateUsd).toBe(16);
     expect(v.totalCostUsd).toBe(36);
     expect(v.headline).toMatch(/after the \$20\.00 CGC fee \+ ~\$16 shipping/);
@@ -195,7 +201,7 @@ describe("computeVerdict per company", () => {
     expect(v.reason).not.toMatch(/\bEconomy\b/);
   });
 
-  it("uses SGC fees, shipping, and labels with fixed fixtures", () => {
+  it("does not invent an SGC fee and uses the exact unverified copy", () => {
     const v = computeVerdict({
       estimate: estimate(8, 9, 0.8),
       values: griffin,
@@ -204,30 +210,44 @@ describe("computeVerdict per company", () => {
     expect(v.grader).toBe("SGC");
     expect(v.valueAtLowUsd).toBe(40);
     expect(v.valueAtHighUsd).toBe(55);
-    expect(v.fee.tier.feeUsd).toBe(15);
-    expect(v.shipping.estimateUsd).toBe(16);
-    expect(v.headline).toMatch(/SGC fee/);
+    expect(v.feeStatus).toBe("unverified");
+    expect(v.fee.tier).toBeNull();
+    expect(v.headline).toBe("SGC fees not yet verified");
+    expect(v.reason).toBe("SGC fees not yet verified");
+    expect(v.kind).toBe("borderline");
     expect(v.rangeNote).toMatch(/at SGC 8/);
     expect(v.rangeNote).toMatch(/at SGC 9/);
-    expect(v.reason).not.toMatch(/\bValue\b/);
-    expect(v.reason).not.toMatch(/\bPSA\b/);
+    expect(v.disclaimer).toBe(DISCLAIMER);
   });
 
-  it("uses CGC Pristine 10 value when confidence clears the threshold", () => {
+  it("uses CGC Pristine 10 value when confidence and 50/50 centering both clear", () => {
     const v = computeVerdict({
       estimate: estimate(10, 10, 0.92),
       values: griffin,
       grader: "CGC",
+      centering: { worseSidePercent: 50 },
     });
     expect(v.valueAtHighUsd).toBe(400);
     expect(v.gradeLabels.high).toBe("CGC 10 Pristine");
     expect(v.rangeNote).toMatch(/CGC 10 Pristine/);
   });
 
+  it("never maps CGC to Pristine 10 when centering is worse than 50/50", () => {
+    const v = computeVerdict({
+      estimate: estimate(10, 10, 0.99),
+      values: griffin,
+      grader: "CGC",
+      centering: { worseSidePercent: 55 },
+    });
+    expect(v.valueAtHighUsd).toBe(300);
+    expect(v.gradeLabels.high).toBe("CGC 10 Gem Mint");
+  });
+
   it("defaults to PSA when grader is omitted", () => {
     const v = computeVerdict({ estimate: estimate(9, 10, 0.5), values: griffin });
     expect(v.grader).toBe("PSA");
     expect(v.headline).toMatch(/PSA fee/);
-    expect(v.gradeLabels.high).toBe("PSA 10 Gem Mint");
+    expect(v.gradeLabels.high).toBe("PSA 10 GEM-MT");
+    expect(v.disclaimer).toBe(DISCLAIMER);
   });
 });
