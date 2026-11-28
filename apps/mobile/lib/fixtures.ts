@@ -4,6 +4,7 @@ import {
   computeEntitlement,
   computeVerdict,
   makeSubgrade,
+  mapPredictedRange,
   parseGradeEstimate,
   photoQualityFlags,
   requireSampleCard,
@@ -71,7 +72,8 @@ const estimate = parseGradeEstimate({
   evidence_summary: "Weakest published attribute is centering. Overall range 8–9.",
 });
 
-const verdict = computeVerdict({ estimate, values });
+const verdict = computeVerdict({ estimate, values, grader: "PSA" });
+const mapped = mapPredictedRange(estimate.grade_range, "PSA", estimate.confidence);
 
 export const DEMO_SCAN_ID = "demo";
 
@@ -81,7 +83,9 @@ export const demoScan = (): ScanPayload => ({
   preview: true,
   front_uri: null,
   back_uri: null,
+  grader: "PSA",
   grade: uiGrade(estimate),
+  grade_labels: { low: mapped.low.label, high: mapped.high.label },
   limiting_factor: estimate.limiting_attribute,
   photo_quality: photoQualityFlags(estimate),
   model_version: "tencheck-stub-v0",

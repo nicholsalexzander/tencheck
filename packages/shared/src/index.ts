@@ -2,7 +2,7 @@ export * from "./constants";
 export * from "./capture";
 export * from "./events";
 export * from "./sample-prices";
-export * from "./fees";
+export * from "./graders";
 export * from "./grading-schema";
 export * from "./combine";
 export * from "./entitlement";

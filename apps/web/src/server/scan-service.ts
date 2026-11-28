@@ -7,13 +7,18 @@ import {
   PLANS,
   computeEntitlement,
   computeVerdict,
+  disclaimerFor,
+  mapPredictedRange,
   photoQualityFlags,
   requireSampleCard,
+  resolveGrader,
   sampleValuesFor,
+  shippingFor,
   uiGrade,
   isAnalyticsEventName,
   type AnalyticsEventName,
   type GradeEstimate,
+  type GraderId,
   type PlanId as EntitlementPlan,
   type VerdictMath,
 } from "@tencheck/shared";
@@ -42,9 +47,11 @@ export type ScanResult = {
   id: string;
   user_id: string;
   created_at: string;
+  grader: GraderId;
   card: ReturnType<typeof sampleValuesFor>;
   estimate: GradeEstimate;
   grade: { low: number; high: number; confidence: number };
+  grade_labels: { low: string; high: string };
   limiting_factor: GradeEstimate["limiting_attribute"];
   photo_quality: ReturnType<typeof photoQualityFlags>;
   model_version: string;
@@ -64,6 +71,7 @@ async function getOrCreateUser(handles: DbHandles, deviceId: string) {
     deviceId,
     plan: "free",
     planExpiresAt: null as string | null,
+    defaultGrader: "PSA",
     createdAt: nowIso(),
   };
   await handles.db.insert(users).values(row);
@@ -89,20 +97,24 @@ function toResult(
   const estimate = JSON.parse(row.estimateJson) as GradeEstimate;
   const verdict = JSON.parse(row.verdictJson) as VerdictMath;
   const card = sampleValuesFor(requireSampleCard(row.cardId));
+  const grader = resolveGrader(row.grader, verdict.grader);
+  const mapped = mapPredictedRange(estimate.grade_range, grader, estimate.confidence);
   return {
     id: row.id,
     user_id: row.userId,
     created_at: row.createdAt,
+    grader,
     card,
     estimate,
     grade: uiGrade(estimate),
+    grade_labels: verdict.gradeLabels ?? { low: mapped.low.label, high: mapped.high.label },
     limiting_factor: estimate.limiting_attribute,
     photo_quality: photoQualityFlags(estimate),
     model_version: row.modelVersion,
     cost_usd: row.costUsd,
     verdict,
     share_image_url: `/api/share/${row.id}/image`,
-    disclaimer: DISCLAIMER,
+    disclaimer: disclaimerFor(grader),
     sample_prices_label: card.label,
     entitlement,
   };
@@ -110,18 +122,34 @@ function toResult(
 
 export async function startScanJob(
   handles: DbHandles,
-  input: { deviceId: string; cardId?: string },
-): Promise<{ scan_id: string; user_id: string; entitlement: ReturnType<typeof computeEntitlement> }> {
+  input: { deviceId: string; cardId?: string; grader?: string | null },
+): Promise<{
+  scan_id: string;
+  user_id: string;
+  grader: GraderId;
+  entitlement: ReturnType<typeof computeEntitlement>;
+}> {
   const user = await getOrCreateUser(handles, input.deviceId);
+  const grader = resolveGrader(input.grader, user.defaultGrader);
   const entitlement = await entitlementFor(handles, user.id, user.plan, user.planExpiresAt);
   const scanId = newId();
   await recordEvent(handles.db, {
     event_name: "scan_started",
     user_id: user.id,
     scan_id: scanId,
-    props: { card_id: input.cardId ?? null },
+    props: { card_id: input.cardId ?? null, grader },
   });
-  return { scan_id: scanId, user_id: user.id, entitlement };
+  return { scan_id: scanId, user_id: user.id, grader, entitlement };
+}
+
+export async function setDefaultGrader(
+  handles: DbHandles,
+  deviceId: string,
+  grader: GraderId,
+): Promise<GraderId> {
+  const user = await getOrCreateUser(handles, deviceId);
+  await handles.db.update(users).set({ defaultGrader: grader }).where(eq(users.id, user.id));
+  return grader;
 }
 
 export async function createScan(
@@ -132,6 +160,7 @@ export async function createScan(
     front: Buffer;
     back: Buffer | null;
     scanId?: string;
+    grader?: string | null;
   },
 ): Promise<ScanResult> {
   const user = await getOrCreateUser(handles, input.deviceId);
@@ -165,20 +194,26 @@ export async function createScan(
     await fs.writeFile(backPath, input.back);
   }
 
+  const grader = resolveGrader(input.grader, user.defaultGrader);
   const graded = await getGradingProvider().grade({
     front: input.front,
     back: input.back,
     cardCategory: card.category,
     cardName: `${card.year} ${card.set} ${card.name}`,
+    grader,
   });
   const values = sampleValuesFor(card);
-  const shippingUsd = Number(process.env.SHIPPING_ESTIMATE_USD ?? 18);
+  const shipping = shippingFor(grader);
+  const shippingUsd = Number(process.env.SHIPPING_ESTIMATE_USD ?? shipping.estimateUsd);
   const verdict = computeVerdict({
     estimate: graded.estimate,
     values,
+    grader,
     shipping: {
-      estimateUsd: Number.isFinite(shippingUsd) ? shippingUsd : 18,
-      label: "Shipping & insurance (estimate, not verified)",
+      estimateUsd: Number.isFinite(shippingUsd) ? shippingUsd : shipping.estimateUsd,
+      label: shipping.label,
+      verified: shipping.verified,
+      sourceUrl: shipping.sourceUrl,
     },
   });
 
@@ -197,6 +232,7 @@ export async function createScan(
     id: scanId,
     userId: user.id,
     cardId: card.id,
+    grader,
     frontPath,
     backPath,
     estimateJson: JSON.stringify(graded.estimate),
@@ -217,13 +253,14 @@ export async function createScan(
       grade_high: graded.estimate.grade_range.high,
       confidence: graded.estimate.confidence,
       reshoot_required: graded.estimate.reshoot_required,
+      grader,
     },
   });
   await recordEvent(handles.db, {
     event_name: "verdict_shown",
     user_id: user.id,
     scan_id: scanId,
-    props: { kind: verdict.kind },
+    props: { kind: verdict.kind, grader },
   });
   await recordEvent(handles.db, {
     event_name: "share_card_created",
@@ -238,6 +275,7 @@ export async function createScan(
       id: scanId,
       userId: user.id,
       cardId: card.id,
+      grader,
       frontPath,
       backPath,
       estimateJson: JSON.stringify(graded.estimate),
@@ -300,6 +338,7 @@ export async function getMe(
   return {
     user_id: user.id,
     device_id: deviceId,
+    default_grader: resolveGrader(user.defaultGrader),
     entitlement,
     payments: {
       provider: payments.id,

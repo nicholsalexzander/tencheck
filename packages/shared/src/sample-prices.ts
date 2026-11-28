@@ -1,6 +1,27 @@
 import { SAMPLE_PRICES_LABEL } from "./constants";
+import { DEFAULT_GRADER, type GraderId } from "./graders/ids";
 
 export type CardCategory = "pokemon" | "sports";
+
+/**
+ * Per-company graded values used by verdict math.
+ *
+ * PriceCharting / SportsCardsPro product APIs document CGC and SGC fields
+ * (ungraded, grade 9, PSA/CGC/SGC 10, plus related 10-tier keys) for a future
+ * licensed feed. No feed is wired here. No API keys. All figures below are
+ * checked-in SAMPLE prices, not live market data.
+ */
+export type CompanyGradedValues = {
+  raw: number;
+  psa9: number;
+  psa10: number;
+  cgc9: number;
+  cgc10: number;
+  cgcPristine10: number;
+  sgc9: number;
+  sgc10: number;
+  sgcPristine10: number;
+};
 
 export type SampleCard = {
   id: string;
@@ -10,16 +31,57 @@ export type SampleCard = {
   category: CardCategory;
   /** Illustrative ungraded / raw value in USD. */
   raw: number;
-  /** Illustrative value often associated with a 9 on the 1–10 scale. */
+  /**
+   * PSA 9 sample value. Kept as `grade9` so existing screens that read
+   * `card.grade9` stay on PSA without a UI redesign.
+   */
   grade9: number;
-  /** Illustrative value often associated with a 10 on the 1–10 scale. */
+  /** PSA 10 sample value. Alias of `psa10` for existing screens. */
   grade10: number;
+  psa9: number;
+  psa10: number;
+  cgc9: number;
+  cgc10: number;
+  cgcPristine10: number;
+  sgc9: number;
+  sgc10: number;
+  sgcPristine10: number;
   notes: string;
 };
+
+function roundSample(n: number): number {
+  if (n >= 100_000) return Math.round(n / 1_000) * 1_000;
+  if (n >= 10_000) return Math.round(n / 100) * 100;
+  if (n >= 1_000) return Math.round(n / 10) * 10;
+  return Math.round(n);
+}
+
+/**
+ * Illustrative CGC/SGC sample anchors derived from the PSA sample 9/10.
+ * Round numbers only — not comps, not a feed.
+ */
+function companySamples(psa9: number, psa10: number): Omit<CompanyGradedValues, "raw"> & {
+  grade9: number;
+  grade10: number;
+} {
+  return {
+    grade9: psa9,
+    grade10: psa10,
+    psa9,
+    psa10,
+    cgc9: roundSample(psa9 * 0.82),
+    cgc10: roundSample(psa10 * 0.72),
+    cgcPristine10: roundSample(psa10 * 0.9),
+    sgc9: roundSample(psa9 * 0.74),
+    sgc10: roundSample(psa10 * 0.64),
+    sgcPristine10: roundSample(psa10 * 0.82),
+  };
+}
 
 /**
  * Checked-in SAMPLE price table. Not live market data. Not a licensed feed.
  * Figures are round, illustrative numbers for preview UI and verdict math only.
+ * CGC and SGC columns are sample prices labeled the same way as PSA.
  */
 export const SAMPLE_CARDS: SampleCard[] = [
   {
@@ -29,8 +91,7 @@ export const SAMPLE_CARDS: SampleCard[] = [
     year: 1999,
     category: "pokemon",
     raw: 280,
-    grade9: 420,
-    grade10: 3200,
+    ...companySamples(420, 3200),
     notes: "Unlimited Base Set holo. Sample only.",
   },
   {
@@ -40,8 +101,7 @@ export const SAMPLE_CARDS: SampleCard[] = [
     year: 1999,
     category: "pokemon",
     raw: 95,
-    grade9: 160,
-    grade10: 900,
+    ...companySamples(160, 900),
     notes: "Unlimited Base Set holo. Sample only.",
   },
   {
@@ -51,8 +111,7 @@ export const SAMPLE_CARDS: SampleCard[] = [
     year: 1999,
     category: "pokemon",
     raw: 70,
-    grade9: 120,
-    grade10: 650,
+    ...companySamples(120, 650),
     notes: "Unlimited Base Set holo. Sample only.",
   },
   {
@@ -62,8 +121,7 @@ export const SAMPLE_CARDS: SampleCard[] = [
     year: 2021,
     category: "pokemon",
     raw: 420,
-    grade9: 480,
-    grade10: 1400,
+    ...companySamples(480, 1400),
     notes: "Alt-art chase. Sample only.",
   },
   {
@@ -73,8 +131,7 @@ export const SAMPLE_CARDS: SampleCard[] = [
     year: 2021,
     category: "pokemon",
     raw: 180,
-    grade9: 210,
-    grade10: 520,
+    ...companySamples(210, 520),
     notes: "Alt-art. Sample only.",
   },
   {
@@ -84,8 +141,7 @@ export const SAMPLE_CARDS: SampleCard[] = [
     year: 2000,
     category: "pokemon",
     raw: 220,
-    grade9: 340,
-    grade10: 2100,
+    ...companySamples(340, 2100),
     notes: "Neo Genesis holo. Sample only.",
   },
   {
@@ -95,8 +151,7 @@ export const SAMPLE_CARDS: SampleCard[] = [
     year: 2020,
     category: "pokemon",
     raw: 240,
-    grade9: 280,
-    grade10: 750,
+    ...companySamples(280, 750),
     notes: "Shiny vault chase. Sample only.",
   },
   {
@@ -106,8 +161,7 @@ export const SAMPLE_CARDS: SampleCard[] = [
     year: 1999,
     category: "pokemon",
     raw: 55,
-    grade9: 95,
-    grade10: 480,
+    ...companySamples(95, 480),
     notes: "Fossil holo. Sample only.",
   },
   {
@@ -117,8 +171,7 @@ export const SAMPLE_CARDS: SampleCard[] = [
     year: 1986,
     category: "sports",
     raw: 4500,
-    grade9: 12000,
-    grade10: 250000,
+    ...companySamples(12000, 250000),
     notes: "Basketball RC. Sample only. 10 value exceeds preview fee caps.",
   },
   {
@@ -128,8 +181,7 @@ export const SAMPLE_CARDS: SampleCard[] = [
     year: 1952,
     category: "sports",
     raw: 18000,
-    grade9: 90000,
-    grade10: 12000000,
+    ...companySamples(90000, 12000000),
     notes: "Vintage baseball. Sample only. Far above preview fee caps.",
   },
   {
@@ -139,8 +191,7 @@ export const SAMPLE_CARDS: SampleCard[] = [
     year: 2003,
     category: "sports",
     raw: 2200,
-    grade9: 3800,
-    grade10: 28000,
+    ...companySamples(3800, 28000),
     notes: "Basketball RC chrome. Sample only.",
   },
   {
@@ -150,8 +201,7 @@ export const SAMPLE_CARDS: SampleCard[] = [
     year: 2018,
     category: "sports",
     raw: 350,
-    grade9: 420,
-    grade10: 1100,
+    ...companySamples(420, 1100),
     notes: "Silver parallel RC. Sample only.",
   },
   {
@@ -161,8 +211,7 @@ export const SAMPLE_CARDS: SampleCard[] = [
     year: 1989,
     category: "sports",
     raw: 40,
-    grade9: 85,
-    grade10: 450,
+    ...companySamples(85, 450),
     notes: "Baseball RC. Sample only.",
   },
   {
@@ -172,8 +221,7 @@ export const SAMPLE_CARDS: SampleCard[] = [
     year: 2017,
     category: "sports",
     raw: 180,
-    grade9: 260,
-    grade10: 900,
+    ...companySamples(260, 900),
     notes: "Football RC. Sample only.",
   },
   {
@@ -183,13 +231,15 @@ export const SAMPLE_CARDS: SampleCard[] = [
     year: 2000,
     category: "sports",
     raw: 8500,
-    grade9: 14000,
-    grade10: 400000,
+    ...companySamples(14000, 400000),
     notes: "Autograph RC. Sample only. 10 value exceeds preview fee caps.",
   },
 ];
 
 export const DEFAULT_SAMPLE_CARD_ID = SAMPLE_CARDS[0]!.id;
+
+export const PRICECHARTING_FEED_NOTE =
+  "PriceCharting/SportsCardsPro expose CGC and SGC grade fields for a future licensed feed. No feed integration and no API keys in this package.";
 
 export function getSampleCard(id: string): SampleCard | undefined {
   return SAMPLE_CARDS.find((card) => card.id === id);
@@ -212,6 +262,14 @@ export type SampleValues = {
   raw: number;
   grade9: number;
   grade10: number;
+  psa9: number;
+  psa10: number;
+  cgc9: number;
+  cgc10: number;
+  cgcPristine10: number;
+  sgc9: number;
+  sgc10: number;
+  sgcPristine10: number;
   sample: true;
   label: typeof SAMPLE_PRICES_LABEL;
 };
@@ -226,7 +284,29 @@ export function sampleValuesFor(card: SampleCard): SampleValues {
     raw: card.raw,
     grade9: card.grade9,
     grade10: card.grade10,
+    psa9: card.psa9,
+    psa10: card.psa10,
+    cgc9: card.cgc9,
+    cgc10: card.cgc10,
+    cgcPristine10: card.cgcPristine10,
+    sgc9: card.sgc9,
+    sgc10: card.sgc10,
+    sgcPristine10: card.sgcPristine10,
     sample: true,
     label: SAMPLE_PRICES_LABEL,
   };
+}
+
+/** 9/10 chips for the existing result layout. PSA labels unchanged when grader is PSA. */
+export function displayValuesFor(
+  values: Pick<SampleValues, "raw" | "grade9" | "grade10" | "cgc9" | "cgc10" | "sgc9" | "sgc10">,
+  grader: GraderId = DEFAULT_GRADER,
+): { raw: number; nine: number; ten: number; nineLabel: string; tenLabel: string } {
+  if (grader === "CGC") {
+    return { raw: values.raw, nine: values.cgc9, ten: values.cgc10, nineLabel: "CGC 9", tenLabel: "CGC 10" };
+  }
+  if (grader === "SGC") {
+    return { raw: values.raw, nine: values.sgc9, ten: values.sgc10, nineLabel: "SGC 9", tenLabel: "SGC 10" };
+  }
+  return { raw: values.raw, nine: values.grade9, ten: values.grade10, nineLabel: "PSA 9", tenLabel: "PSA 10" };
 }

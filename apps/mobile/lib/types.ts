@@ -1,4 +1,4 @@
-import type { Entitlement, GradeEstimate, SampleValues, VerdictMath } from "@tencheck/shared";
+import type { Entitlement, GradeEstimate, GraderId, SampleValues, VerdictMath } from "@tencheck/shared";
 
 export type ScanPayload = {
   id: string;
@@ -6,7 +6,9 @@ export type ScanPayload = {
   preview: boolean;
   front_uri: string | null;
   back_uri: string | null;
+  grader: GraderId;
   grade: { low: number; high: number; confidence: number };
+  grade_labels: { low: string; high: string };
   limiting_factor: GradeEstimate["limiting_attribute"];
   photo_quality: string[];
   model_version: string;
@@ -24,6 +26,8 @@ export type ScanDraft = {
   cardId: string;
   frontUri: string;
   backUri: string | null;
+  /** Per-scan override. When omitted, the persisted default grader is used. */
+  grader?: GraderId;
 };
 
 export type StoredEvent = {

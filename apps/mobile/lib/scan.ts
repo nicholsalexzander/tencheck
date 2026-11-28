@@ -1,17 +1,20 @@
 import {
   APP_VERSION,
-  DISCLAIMER,
   FEEDBACK_CATEGORIES,
   MOCK_PAYMENTS_LABEL,
   PLANS,
   computeEntitlement,
   computeVerdict,
+  disclaimerFor,
   gradeWithStub,
+  mapPredictedRange,
   photoQualityFlags,
   requireSampleCard,
+  resolveGrader,
   sampleValuesFor,
   uiGrade,
   type FeedbackCategory,
+  type GraderId,
   type PlanId,
 } from "@tencheck/shared";
 import { api, apiBaseUrl, errorMessage, isPreviewMode, toFriendlyError } from "./api";
@@ -20,9 +23,11 @@ import { newId } from "./ids";
 import {
   loadEvents,
   loadFeedback,
+  loadDefaultGrader,
   loadOrCreateDeviceId,
   loadPlan,
   loadScans,
+  saveDefaultGrader,
   saveEvents,
   saveFeedbackAll,
   savePlan,
@@ -75,22 +80,30 @@ export async function recordEvent(
 }
 
 function fromApiJson(json: Record<string, unknown>, preview: boolean, uris?: { front?: string | null; back?: string | null }): ScanPayload {
+  const estimate = json.estimate as ScanPayload["estimate"];
+  const grader = resolveGrader(json.grader, (json.verdict as ScanPayload["verdict"] | undefined)?.grader);
+  const mapped = estimate
+    ? mapPredictedRange(estimate.grade_range, grader, estimate.confidence)
+    : { low: { label: `${grader} ?` }, high: { label: `${grader} ?` } };
+  const labels = json.grade_labels as ScanPayload["grade_labels"] | undefined;
   return {
     id: String(json.id),
     created_at: typeof json.created_at === "string" ? json.created_at : new Date().toISOString(),
     preview,
     front_uri: uris?.front ?? null,
     back_uri: uris?.back ?? null,
+    grader,
     grade: json.grade as ScanPayload["grade"],
+    grade_labels: labels ?? { low: mapped.low.label, high: mapped.high.label },
     limiting_factor: json.limiting_factor as ScanPayload["limiting_factor"],
     photo_quality: (json.photo_quality as string[]) ?? [],
     model_version: String(json.model_version ?? ""),
     cost_usd: Number(json.cost_usd ?? 0),
-    estimate: json.estimate as ScanPayload["estimate"],
+    estimate,
     card: json.card as ScanPayload["card"],
     verdict: json.verdict as ScanPayload["verdict"],
     share_image_url: String(json.share_image_url ?? ""),
-    disclaimer: String(json.disclaimer ?? DISCLAIMER),
+    disclaimer: String(json.disclaimer ?? disclaimerFor(grader)),
     sample_prices_label: String(json.sample_prices_label ?? ""),
     entitlement: json.entitlement as ScanPayload["entitlement"],
   };
@@ -113,14 +126,17 @@ export async function createPreviewScan(input: ScanDraft): Promise<ScanPayload> 
   const front = await readUriBytes(input.frontUri);
   const back = input.backUri ? await readUriBytes(input.backUri) : null;
   const card = requireSampleCard(input.cardId);
+  const grader = resolveGrader(input.grader, await loadDefaultGrader());
   const graded = gradeWithStub({
     front,
     back,
     cardCategory: card.category,
     cardName: `${card.year} ${card.set} ${card.name}`,
+    grader,
   });
   const values = sampleValuesFor(card);
-  const verdict = computeVerdict({ estimate: graded.estimate, values });
+  const verdict = computeVerdict({ estimate: graded.estimate, values, grader });
+  const mapped = mapPredictedRange(graded.estimate.grade_range, grader, graded.estimate.confidence);
   const nextEntitlement = computeEntitlement({
     completedScanCount: (await loadScans()).length + 1,
     plan: await loadPlan(),
@@ -132,7 +148,9 @@ export async function createPreviewScan(input: ScanDraft): Promise<ScanPayload> 
     preview: true,
     front_uri: input.frontUri,
     back_uri: input.backUri,
+    grader,
     grade: uiGrade(graded.estimate),
+    grade_labels: { low: mapped.low.label, high: mapped.high.label },
     limiting_factor: graded.estimate.limiting_attribute,
     photo_quality: photoQualityFlags(graded.estimate),
     model_version: graded.modelVersion,
@@ -141,7 +159,7 @@ export async function createPreviewScan(input: ScanDraft): Promise<ScanPayload> 
     card: values,
     verdict,
     share_image_url: "",
-    disclaimer: DISCLAIMER,
+    disclaimer: disclaimerFor(grader),
     sample_prices_label: values.label,
     entitlement: nextEntitlement,
   };
@@ -155,16 +173,18 @@ export async function createPreviewScan(input: ScanDraft): Promise<ScanPayload> 
     confidence: graded.estimate.confidence,
     reshoot_required: graded.estimate.reshoot_required,
     preview: true,
+    grader,
   });
   await recordEvent("verdict_shown", scanId, { kind: verdict.kind, preview: true });
   return payload;
 }
 
 export async function createRemoteScan(input: ScanDraft): Promise<ScanPayload> {
+  const grader = resolveGrader(input.grader, await loadDefaultGrader());
   const start = await api("/api/scans", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ action: "start", cardId: input.cardId }),
+    body: JSON.stringify({ action: "start", cardId: input.cardId, grader }),
   });
   let started: { scan_id?: string } = {};
   try {
@@ -175,6 +195,7 @@ export async function createRemoteScan(input: ScanDraft): Promise<ScanPayload> {
 
   const form = new FormData();
   form.append("cardId", input.cardId);
+  form.append("grader", grader);
   if (started.scan_id) form.append("scanId", started.scan_id);
   form.append("front", { uri: input.frontUri, name: "front.jpg", type: "image/jpeg" } as unknown as Blob);
   if (input.backUri) {
@@ -333,5 +354,39 @@ export async function markShared(id: string) {
   }
 }
 
+export async function getDefaultGrader(): Promise<GraderId> {
+  if (!isPreviewMode()) {
+    try {
+      const res = await api("/api/me");
+      if (res.ok) {
+        const json = (await res.json()) as { default_grader?: string };
+        const grader = resolveGrader(json.default_grader, await loadDefaultGrader());
+        await saveDefaultGrader(grader);
+        return grader;
+      }
+    } catch {
+      /* fall through to local */
+    }
+  }
+  return loadDefaultGrader();
+}
+
+export async function setPreferredGrader(grader: GraderId): Promise<GraderId> {
+  const next = resolveGrader(grader);
+  await saveDefaultGrader(next);
+  if (!isPreviewMode()) {
+    try {
+      await api("/api/me", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ default_grader: next }),
+      });
+    } catch {
+      /* local preference already saved */
+    }
+  }
+  return next;
+}
+
 export { apiBaseUrl, errorMessage, isPreviewMode };
-export type { PlanId, FeedbackCategory, LocalPlan };
+export type { PlanId, FeedbackCategory, LocalPlan, GraderId };

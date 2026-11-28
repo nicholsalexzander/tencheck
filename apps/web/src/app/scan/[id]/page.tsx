@@ -1,6 +1,6 @@
 "use client";
 
-import { DISCLAIMER, SAMPLE_PRICES_LABEL } from "@tencheck/shared";
+import { DISCLAIMER, SAMPLE_PRICES_LABEL, displayValuesFor, type GraderId } from "@tencheck/shared";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -18,11 +18,25 @@ type ScanPayload = {
     subgrades: Record<string, { score: number; evidence: string }>;
     photo_quality: { capture_guidance?: string[]; summary: string };
   };
-  card: { cardName: string; set: string; year: number; raw: number; grade9: number; grade10: number; label: string };
+  grader?: GraderId;
+  card: {
+    cardName: string;
+    set: string;
+    year: number;
+    raw: number;
+    grade9: number;
+    grade10: number;
+    cgc9?: number;
+    cgc10?: number;
+    sgc9?: number;
+    sgc10?: number;
+    label: string;
+  };
   verdict: {
     kind: "submit" | "dont_submit" | "borderline" | "reshoot";
     label: string;
     reason: string;
+    grader?: GraderId;
     rawUsd: number;
     valueAtLowUsd: number;
     valueAtHighUsd: number;
@@ -62,6 +76,20 @@ export default function ResultPage() {
   if (!data) return <main className="hero"><p className="muted">Loading result…</p></main>;
 
   const range = `${data.grade.low}–${data.grade.high}`;
+  const grader = data.verdict.grader ?? data.grader ?? "PSA";
+  const display = displayValuesFor(
+    {
+      raw: data.card.raw,
+      grade9: data.card.grade9,
+      grade10: data.card.grade10,
+      cgc9: data.card.cgc9 ?? data.card.grade9,
+      cgc10: data.card.cgc10 ?? data.card.grade10,
+      sgc9: data.card.sgc9 ?? data.card.grade9,
+      sgc10: data.card.sgc10 ?? data.card.grade10,
+    },
+    grader,
+  );
+  const feeLabel = `${grader} fee (declared up to ${money(data.verdict.fee.declaredUsd)})`;
 
   return (
     <main className="hero">
@@ -102,8 +130,8 @@ export default function ResultPage() {
           <h3>Sample values</h3>
           <div className="math">
             <div><span>Raw</span><span>{money(data.card.raw)}</span></div>
-            <div><span>At 9</span><span>{money(data.card.grade9)}</span></div>
-            <div><span>At 10</span><span>{money(data.card.grade10)}</span></div>
+            <div><span>{display.nineLabel}</span><span>{money(display.nine)}</span></div>
+            <div><span>{display.tenLabel}</span><span>{money(display.ten)}</span></div>
           </div>
           <p className="tiny" style={{ marginTop: 12 }}>{data.card.label}</p>
         </article>
@@ -116,13 +144,13 @@ export default function ResultPage() {
           <div><span>Value at range low</span><span>{money(data.verdict.valueAtLowUsd)}</span></div>
           <div><span>Value at range high</span><span>{money(data.verdict.valueAtHighUsd)}</span></div>
           <div><span>Expected graded (range × confidence)</span><span>{money(data.verdict.expectedGradedUsd)}</span></div>
-          <div><span>PSA fee (declared up to {money(data.verdict.fee.declaredUsd)})</span><span>{money(data.verdict.fee.tier.feeUsd)}</span></div>
+          <div><span>{feeLabel}</span><span>{money(data.verdict.fee.tier.feeUsd)}</span></div>
           <div><span>{data.verdict.shipping.label}</span><span>{money(data.verdict.shipping.estimateUsd)}</span></div>
           <div><strong>Expected net vs raw</strong><strong>{money(data.verdict.expectedNetUsd)}</strong></div>
           <div><span>Net at low / high</span><span>{money(data.verdict.netAtLowUsd)} / {money(data.verdict.netAtHighUsd)}</span></div>
         </div>
         {data.verdict.fee.exceedsPreviewCaps ? (
-          <p className="tiny" style={{ marginTop: 12 }}>Declared value is above the $1,500 Priority cap used in this preview. A higher unpublished tier would apply in production.</p>
+          <p className="tiny" style={{ marginTop: 12 }}>Declared value is above this preview's highest listed fee cap. A higher unpublished tier would apply in production.</p>
         ) : null}
       </section>
 

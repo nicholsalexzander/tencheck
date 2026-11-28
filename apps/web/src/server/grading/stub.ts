@@ -10,6 +10,7 @@ export class StubGradingProvider implements GradingProvider {
       back: input.back,
       cardCategory: input.cardCategory,
       cardName: input.cardName,
+      grader: input.grader,
     });
   }
 }

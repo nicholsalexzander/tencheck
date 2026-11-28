@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { SAMPLE_PRICES_LABEL } from "./constants";
 import { pickFeeTier } from "./fees";
-import { computeVerdict, valueAtGrade, verdictHeadline, verdictRangeNote } from "./verdict";
+import {
+  computeVerdict,
+  valueAtCompanyGrade,
+  valueAtGrade,
+  verdictHeadline,
+  verdictRangeNote,
+} from "./verdict";
+import { mapInternalGrade } from "./graders/scales";
 import type { SampleValues } from "./sample-prices";
 
 const griffin: SampleValues = {
@@ -13,6 +20,14 @@ const griffin: SampleValues = {
   raw: 40,
   grade9: 85,
   grade10: 450,
+  psa9: 85,
+  psa10: 450,
+  cgc9: 70,
+  cgc10: 300,
+  cgcPristine10: 400,
+  sgc9: 55,
+  sgc10: 220,
+  sgcPristine10: 300,
   sample: true,
   label: SAMPLE_PRICES_LABEL,
 };
@@ -32,6 +47,17 @@ describe("valueAtGrade", () => {
     expect(valueAtGrade(8.5, griffin)).toBe(85);
     expect(valueAtGrade(8, griffin)).toBe(40);
     expect(valueAtGrade(7, griffin)).toBe(40);
+  });
+});
+
+describe("valueAtCompanyGrade", () => {
+  it("uses CGC/SGC 9 and 10 columns, and pristine only for the pristine tier", () => {
+    expect(valueAtCompanyGrade(mapInternalGrade(9, "CGC"), griffin)).toBe(70);
+    expect(valueAtCompanyGrade(mapInternalGrade(10, "CGC", 0.5), griffin)).toBe(300);
+    expect(valueAtCompanyGrade(mapInternalGrade(10, "CGC", 0.9), griffin)).toBe(400);
+    expect(valueAtCompanyGrade(mapInternalGrade(9.5, "CGC"), griffin)).toBe(70);
+    expect(valueAtCompanyGrade(mapInternalGrade(10, "SGC", 0.9), griffin)).toBe(300);
+    expect(valueAtCompanyGrade(mapInternalGrade(8, "SGC"), griffin)).toBe(40);
   });
 });
 
@@ -61,6 +87,7 @@ describe("computeVerdict", () => {
     const v = computeVerdict({ estimate: estimate(9, 10, 0.4, true), values: griffin });
     expect(v.kind).toBe("reshoot");
     expect(v.label).toBe("Reshoot");
+    expect(v.grader).toBe("PSA");
     expect(v.shipping.label).toMatch(/estimate, not verified/i);
     expect(v.samplePrices).toBe(true);
   });
@@ -141,5 +168,66 @@ describe("computeVerdict", () => {
     });
     expect(v.fee.exceedsPreviewCaps).toBe(true);
     expect(v.fee.tier.id).toBe("priority");
+  });
+});
+
+describe("computeVerdict per company", () => {
+  it("uses CGC fees, shipping, labels, and values with fixed fixtures", () => {
+    const v = computeVerdict({
+      estimate: estimate(9, 10, 0.85),
+      values: griffin,
+      grader: "CGC",
+    });
+    const mid = (70 + 300) / 2;
+    const expected = 0.85 * mid + 0.15 * 40;
+    expect(v.grader).toBe("CGC");
+    expect(v.expectedGradedUsd).toBeCloseTo(expected, 1);
+    expect(v.fee.tier.feeUsd).toBe(20);
+    expect(v.shipping.estimateUsd).toBe(16);
+    expect(v.totalCostUsd).toBe(36);
+    expect(v.headline).toMatch(/after the \$20\.00 CGC fee \+ ~\$16 shipping/);
+    expect(v.rangeNote).toMatch(/at CGC 9/);
+    expect(v.rangeNote).toMatch(/at CGC 10/);
+    expect(v.gradeLabels.low).toBe("CGC 9 Mint");
+    expect(v.gradeLabels.high).toBe("CGC 10 Gem Mint");
+    expect(v.reason).not.toMatch(/\bValue\b/);
+    expect(v.reason).not.toMatch(/\bPSA\b/);
+    expect(v.reason).not.toMatch(/\bEconomy\b/);
+  });
+
+  it("uses SGC fees, shipping, and labels with fixed fixtures", () => {
+    const v = computeVerdict({
+      estimate: estimate(8, 9, 0.8),
+      values: griffin,
+      grader: "SGC",
+    });
+    expect(v.grader).toBe("SGC");
+    expect(v.valueAtLowUsd).toBe(40);
+    expect(v.valueAtHighUsd).toBe(55);
+    expect(v.fee.tier.feeUsd).toBe(15);
+    expect(v.shipping.estimateUsd).toBe(16);
+    expect(v.headline).toMatch(/SGC fee/);
+    expect(v.rangeNote).toMatch(/at SGC 8/);
+    expect(v.rangeNote).toMatch(/at SGC 9/);
+    expect(v.reason).not.toMatch(/\bValue\b/);
+    expect(v.reason).not.toMatch(/\bPSA\b/);
+  });
+
+  it("uses CGC Pristine 10 value when confidence clears the threshold", () => {
+    const v = computeVerdict({
+      estimate: estimate(10, 10, 0.92),
+      values: griffin,
+      grader: "CGC",
+    });
+    expect(v.valueAtHighUsd).toBe(400);
+    expect(v.gradeLabels.high).toBe("CGC 10 Pristine");
+    expect(v.rangeNote).toMatch(/CGC 10 Pristine/);
+  });
+
+  it("defaults to PSA when grader is omitted", () => {
+    const v = computeVerdict({ estimate: estimate(9, 10, 0.5), values: griffin });
+    expect(v.grader).toBe("PSA");
+    expect(v.headline).toMatch(/PSA fee/);
+    expect(v.gradeLabels.high).toBe("PSA 10 Gem Mint");
   });
 });

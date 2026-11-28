@@ -1,4 +1,4 @@
-import { DISCLAIMER, PREVIEW_GRADE_LABEL, SAMPLE_PRICES_LABEL } from "@tencheck/shared";
+import { DISCLAIMER, PREVIEW_GRADE_LABEL, SAMPLE_PRICES_LABEL, displayValuesFor } from "@tencheck/shared";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { Platform, ScrollView, Share, StyleSheet, Text, View } from "react-native";
@@ -66,6 +66,7 @@ export default function ResultScreen() {
   const scan = data;
   const preview = scan.preview || isPreviewMode() || shot;
   const range = formatGradeRange(scan.grade.low, scan.grade.high);
+  const display = displayValuesFor(scan.card, scan.grader ?? "PSA");
 
   async function share() {
     await markShared(scan.id);
@@ -108,9 +109,9 @@ export default function ResultScreen() {
         <Text style={styles.h2}>Sample values</Text>
         <Text style={styles.sample}>{SAMPLE_PRICES_LABEL}</Text>
         <View style={styles.stats}>
-          <Stat label="Raw" value={formatMoney(scan.card.raw)} />
-          <Stat label="PSA 9" value={formatMoney(scan.card.grade9)} />
-          <Stat label="PSA 10" value={formatMoney(scan.card.grade10)} />
+          <Stat label="Raw" value={formatMoney(display.raw)} />
+          <Stat label={display.nineLabel} value={formatMoney(display.nine)} />
+          <Stat label={display.tenLabel} value={formatMoney(display.ten)} />
         </View>
 
         <VerdictBanner verdict={scan.verdict} />
@@ -126,7 +127,7 @@ export default function ResultScreen() {
             <Button label="Rescan" variant="ghost" onPress={() => router.push("/scan")} />
           </View>
         </View>
-        <Text style={styles.disclaimer}>{DISCLAIMER}</Text>
+        <Text style={styles.disclaimer}>{scan.disclaimer || DISCLAIMER}</Text>
       </View>
       </View>
     </Screen>

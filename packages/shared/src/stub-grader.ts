@@ -5,6 +5,7 @@ import {
   RUBRIC_DISCLAIMER,
   STUB_MODEL_VERSION,
 } from "./constants";
+import { DEFAULT_GRADER, type GraderId } from "./graders/ids";
 import { parseGradeEstimate, type GradeEstimate } from "./grading-schema";
 
 export type StubGradeInput = {
@@ -12,12 +13,15 @@ export type StubGradeInput = {
   back: Uint8Array | null;
   cardCategory: string | null;
   cardName: string;
+  /** Company used for later mapping/verdict. The stub estimate stays on the internal scale. */
+  grader?: GraderId;
 };
 
 export type StubGradeOutput = {
   estimate: GradeEstimate;
   modelVersion: string;
   costUsd: number;
+  grader: GraderId;
 };
 
 /** FNV-1a 32-bit. Portable (no node:crypto) so web and the app grade the same bytes the same way. */
@@ -302,5 +306,6 @@ export function gradeWithStub(input: StubGradeInput): StubGradeOutput {
     estimate,
     modelVersion: STUB_MODEL_VERSION,
     costUsd: 0,
+    grader: input.grader ?? DEFAULT_GRADER,
   };
 }
