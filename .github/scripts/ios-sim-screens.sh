@@ -12,7 +12,7 @@ mkdir -p "$OUT"
 log() { printf '%s\n' "$*"; }
 
 pick_device() {
-  local available
+  local available runtime
   available="$(xcrun simctl list devices available)"
   local name
   for name in "iPhone 16" "iPhone 16 Plus" "iPhone 15" "iPhone 15 Plus" "iPhone 16 Pro" "iPhone 15 Pro" "iPhone 17" "iPhone 17 Pro"; do
@@ -21,6 +21,11 @@ pick_device() {
       return 0
     fi
   done
+  runtime="$(xcrun simctl list runtimes | awk -F ' - ' '/iOS/{print $NF; exit}' | tr -d '[:space:]')"
+  if [[ -n "$runtime" ]] && xcrun simctl create "iPhone 16" "iPhone 16" "$runtime" >/tmp/tencheck-sim-create.log 2>&1; then
+    printf '%s\n' "iPhone 16"
+    return 0
+  fi
   printf '%s\n' "$available" | awk -F '[()]' '/iPhone/{gsub(/^ +/,"",$1); print $1; exit}'
 }
 
@@ -109,12 +114,14 @@ xcrun simctl privacy "$UDID" grant photos-add "$BUNDLE_ID" || true
   echo "testflight=not uploaded"
 } > "$OUT/method.txt"
 
-open_route() {
+# iOS 18+ shows an "Open in TenCheck?" dialog for simctl openurl.
+# Write the route into the app's defaults and relaunch instead.
+launch_route() {
   local path="$1"
-  local stripped="${path#/}"
-  xcrun simctl openurl "$UDID" "tencheck:///${stripped}" || \
-    xcrun simctl openurl "$UDID" "tencheck://${stripped}"
-  sleep 2.4
+  xcrun simctl spawn "$UDID" defaults write "$BUNDLE_ID" shotRoute -string "$path"
+  xcrun simctl terminate "$UDID" "$BUNDLE_ID" >/dev/null 2>&1 || true
+  xcrun simctl launch "$UDID" "$BUNDLE_ID"
+  sleep 4.2
 }
 
 shot() {
@@ -131,42 +138,43 @@ shot "14-splash.png"
 sleep 5.0
 shot "01-home.png"
 
-open_route "scan?shot=1"
+launch_route "/scan"
 shot "02-capture.png"
 
-open_route "result/demo?shot=1"
+launch_route "/result/demo"
 shot "03-result-psa.png"
 
-open_route "result/demo-cgc?shot=1"
+launch_route "/result/demo-cgc"
 shot "04-result-cgc.png"
 
-open_route "result/demo-sgc?shot=1"
+launch_route "/result/demo-sgc"
 shot "05-result-sgc.png"
 
-open_route "compare/demo?shot=1"
+launch_route "/compare/demo"
 shot "06-compare.png"
 
-open_route "settings?shot=1"
+launch_route "/settings"
 shot "07-settings-grader.png"
 
-open_route "vault?shot=1"
+launch_route "/vault"
 shot "08-vault-list.png"
 
-open_route "vault/demo-ember?shot=1"
+launch_route "/vault/demo-ember"
 shot "09-vault-detail.png"
 
-open_route "vault?shot=1&focus=history"
+launch_route "/vault?focus=history"
 shot "10-vault-history.png"
 
-open_route "paywall?shot=1"
+launch_route "/paywall"
 shot "11-paywall.png"
 
-open_route "markets?shot=1"
+launch_route "/markets"
 shot "12-markets.png"
 
-# SpringBoard / home-screen app icon
+# SpringBoard / home-screen app icon (no leftover URL confirmation)
+xcrun simctl spawn "$UDID" defaults delete "$BUNDLE_ID" shotRoute >/dev/null 2>&1 || true
 xcrun simctl terminate "$UDID" "$BUNDLE_ID" >/dev/null 2>&1 || true
-sleep 2
+sleep 2.5
 shot "13-app-icon.png"
 
 cp "$MOBILE/assets/icon.png" "$OUT/icon-source-1024.png"

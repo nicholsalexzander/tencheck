@@ -1,12 +1,13 @@
 import "react-native-gesture-handler";
 import { useFonts } from "expo-font";
-import { Stack } from "expo-router";
+import { Stack, router } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ensureNightvaultFonts, nativeFontMap } from "../lib/fonts";
+import { readShotRoute } from "../lib/shot-nav";
 import { registerVaultBackgroundRefresh } from "../lib/vault-background";
 import { refreshVaultIfStale } from "../lib/vault/client";
 import { color } from "../lib/theme";
@@ -20,9 +21,13 @@ export default function Layout() {
   useEffect(() => {
     if (!ready) return;
     ensureNightvaultFonts();
-    const delay = process.env.EXPO_PUBLIC_SHOT === "1" ? 4000 : 0;
+    const shotRoute = process.env.EXPO_PUBLIC_SHOT === "1" ? readShotRoute() : undefined;
+    const delay = process.env.EXPO_PUBLIC_SHOT === "1" && !shotRoute ? 4000 : 0;
     const timer = setTimeout(() => {
       void SplashScreen.hideAsync();
+      if (shotRoute) {
+        setTimeout(() => router.replace(shotRoute as never), 250);
+      }
     }, delay);
     void refreshVaultIfStale();
     void registerVaultBackgroundRefresh();
