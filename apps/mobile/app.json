@@ -71,9 +71,12 @@
     },
     "extra": {
       "brandAssets": {
+        "name": "Slab Ten",
         "icon": "./assets/icon.png",
         "adaptiveForeground": "./assets/adaptive-icon.png",
         "mark": "./assets/brand/mark.png",
+        "vector": "./assets/brand/slab-ten.svg",
+        "lockup": "./assets/brand/lockup.png",
         "splash": "./assets/splash.png"
       }
     }

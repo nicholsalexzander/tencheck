@@ -16,6 +16,7 @@ import {
 } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import { Aurora } from "../components/Aurora";
+import { Wordmark } from "../components/brand";
 import { GradeChip } from "../components/GradeChip";
 import { Button } from "../components/ui";
 import { SAMPLE_CARD } from "../lib/fixtures";
@@ -96,7 +97,11 @@ export default function Onboarding() {
           <View key={p.kicker} style={[styles.page, { width }]}>
             {i === 0 ? <HeroCard /> : i === 1 ? <TipsVisual /> : <PermissionVisual granted={!!permission?.granted} />}
             <Animated.View entering={FadeInDown.duration(500)} style={styles.copy}>
-              <Text style={styles.kicker}>{p.kicker}</Text>
+              {i === 0 ? (
+                <Wordmark markSize={44} titleSize={26} />
+              ) : (
+                <Text style={styles.kicker}>{p.kicker}</Text>
+              )}
               <Text style={styles.title}>{p.title}</Text>
               <Text style={styles.body}>{p.body}</Text>
             </Animated.View>

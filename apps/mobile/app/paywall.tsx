@@ -8,6 +8,7 @@ import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { Aurora } from "../components/Aurora";
+import { SlabTenMark } from "../components/brand";
 import { GradeChip } from "../components/GradeChip";
 import { Icon } from "../components/icons";
 import { Button, CircleButton, Disclaimer, ErrorCard, PreviewChip, Screen } from "../components/ui";
@@ -53,6 +54,7 @@ export default function Paywall() {
       <Aurora variant="paywall" />
       <View style={styles.top}>
         <CircleButton icon="x" onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} />
+        <SlabTenMark size={32} />
         <Text style={styles.restore}>Restore</Text>
       </View>
 

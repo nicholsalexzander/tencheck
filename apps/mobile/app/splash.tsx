@@ -1,5 +1,5 @@
-import { ImageBackground, StyleSheet, Text, View } from "react-native";
-import { color, fontFamily, type } from "../lib/theme";
+import { ImageBackground, StyleSheet, Text } from "react-native";
+import { color, fontFamily } from "../lib/theme";
 
 /** Branded splash used by the simulator screenshot workflow. Matches the native launch image. */
 export default function SplashShot() {
@@ -9,10 +9,7 @@ export default function SplashShot() {
       resizeMode="cover"
       style={styles.root}
     >
-      <View style={styles.caption}>
-        <Text style={styles.name}>TenCheck</Text>
-        <Text style={styles.kicker}>Preview · sample prices</Text>
-      </View>
+      <Text style={styles.kicker}>Preview · sample prices</Text>
     </ImageBackground>
   );
 }
@@ -22,11 +19,8 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: color.bg,
     justifyContent: "flex-end",
-  },
-  caption: {
     alignItems: "center",
-    paddingBottom: 96,
+    paddingBottom: 72,
   },
-  name: { ...type.title, fontFamily, color: color.text },
-  kicker: { marginTop: 8, fontSize: 13, color: color.muted, fontFamily },
+  kicker: { fontSize: 13, color: color.muted, fontFamily },
 });

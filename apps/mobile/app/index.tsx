@@ -3,6 +3,7 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Aurora, Glass } from "../components/Aurora";
+import { SlabTenMark } from "../components/brand";
 import { EmptyState } from "../components/EmptyState";
 import { GradeChip } from "../components/GradeChip";
 import { Icon } from "../components/icons";
@@ -91,8 +92,8 @@ export default function Home() {
       >
         <View style={styles.top}>
           <View style={styles.who}>
-            <View style={styles.avatar}>
-              <Text style={styles.avatarText}>AN</Text>
+            <View style={styles.markWrap}>
+              <SlabTenMark size={40} />
             </View>
             <View>
               <Text style={styles.greet}>{greetingForHour(hour)}</Text>
@@ -208,17 +209,15 @@ const styles = StyleSheet.create({
   scroll: { paddingHorizontal: 20, gap: 0 },
   top: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", height: 44 },
   who: { flexDirection: "row", alignItems: "center", gap: 10 },
-  avatar: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: color.violet,
-    // mint-violet as in the Nightvault mockup
-    borderWidth: 0,
+  markWrap: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    overflow: "hidden",
+    backgroundColor: color.bg2,
     alignItems: "center",
     justifyContent: "center",
   },
-  avatarText: { color: color.bg, fontFamily, fontWeight: "700", fontSize: 13 },
   greet: { fontSize: 12, color: color.muted, fontFamily },
   name: { fontSize: 15, fontWeight: "600", color: color.text, fontFamily },
   topBtns: { flexDirection: "row", gap: 8 },
