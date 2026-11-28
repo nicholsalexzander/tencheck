@@ -17,13 +17,18 @@ import { CardFrame } from "../components/CardFrame";
 import { GraderPicker } from "../components/GraderPicker";
 import { Icon } from "../components/icons";
 import { Button, PreviewChip } from "../components/ui";
-import { SAMPLE_CARD, SAMPLE_CARD_BACK, TIDE_SERPENT_CARD } from "../lib/fixtures";
+import {
+  confirmCapturedPhoto,
+  emptyCapture,
+  retakeCapturedPhoto,
+  reviewCapturedPhoto,
+} from "../lib/capture";
+import { SAMPLE_CARD, SAMPLE_CARD_BACK } from "../lib/fixtures";
 import { tapMedium, tapSuccess } from "../lib/haptics";
 import { getDefaultGrader, setScanDraft } from "../lib/scan";
 import { useShotMode } from "../lib/shot";
 import { CARD_ASPECT, color, fontFamily, WEB_SAFE_BOTTOM, WEB_SAFE_TOP } from "../lib/theme";
 
-type Side = "front" | "back";
 const GUIDES = ["centering", "corners", "edges", "surface"] as const;
 const GUIDE_TIPS: Record<(typeof GUIDES)[number], string> = {
   centering: "Square to the card. Shoot from directly above.",
@@ -39,10 +44,8 @@ export default function ScanScreen() {
   const { width, height } = useWindowDimensions();
   const camera = useRef<CameraView>(null);
   const [permission, requestPermission] = useCameraPermissions();
-  const [side, setSide] = useState<Side>("front");
-  const [frontUri, setFrontUri] = useState<string | null>(null);
-  const [backUri, setBackUri] = useState<string | null>(null);
-  const [reviewUri, setReviewUri] = useState<string | null>(null);
+  const [cap, setCap] = useState(emptyCapture);
+  const { side, frontUri, backUri, reviewUri } = cap;
   const [tipIndex, setTipIndex] = useState(0);
   const [guideIndex, setGuideIndex] = useState(0);
   const [grader, setGrader] = useState<GraderId>("PSA");
@@ -73,36 +76,38 @@ export default function ScanScreen() {
     await tapMedium();
     if (!liveCamera) {
       const src = Image.resolveAssetSource(side === "front" ? SAMPLE_CARD : SAMPLE_CARD_BACK);
-      setReviewUri(src.uri);
+      setCap((s) => reviewCapturedPhoto(s, src.uri));
       return;
     }
     const shotPic = await camera.current?.takePictureAsync({ quality: 0.85 });
     if (!shotPic?.uri) return;
-    setReviewUri(shotPic.uri);
+    setCap((s) => reviewCapturedPhoto(s, shotPic.uri));
   }
 
-  async function pick() {
-    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.85 });
+  async function pickFromLibrary() {
+    await tapMedium();
+    if (Platform.OS !== "web") {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ["images"],
+      quality: 0.85,
+      allowsMultipleSelection: false,
+    });
     if (result.canceled || !result.assets[0]) return;
-    setReviewUri(result.assets[0].uri);
+    setCap((s) => reviewCapturedPhoto(s, result.assets[0]!.uri));
   }
 
   function confirm() {
     void tapSuccess();
-    const uri = reviewUri;
-    if (!uri) return;
-    if (side === "front") {
-      setFrontUri(uri);
-      setSide("back");
-      setReviewUri(null);
-      return;
-    }
-    setBackUri(uri);
-    const front = frontUri ?? uri;
+    const result = confirmCapturedPhoto(cap);
+    setCap(result.state);
+    if (!result.draft) return;
     setScanDraft({
       cardId: "charizard-base-holo",
-      frontUri: front,
-      backUri: uri,
+      frontUri: result.draft.frontUri,
+      backUri: result.draft.backUri,
       grader,
     });
     router.replace("/grading");
@@ -137,9 +142,7 @@ export default function ScanScreen() {
           <View style={styles.stepLine} />
           <Step n={2} label="Back" active={side === "back"} done={!!backUri} />
         </View>
-        <Pressable onPress={() => void pick()} style={styles.hdrBtn} accessibilityRole="button">
-          <Icon name="bolt" size={20} color={color.text} strokeWidth={2} />
-        </Pressable>
+        <View style={styles.hdrBtn} />
       </View>
 
       <View style={[styles.previewChip, { top: topPad + 70 }]}>
@@ -184,27 +187,41 @@ export default function ScanScreen() {
       ) : null}
 
       <View style={[styles.bottom, { paddingBottom: bottomPad + 8 }]}>
-        <Image source={TIDE_SERPENT_CARD} style={styles.thumb} />
         {reviewUri ? (
           <View style={styles.reviewRow}>
-            <Button label="Retake" variant="secondary" onPress={() => setReviewUri(null)} />
+            <Button label="Retake" variant="secondary" onPress={() => setCap((s) => retakeCapturedPhoto(s))} />
             <Button label="Use photo" onPress={confirm} />
           </View>
         ) : (
-          <Pressable
-            onPress={() => {
-              if (!permission?.granted && Platform.OS !== "web" && !shot) {
-                void requestPermission();
-                return;
-              }
-              void capture();
-            }}
-            accessibilityRole="button"
-            accessibilityLabel={`Capture ${side}`}
-            style={styles.shutterOuter}
-          >
-            <View style={styles.shutterInner} />
-          </Pressable>
+          <>
+            <Pressable
+              onPress={() => void pickFromLibrary()}
+              accessibilityRole="button"
+              accessibilityLabel={`Upload ${side} from library`}
+              style={styles.library}
+            >
+              <View style={styles.libraryIcon}>
+                <Icon name="photos" size={22} color="#fff" strokeWidth={2} />
+              </View>
+              <Text style={styles.libraryLabel} numberOfLines={2}>
+                Upload from library
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                if (!permission?.granted && Platform.OS !== "web" && !shot) {
+                  void requestPermission();
+                  return;
+                }
+                void capture();
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={`Capture ${side}`}
+              style={styles.shutterOuter}
+            >
+              <View style={styles.shutterInner} />
+            </Pressable>
+          </>
         )}
         <Pressable
           onPress={() => setShowGrader((v) => !v)}
@@ -331,14 +348,30 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 40,
+    paddingHorizontal: 24,
   },
-  thumb: {
+  library: {
+    width: 88,
+    alignItems: "center",
+    gap: 6,
+  },
+  libraryIcon: {
     width: 48,
     height: 48,
     borderRadius: 14,
-    borderWidth: 2,
-    borderColor: "rgba(255,255,255,0.7)",
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.28)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  libraryLabel: {
+    color: "#fff",
+    fontSize: 10,
+    fontWeight: "600",
+    textAlign: "center",
+    lineHeight: 12,
+    fontFamily,
   },
   shutterOuter: {
     width: 84,

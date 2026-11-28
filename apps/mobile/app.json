@@ -18,7 +18,7 @@
       "buildNumber": "1",
       "infoPlist": {
         "NSCameraUsageDescription": "TenCheck uses the camera to photograph the front and back of a card.",
-        "NSPhotoLibraryUsageDescription": "TenCheck can use a photo from your library if the camera is not available.",
+        "NSPhotoLibraryUsageDescription": "TenCheck uses your photo library so you can upload front and back photos of cards you already took.",
         "ITSAppUsesNonExemptEncryption": false,
         "UIBackgroundModes": ["processing"],
         "BGTaskSchedulerPermittedIdentifiers": ["com.expo.modules.backgroundtask.processing"]
@@ -35,7 +35,33 @@
     "plugins": [
       "expo-router",
       "expo-camera",
-      "expo-image-picker",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "TenCheck uses your photo library so you can upload front and back photos of cards you already took.",
+          "cameraPermission": "TenCheck uses the camera to photograph the front and back of a card."
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#070B18",
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 220,
+          "resizeMode": "contain"
+        }
+      ],
+      [
+        "expo-font",
+        {
+          "fonts": [
+            "./assets/fonts/Geist-Regular.ttf",
+            "./assets/fonts/Geist-Medium.ttf",
+            "./assets/fonts/Geist-SemiBold.ttf",
+            "./assets/fonts/GeistMono-Medium.ttf"
+          ]
+        }
+      ],
       "expo-sqlite",
       "expo-background-task"
     ],

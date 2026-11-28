@@ -2,7 +2,15 @@ import { Platform } from "react-native";
 
 let injected = false;
 
-/** Web-only Geist load so screenshots match Nightvault type. Native keeps the system font. */
+/** Bundled Geist (latin subset, SIL OFL) so native Release matches Nightvault type. */
+export const nativeFontMap = {
+  Geist: require("../assets/fonts/Geist-Regular.ttf"),
+  "Geist-Medium": require("../assets/fonts/Geist-Medium.ttf"),
+  "Geist-SemiBold": require("../assets/fonts/Geist-SemiBold.ttf"),
+  "Geist Mono": require("../assets/fonts/GeistMono-Medium.ttf"),
+} as const;
+
+/** Web-only stylesheet so Expo web still matches without shipping the TTF to the browser. */
 export function ensureNightvaultFonts() {
   if (injected || Platform.OS !== "web") return;
   if (typeof document === "undefined") return;

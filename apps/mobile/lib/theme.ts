@@ -68,15 +68,15 @@ const webMono = '"Geist Mono", "TC Geist Mono", ui-monospace, "SF Mono", Menlo, 
 
 export const fontFamily = Platform.select({
   web: webSans,
-  ios: "System",
-  android: "sans-serif",
+  ios: "Geist",
+  android: "Geist",
   default: webSans,
 }) as string;
 
 export const fontMono = Platform.select({
   web: webMono,
-  ios: "Menlo",
-  android: "monospace",
+  ios: "Geist Mono",
+  android: "Geist Mono",
   default: webMono,
 }) as string;
 

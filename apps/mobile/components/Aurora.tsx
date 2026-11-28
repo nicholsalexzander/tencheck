@@ -1,3 +1,4 @@
+import { LinearGradient } from "expo-linear-gradient";
 import type { ReactNode } from "react";
 import { Platform, StyleSheet, View, type ViewStyle } from "react-native";
 import { color, radius } from "../lib/theme";
@@ -24,11 +25,11 @@ export function Aurora({ variant = "home" }: { variant?: Variant }) {
   const paywall = variant === "paywall";
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      <View
+      <LinearGradient
+        colors={["rgba(143,124,255,0.38)", "transparent"]}
         style={[
           styles.blob,
           {
-            backgroundColor: "rgba(143,124,255,0.32)",
             top: paywall ? 40 : -60,
             right: paywall ? 40 : -80,
             width: 280,
@@ -36,11 +37,11 @@ export function Aurora({ variant = "home" }: { variant?: Variant }) {
           },
         ]}
       />
-      <View
+      <LinearGradient
+        colors={["rgba(61,245,181,0.22)", "transparent"]}
         style={[
           styles.blob,
           {
-            backgroundColor: "rgba(61,245,181,0.16)",
             top: variant === "result" ? 140 : 160,
             left: paywall ? 80 : -90,
             width: 240,
@@ -68,7 +69,6 @@ const styles = StyleSheet.create({
   blob: {
     position: "absolute",
     borderRadius: 200,
-    opacity: 0.9,
   },
   glass: {
     backgroundColor: color.glassFill,

@@ -1,20 +1,35 @@
 import "react-native-gesture-handler";
+import { useFonts } from "expo-font";
 import { Stack } from "expo-router";
+import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { ensureNightvaultFonts } from "../lib/fonts";
+import { ensureNightvaultFonts, nativeFontMap } from "../lib/fonts";
 import { registerVaultBackgroundRefresh } from "../lib/vault-background";
 import { refreshVaultIfStale } from "../lib/vault/client";
 import { color } from "../lib/theme";
 
+void SplashScreen.preventAutoHideAsync();
+
 export default function Layout() {
+  const [loaded, fontError] = useFonts(nativeFontMap);
+  const ready = loaded || !!fontError;
+
   useEffect(() => {
+    if (!ready) return;
     ensureNightvaultFonts();
+    const delay = process.env.EXPO_PUBLIC_SHOT === "1" ? 4000 : 0;
+    const timer = setTimeout(() => {
+      void SplashScreen.hideAsync();
+    }, delay);
     void refreshVaultIfStale();
     void registerVaultBackgroundRefresh();
-  }, []);
+    return () => clearTimeout(timer);
+  }, [ready]);
+
+  if (!ready) return null;
 
   return (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: color.bg }}>
@@ -39,6 +54,7 @@ export default function Layout() {
           <Stack.Screen name="paywall" />
           <Stack.Screen name="settings" />
           <Stack.Screen name="feedback" />
+          <Stack.Screen name="splash" />
         </Stack>
       </SafeAreaProvider>
     </GestureHandlerRootView>

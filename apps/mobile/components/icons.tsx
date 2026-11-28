@@ -1,5 +1,10 @@
-import { createElement, type ReactElement } from "react";
-import { Platform, View } from "react-native";
+import Svg, { Path } from "react-native-svg";
+
+/**
+ * Stroke icons from SVG path data on every platform.
+ * Native previously returned an empty bordered View (SVG was web-only via
+ * createElement("svg")), which rendered as blank tab and toolbar boxes.
+ */
 
 const PATHS: Record<string, string[]> = {
   home: ["M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"],
@@ -37,6 +42,11 @@ const PATHS: Record<string, string[]> = {
   layers: ["M12 3l9 5-9 5-9-5z", "M3 13l9 5 9-5"],
   trend: ["M3 17l6-6 4 4 8-8", "M15 7h6v6"],
   vault: ["M12 3l9 5-9 5-9-5z", "M3 13l9 5 9-5"],
+  photos: [
+    "M4 7h14a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z",
+    "M4 16l4-4.2 2.8 2.8 3.4-4.1L19 16",
+    "M8 4h12a1 1 0 0 1 1 1v2",
+  ],
 };
 
 export type IconName = keyof typeof PATHS;
@@ -53,33 +63,18 @@ export function Icon({
   strokeWidth?: number;
 }) {
   const paths = PATHS[name] ?? PATHS.home;
-  if (Platform.OS === "web") {
-    return createElement(
-      "svg",
-      {
-        width: size,
-        height: size,
-        viewBox: "0 0 24 24",
-        fill: "none",
-        stroke: color,
-        strokeWidth,
-        strokeLinecap: "round",
-        strokeLinejoin: "round",
-        style: { display: "flex", flexShrink: 0 },
-      },
-      paths.map((d, i) => createElement("path", { key: i, d })),
-    ) as ReactElement;
-  }
   return (
-    <View
-      style={{
-        width: size,
-        height: size,
-        borderRadius: size / 5,
-        borderWidth: 1.5,
-        borderColor: color,
-        opacity: 0.9,
-      }}
-    />
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      {paths.map((d, i) => (
+        <Path
+          key={i}
+          d={d}
+          stroke={color}
+          strokeWidth={strokeWidth}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      ))}
+    </Svg>
   );
 }

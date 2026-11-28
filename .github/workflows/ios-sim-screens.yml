@@ -1,0 +1,75 @@
+# Simulator Release screenshots for Nightvault UI proof.
+# Does not sign, does not upload to TestFlight, does not use ASC secrets.
+name: iOS Simulator Screens
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - cursor/nightvault-ui
+
+concurrency:
+  group: ios-sim-screens-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  screens:
+    name: Release simulator screenshots
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      LANG: en_US.UTF-8
+      LC_ALL: en_US.UTF-8
+      EXPO_NO_TELEMETRY: 1
+      EXPO_PUBLIC_SHOT: "1"
+      IOS_BUNDLE_ID: com.tencheck.app
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install JS dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Setup Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+          bundler-cache: true
+          working-directory: apps/mobile
+
+      - name: Put CocoaPods on PATH
+        working-directory: apps/mobile
+        run: |
+          bundle binstubs cocoapods --path vendor/bin --force
+          echo "${GITHUB_WORKSPACE}/apps/mobile/vendor/bin" >> "$GITHUB_PATH"
+
+      - name: Cache CocoaPods
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/Library/Caches/CocoaPods
+            ~/.cocoapods
+          key: ${{ runner.os }}-cocoapods-sim-${{ hashFiles('pnpm-lock.yaml', 'apps/mobile/package.json') }}
+          restore-keys: |
+            ${{ runner.os }}-cocoapods-sim-
+
+      - name: Capture Release simulator screenshots
+        env:
+          SCREEN_OUT: ${{ github.workspace }}/screens-v4
+        run: bash .github/scripts/ios-sim-screens.sh
+
+      - name: Upload screens-v4
+        uses: actions/upload-artifact@v4
+        with:
+          name: screens-v4
+          path: screens-v4/
+          if-no-files-found: error
