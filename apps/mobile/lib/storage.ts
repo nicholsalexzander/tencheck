@@ -1,5 +1,6 @@
-import { parseGraderId, type GraderId } from "@tencheck/shared";
+import type { GraderId } from "@tencheck/shared";
 import { Platform } from "react-native";
+import { DEFAULT_GRADER_KEY, readDefaultGrader, writeDefaultGrader } from "./grader-prefs";
 import type { LocalPlan, ScanPayload, StoredEvent, StoredFeedback } from "./types";
 
 const memory = new Map<string, string>();
@@ -41,7 +42,7 @@ const KEYS = {
   feedback: "tencheck.feedback",
   plan: "tencheck.plan",
   device: "tencheck.device_id",
-  defaultGrader: "tencheck.default_grader",
+  defaultGrader: DEFAULT_GRADER_KEY,
 } as const;
 
 export async function isOnboarded(): Promise<boolean> {
@@ -108,11 +109,11 @@ export async function savePlan(plan: LocalPlan): Promise<void> {
 }
 
 export async function loadDefaultGrader(): Promise<GraderId> {
-  return parseGraderId(await storageGet(KEYS.defaultGrader));
+  return readDefaultGrader({ get: storageGet, set: storageSet });
 }
 
 export async function saveDefaultGrader(grader: GraderId): Promise<void> {
-  await storageSet(KEYS.defaultGrader, grader);
+  await writeDefaultGrader({ get: storageGet, set: storageSet }, grader);
 }
 
 export async function loadOrCreateDeviceId(): Promise<string> {

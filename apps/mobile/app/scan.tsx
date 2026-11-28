@@ -1,4 +1,4 @@
-import { LIVE_CAPTURE_TIPS, SAMPLE_CARDS } from "@tencheck/shared";
+import { LIVE_CAPTURE_TIPS, PREVIEW_GRADE_LABEL, type GraderId } from "@tencheck/shared";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import * as ImagePicker from "expo-image-picker";
 import { useRouter } from "expo-router";
@@ -14,14 +14,23 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { CardFrame } from "../components/CardFrame";
-import { Button } from "../components/ui";
-import { SAMPLE_CARD, SAMPLE_CARD_BACK } from "../lib/fixtures";
+import { GraderPicker } from "../components/GraderPicker";
+import { Icon } from "../components/icons";
+import { Button, PreviewChip } from "../components/ui";
+import { SAMPLE_CARD, SAMPLE_CARD_BACK, TIDE_SERPENT_CARD } from "../lib/fixtures";
 import { tapMedium, tapSuccess } from "../lib/haptics";
-import { setScanDraft } from "../lib/scan";
+import { getDefaultGrader, setScanDraft } from "../lib/scan";
 import { useShotMode } from "../lib/shot";
 import { CARD_ASPECT, color, fontFamily, WEB_SAFE_BOTTOM, WEB_SAFE_TOP } from "../lib/theme";
 
 type Side = "front" | "back";
+const GUIDES = ["centering", "corners", "edges", "surface"] as const;
+const GUIDE_TIPS: Record<(typeof GUIDES)[number], string> = {
+  centering: "Square to the card. Shoot from directly above.",
+  corners: "Keep all four corners inside the mint brackets.",
+  edges: "Edges in frame — out of the sleeve.",
+  surface: "Kill the glare. Tilt the phone slightly away from overhead lights.",
+};
 
 export default function ScanScreen() {
   const router = useRouter();
@@ -35,16 +44,30 @@ export default function ScanScreen() {
   const [backUri, setBackUri] = useState<string | null>(null);
   const [reviewUri, setReviewUri] = useState<string | null>(null);
   const [tipIndex, setTipIndex] = useState(0);
-  const card = SAMPLE_CARDS[0]!;
+  const [guideIndex, setGuideIndex] = useState(0);
+  const [grader, setGrader] = useState<GraderId>("PSA");
+  const [showGrader, setShowGrader] = useState(false);
 
   useEffect(() => {
-    const id = setInterval(() => setTipIndex((i) => (i + 1) % LIVE_CAPTURE_TIPS.length), 2600);
-    return () => clearInterval(id);
+    void getDefaultGrader().then(setGrader);
   }, []);
+
+  useEffect(() => {
+    if (shot) {
+      setGuideIndex(1);
+      return;
+    }
+    const id = setInterval(() => {
+      setTipIndex((i) => (i + 1) % LIVE_CAPTURE_TIPS.length);
+      setGuideIndex((i) => (i + 1) % GUIDES.length);
+    }, 2600);
+    return () => clearInterval(id);
+  }, [shot]);
 
   const liveCamera = permission?.granted && Platform.OS !== "web" && !shot && !reviewUri;
   const mockSource = side === "front" ? SAMPLE_CARD : SAMPLE_CARD_BACK;
-  const liveTip = LIVE_CAPTURE_TIPS[tipIndex] ?? LIVE_CAPTURE_TIPS[0];
+  const guide = GUIDES[guideIndex] ?? "corners";
+  const glareTip = GUIDE_TIPS[guide] ?? GUIDE_TIPS.surface;
 
   async function capture() {
     await tapMedium();
@@ -64,10 +87,6 @@ export default function ScanScreen() {
     setReviewUri(result.assets[0].uri);
   }
 
-  function retake() {
-    setReviewUri(null);
-  }
-
   function confirm() {
     void tapSuccess();
     const uri = reviewUri;
@@ -81,9 +100,10 @@ export default function ScanScreen() {
     setBackUri(uri);
     const front = frontUri ?? uri;
     setScanDraft({
-      cardId: card.id,
+      cardId: "charizard-base-holo",
       frontUri: front,
       backUri: uri,
+      grader,
     });
     router.replace("/grading");
   }
@@ -92,128 +112,256 @@ export default function ScanScreen() {
   const frameImage = displayUri ? { uri: displayUri } : mockSource;
 
   const topPad = Math.max(insets.top, Platform.OS === "web" ? WEB_SAFE_TOP : 0);
-  const bottomPad = Math.max(insets.bottom, Platform.OS === "web" ? WEB_SAFE_BOTTOM : 0) + 14;
+  const bottomPad = Math.max(insets.bottom, Platform.OS === "web" ? WEB_SAFE_BOTTOM : 0);
   const headerHeight = topPad + 52;
-  const bottomHeight = 168 + bottomPad;
+  const bottomHeight = 200 + bottomPad;
   const previewH = Math.max(220, height - headerHeight - bottomHeight);
   const maxFrameW = width - 48;
-  const maxFrameH = previewH - 28;
-  let frameWidth = Math.min(maxFrameW, 300);
+  const maxFrameH = previewH - 80;
+  let frameWidth = Math.min(maxFrameW, 261);
   if (frameWidth / CARD_ASPECT > maxFrameH) {
     frameWidth = maxFrameH * CARD_ASPECT;
   }
 
   return (
     <View style={styles.root}>
-      <View style={[styles.header, { paddingTop: topPad }]}>
-        <Pressable onPress={() => router.back()} hitSlop={12} accessibilityRole="button">
-          <Text style={styles.link}>Close</Text>
+      <View style={styles.desk} />
+      {liveCamera ? <CameraView ref={camera} style={StyleSheet.absoluteFill} facing="back" /> : null}
+
+      <View style={[styles.header, { top: topPad + 4 }]}>
+        <Pressable onPress={() => router.back()} style={styles.hdrBtn} accessibilityRole="button">
+          <Icon name="x" size={20} color={color.text} strokeWidth={2.2} />
         </Pressable>
         <View style={styles.steps}>
-          <Step label="Front" active={side === "front"} done={!!frontUri && side === "back"} />
-          <Text style={styles.dot}>·</Text>
-          <Step label="Back" active={side === "back"} done={false} />
+          <Step n={1} label="Front" active={side === "front"} done={!!frontUri && side === "back"} />
+          <View style={styles.stepLine} />
+          <Step n={2} label="Back" active={side === "back"} done={!!backUri} />
         </View>
-        <Pressable onPress={() => void pick()} hitSlop={12} accessibilityRole="button">
-          <Text style={styles.link}>Library</Text>
+        <Pressable onPress={() => void pick()} style={styles.hdrBtn} accessibilityRole="button">
+          <Icon name="bolt" size={20} color={color.text} strokeWidth={2} />
         </Pressable>
       </View>
 
-      <View style={styles.preview}>
-        {liveCamera ? <CameraView ref={camera} style={StyleSheet.absoluteFill} facing="back" /> : null}
-        <View style={styles.stage} pointerEvents="none">
-          <CardFrame width={frameWidth}>
-            {liveCamera ? null : (
-              <View style={styles.cardPad}>
-                <Image source={frameImage} style={styles.cardImg} resizeMode="contain" />
-              </View>
-            )}
-          </CardFrame>
+      <View style={[styles.previewChip, { top: topPad + 70 }]}>
+        <PreviewChip>{PREVIEW_GRADE_LABEL}</PreviewChip>
+      </View>
+
+      <View style={[styles.detect, { top: topPad + 108 }]}>
+        <View style={styles.detectInner}>
+          <View style={styles.detectDot} />
+          <Text style={styles.detectText}>
+            {reviewUri ? "Looks square? Confirm or retake." : "Card detected · hold steady"}
+          </Text>
         </View>
       </View>
 
-      <View style={[styles.bottom, { paddingBottom: bottomPad }]}>
-        <Text style={styles.tip}>{reviewUri ? "Looks square? Confirm or retake." : liveTip}</Text>
-        <Text style={styles.sub}>
-          {side === "front" ? "Step 1 of 2 — fill the 63:88 frame" : "Step 2 of 2 — same distance, reverse side"}
+      <View style={styles.stage} pointerEvents="none">
+        <CardFrame width={frameWidth} guides={shot ? "all" : guide}>
+          {liveCamera ? null : (
+            <View style={styles.cardPad}>
+              <Image source={frameImage} style={styles.cardImg} resizeMode="cover" />
+            </View>
+          )}
+        </CardFrame>
+      </View>
+
+      <View style={[styles.tip, { bottom: 168 + bottomPad }]}>
+        <View style={styles.tipIcon}>
+          <Icon name="sun" size={18} color={color.violetSoft} strokeWidth={2} />
+        </View>
+        <Text style={styles.tipText}>
+          <Text style={{ fontWeight: "600", color: "#fff" }}>
+            {guide === "surface" ? "Kill the glare. " : `${guide[0]!.toUpperCase()}${guide.slice(1)}. `}
+          </Text>
+          {guide === "surface" ? "Tilt the phone slightly away from overhead lights." : glareTip}
         </Text>
+      </View>
+
+      {showGrader ? (
+        <View style={[styles.grader, { bottom: 130 + bottomPad }]}>
+          <GraderPicker value={grader} onChange={setGrader} compact />
+        </View>
+      ) : null}
+
+      <View style={[styles.bottom, { paddingBottom: bottomPad + 8 }]}>
+        <Image source={TIDE_SERPENT_CARD} style={styles.thumb} />
         {reviewUri ? (
-          <View style={styles.row}>
-            <View style={{ flex: 1 }}>
-              <Button label="Retake" variant="ghost" onPress={retake} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Button label="Use photo" onPress={confirm} />
-            </View>
+          <View style={styles.reviewRow}>
+            <Button label="Retake" variant="secondary" onPress={() => setReviewUri(null)} />
+            <Button label="Use photo" onPress={confirm} />
           </View>
         ) : (
-          <View style={styles.row}>
-            <View style={{ flex: 1 }}>
-              <Button
-                label={permission?.granted || !liveCamera ? `Capture ${side}` : "Allow camera"}
-                onPress={() => {
-                  if (!permission?.granted && Platform.OS !== "web" && !shot) {
-                    void requestPermission();
-                    return;
-                  }
-                  void capture();
-                }}
-              />
-            </View>
-          </View>
+          <Pressable
+            onPress={() => {
+              if (!permission?.granted && Platform.OS !== "web" && !shot) {
+                void requestPermission();
+                return;
+              }
+              void capture();
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={`Capture ${side}`}
+            style={styles.shutterOuter}
+          >
+            <View style={styles.shutterInner} />
+          </Pressable>
         )}
+        <Pressable
+          onPress={() => setShowGrader((v) => !v)}
+          style={styles.infoBtn}
+          accessibilityRole="button"
+          accessibilityLabel={`Grader ${grader}`}
+        >
+          <Icon name="info" size={22} color="#fff" strokeWidth={2} />
+        </Pressable>
       </View>
     </View>
   );
 }
 
-function Step({ label, active, done }: { label: string; active: boolean; done: boolean }) {
+function Step({ n, label, active, done }: { n: number; label: string; active: boolean; done: boolean }) {
   return (
-    <Text style={[styles.step, active && styles.stepOn, done && styles.stepDone]}>{label}</Text>
+    <View style={[styles.step, (active || done) && styles.stepOn]}>
+      <View style={[styles.stepNum, (active || done) && styles.stepNumOn]}>
+        <Text style={[styles.stepNumText, (active || done) && styles.stepNumTextOn]}>{n}</Text>
+      </View>
+      <Text style={[styles.stepLabel, (active || done) && styles.stepLabelOn]}>{label}</Text>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: color.bg },
-  header: {
-    backgroundColor: color.bgElevated,
-    borderBottomWidth: 1,
-    borderBottomColor: color.border,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingHorizontal: 18,
-    paddingBottom: 12,
-    minHeight: 52,
+  root: { flex: 1, backgroundColor: "#1C110B" },
+  desk: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: "#3A2418",
   },
-  link: { color: color.accent, fontFamily, fontSize: 16, fontWeight: "600" },
-  steps: { flexDirection: "row", alignItems: "center", gap: 8 },
-  // Inactive step on #101218: #A8A296 is ~7:1, WCAG AA. Do not use textTertiary here.
-  step: { color: color.textSecondary, fontFamily, fontSize: 15, fontWeight: "600" },
-  stepOn: { color: color.text },
-  stepDone: { color: color.success },
-  dot: { color: color.textSecondary, fontFamily, fontSize: 15, fontWeight: "700" },
-  preview: {
-    flex: 1,
-    backgroundColor: "#05060A",
+  header: {
+    position: "absolute",
+    left: 16,
+    right: 16,
+    height: 52,
+    borderRadius: 18,
+    backgroundColor: "rgba(7,11,24,0.72)",
+    borderWidth: 1,
+    borderColor: color.stroke,
+    flexDirection: "row",
+    alignItems: "center",
+    zIndex: 5,
+  },
+  hdrBtn: { width: 52, alignItems: "center", justifyContent: "center" },
+  steps: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 },
+  stepLine: { width: 16, height: 2, backgroundColor: "rgba(255,255,255,0.25)", borderRadius: 2 },
+  step: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+    height: 32,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    backgroundColor: "rgba(255,255,255,0.08)",
+  },
+  stepOn: { backgroundColor: "rgba(61,245,181,0.14)" },
+  stepNum: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 1.5,
+    borderColor: "#C5CCE6",
     alignItems: "center",
     justifyContent: "center",
   },
-  stage: { alignItems: "center", justifyContent: "center" },
-  cardPad: {
-    ...StyleSheet.absoluteFillObject,
-    margin: 10,
-  },
-  cardImg: { width: "100%", height: "100%" },
-  bottom: {
-    backgroundColor: color.bgElevated,
-    borderTopWidth: 1,
-    borderTopColor: color.border,
-    paddingHorizontal: 20,
-    paddingTop: 12,
+  stepNumOn: { backgroundColor: color.mint, borderColor: color.mint },
+  stepNumText: { fontSize: 11, fontWeight: "700", color: "#C5CCE6", fontFamily },
+  stepNumTextOn: { color: color.mintInk },
+  stepLabel: { fontSize: 14, fontWeight: "600", color: "#DDE2F5", fontFamily },
+  stepLabelOn: { color: color.mint },
+  previewChip: { position: "absolute", left: 0, right: 0, alignItems: "center", zIndex: 4 },
+  detect: { position: "absolute", left: 0, right: 0, alignItems: "center", zIndex: 4 },
+  detectInner: {
+    flexDirection: "row",
+    alignItems: "center",
     gap: 8,
+    height: 30,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    backgroundColor: "rgba(3,20,13,0.75)",
+    borderWidth: 1,
+    borderColor: "rgba(61,245,181,0.45)",
   },
-  tip: { color: color.text, fontFamily, fontSize: 20, fontWeight: "700", textAlign: "center" },
-  sub: { color: color.textSecondary, fontFamily, fontSize: 13, textAlign: "center", marginBottom: 4 },
-  row: { flexDirection: "row", gap: 10 },
+  detectDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: color.mint,
+  },
+  detectText: { color: color.mint, fontSize: 13, fontWeight: "600", fontFamily },
+  stage: { flex: 1, alignItems: "center", justifyContent: "center", marginTop: 80 },
+  cardPad: { ...StyleSheet.absoluteFillObject, borderRadius: 12, overflow: "hidden", margin: 6 },
+  cardImg: { width: "100%", height: "100%" },
+  tip: {
+    position: "absolute",
+    left: 24,
+    right: 24,
+    padding: 12,
+    paddingHorizontal: 14,
+    borderRadius: 16,
+    backgroundColor: "rgba(7,11,24,0.72)",
+    borderWidth: 1,
+    borderColor: color.stroke,
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  tipIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: "rgba(143,124,255,0.18)",
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 12,
+  },
+  tipText: { flex: 1, fontSize: 13.5, lineHeight: 18, color: "#DDE2F5", fontFamily },
+  grader: { position: "absolute", left: 24, right: 24, zIndex: 6 },
+  bottom: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 40,
+  },
+  thumb: {
+    width: 48,
+    height: 48,
+    borderRadius: 14,
+    borderWidth: 2,
+    borderColor: "rgba(255,255,255,0.7)",
+  },
+  shutterOuter: {
+    width: 84,
+    height: 84,
+    borderRadius: 42,
+    borderWidth: 4,
+    borderColor: "#fff",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  shutterInner: {
+    width: 66,
+    height: 66,
+    borderRadius: 33,
+    backgroundColor: "#3DF5B5",
+  },
+  infoBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  reviewRow: { flex: 1, flexDirection: "row", gap: 10, marginHorizontal: 12 },
 });

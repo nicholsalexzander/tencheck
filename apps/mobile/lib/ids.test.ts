@@ -1,0 +1,25 @@
+import { describe, expect, it } from "vitest";
+import { formatGradeRange, formatMoney, formatMoneyParts, freeScansCopy, greetingForHour } from "./ids";
+
+describe("Nightvault formatters", () => {
+  it("shows a numeric grade range without a hardcoded PSA prefix", () => {
+    expect(formatGradeRange(8, 9)).toBe("8–9");
+    expect(formatGradeRange(10, 10, "SGC")).toBe("10");
+  });
+
+  it("formats the collection total like the mockup", () => {
+    expect(formatMoneyParts(1284).whole).toBe("$1,284");
+    expect(formatMoneyParts(1284).cents).toBe(".00");
+    expect(formatMoney(64)).toBe("$64");
+  });
+
+  it("copies remaining free scans as N of 3", () => {
+    expect(freeScansCopy(2, false)).toBe("2 of 3 free scans left");
+    expect(freeScansCopy(0, false)).toBe("No free scans left");
+  });
+
+  it("greets by hour", () => {
+    expect(greetingForHour(20)).toBe("Good evening");
+    expect(greetingForHour(9)).toBe("Good morning");
+  });
+});

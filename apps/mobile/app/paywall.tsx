@@ -1,22 +1,33 @@
 import {
   ANNUAL_SAVINGS_PERCENT,
+  DISCLAIMER,
   MOCK_PAYMENTS_LABEL,
   PLANS,
 } from "@tencheck/shared";
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
-import { BackRow, Banner, Button, ErrorCard, Screen } from "../components/ui";
+import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { Aurora } from "../components/Aurora";
+import { GradeChip } from "../components/GradeChip";
+import { Icon } from "../components/icons";
+import { Button, CircleButton, Disclaimer, ErrorCard, PreviewChip, Screen } from "../components/ui";
+import { SAMPLE_CARD, SILVER_ROOKIE_CARD, TIDE_SERPENT_CARD } from "../lib/fixtures";
 import { errorMessage } from "../lib/api";
 import { tapSuccess } from "../lib/haptics";
 import { markPaywallViewed, purchase } from "../lib/scan";
-import { color, fontFamily, radius, type } from "../lib/theme";
+import { color, fontFamily, fontMono, type } from "../lib/theme";
+
+const BENEFITS = [
+  "Unlimited front + back scans",
+  "Four subgrades on every card",
+  "Value at raw, grade 9 and grade 10",
+  "Submit-or-skip verdict on every card",
+];
 
 export default function Paywall() {
   const router = useRouter();
   const [plan, setPlan] = useState<"monthly" | "annual">("annual");
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -29,7 +40,6 @@ export default function Paywall() {
     try {
       await purchase(plan);
       await tapSuccess();
-      setNote(`${MOCK_PAYMENTS_LABEL}. Receipt stored with provider: mock.`);
       setTimeout(() => router.replace("/"), 700);
     } catch (err) {
       setError(errorMessage(err));
@@ -39,78 +49,160 @@ export default function Paywall() {
   }
 
   return (
-    <Screen style={{ gap: 12 }}>
-      <BackRow />
-      <Text style={styles.kicker}>TenCheck+</Text>
-      <Text style={styles.title}>Unlimited pre-grades. Still a preview.</Text>
-      <Text style={styles.lede}>
-        Keep scanning after the three free looks. Checkout is mock-only on this build.
-      </Text>
-      <Banner>{MOCK_PAYMENTS_LABEL}</Banner>
+    <Screen style={{ gap: 0 }} padded>
+      <Aurora variant="paywall" />
+      <View style={styles.top}>
+        <CircleButton icon="x" onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} />
+        <Text style={styles.restore}>Restore</Text>
+      </View>
+
+      <View style={styles.fan}>
+        <Image source={TIDE_SERPENT_CARD} style={[styles.fanCard, styles.fanL]} />
+        <Image source={SILVER_ROOKIE_CARD} style={[styles.fanCard, styles.fanR]} />
+        <Image source={SAMPLE_CARD} style={[styles.fanCard, styles.fanC]} />
+        <View style={styles.fanBadge}>
+          <GradeChip low={9} high={10} tone="mint" />
+        </View>
+      </View>
+
+      <Text style={styles.title}>Unlock TenCheck Pro</Text>
+      <Text style={styles.lede}>You've used your 3 free scans.</Text>
 
       <View style={styles.benefits}>
-        <Text style={styles.benefit}>Range, confidence, and four subgrades</Text>
-        <Text style={styles.benefit}>Submit math after $39.99 / $59.99 / $79.99</Text>
-        <Text style={styles.benefit}>Keep scanning after the three free looks</Text>
+        {BENEFITS.map((b) => (
+          <View key={b} style={styles.benefit}>
+            <View style={styles.check}>
+              <Icon name="check" size={14} color={color.mint} strokeWidth={3} />
+            </View>
+            <Text style={styles.benefitText}>{b}</Text>
+          </View>
+        ))}
       </View>
 
       <Pressable
         onPress={() => setPlan("annual")}
-        style={[styles.card, plan === "annual" && styles.cardOn]}
+        style={[styles.plan, plan === "annual" && styles.planOn]}
         accessibilityRole="button"
       >
-        <View style={styles.save}>
-          <Text style={styles.saveText}>Save {ANNUAL_SAVINGS_PERCENT}%</Text>
+        <View style={[styles.radio, plan === "annual" && styles.radioOn]}>
+          {plan === "annual" ? <Icon name="check" size={13} color={color.mintInk} strokeWidth={3.2} /> : null}
         </View>
-        <Text style={styles.price}>{PLANS.annual.label}</Text>
-        <Text style={styles.sub}>Best value · billed yearly</Text>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.planName}>Yearly</Text>
+          <Text style={styles.planSub}>$6.58/mo, billed $79 yearly</Text>
+        </View>
+        <Text style={styles.planPrice}>$79</Text>
+        <View style={styles.save}>
+          <Text style={styles.saveText}>SAVE {ANNUAL_SAVINGS_PERCENT}%</Text>
+        </View>
       </Pressable>
 
       <Pressable
         onPress={() => setPlan("monthly")}
-        style={[styles.card, plan === "monthly" && styles.cardOn]}
+        style={[styles.plan, styles.planMonthly, plan === "monthly" && styles.planOn]}
         accessibilityRole="button"
       >
-        <Text style={styles.price}>{PLANS.monthly.label}</Text>
-        <Text style={styles.sub}>Cancel anytime in preview</Text>
+        <View style={[styles.radio, plan === "monthly" && styles.radioOn]} />
+        <View style={{ flex: 1 }}>
+          <Text style={styles.planName}>Monthly</Text>
+          <Text style={styles.planSub}>Cancel anytime</Text>
+        </View>
+        <Text style={styles.planPrice}>${PLANS.monthly.priceUsd.toFixed(2)}</Text>
       </Pressable>
 
+      <View style={{ flex: 1 }} />
       <Button
-        label={busy ? "Unlocking…" : `Continue · ${plan === "annual" ? PLANS.annual.label : PLANS.monthly.label}`}
+        label={busy ? "Unlocking…" : `Continue with ${plan === "annual" ? "Yearly" : "Monthly"}`}
         loading={busy}
         onPress={() => void buy()}
       />
-      {note ? <Text style={styles.note}>{note}</Text> : null}
+      <View style={{ alignItems: "center", marginTop: 12 }}>
+        <PreviewChip>{MOCK_PAYMENTS_LABEL}</PreviewChip>
+      </View>
+      <View style={{ marginTop: 9 }}>
+        <Disclaimer>{DISCLAIMER}</Disclaimer>
+      </View>
       {error ? <ErrorCard message={error} onRetry={() => void buy()} /> : null}
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  kicker: { ...type.overline, marginTop: 8 },
-  title: { ...type.title, marginTop: 8 },
-  lede: { ...type.body, marginBottom: 4 },
-  card: {
-    backgroundColor: color.bgCard,
-    borderRadius: radius.lg,
-    padding: 18,
+  top: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", height: 44 },
+  restore: { fontSize: 14, color: color.muted, fontWeight: "500", fontFamily },
+  fan: { height: 150, marginTop: 12, alignItems: "center" },
+  fanCard: {
+    position: "absolute",
+    width: 82,
+    height: 114,
+    borderRadius: 10,
+  },
+  fanL: { left: 76, top: 22, transform: [{ rotate: "-12deg" }] },
+  fanR: { right: 76, top: 22, transform: [{ rotate: "12deg" }] },
+  fanC: { width: 94, height: 131, top: 0 },
+  fanBadge: { position: "absolute", right: 70, top: 112 },
+  title: { ...type.title, textAlign: "center", marginTop: 14, fontSize: 30 },
+  lede: { textAlign: "center", marginTop: 6, fontSize: 15, color: color.muted, fontFamily },
+  benefits: { marginTop: 22, marginHorizontal: 8, gap: 13 },
+  benefit: { flexDirection: "row", alignItems: "center", gap: 12 },
+  check: {
+    width: 22,
+    height: 22,
+    borderRadius: 7,
+    backgroundColor: "rgba(61,245,181,0.15)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  benefitText: { fontSize: 15, color: color.text, fontFamily },
+  plan: {
+    marginTop: 16,
+    paddingHorizontal: 16,
+    height: 68,
+    borderRadius: 18,
+    backgroundColor: "rgba(61,245,181,0.08)",
+    borderWidth: 1.5,
+    borderColor: color.mint,
+    flexDirection: "row",
+    alignItems: "center",
+    position: "relative",
+  },
+  planMonthly: {
+    marginTop: 12,
+    height: 62,
+    backgroundColor: color.surface,
     borderWidth: 1,
-    borderColor: color.border,
-    gap: 4,
+    borderColor: color.stroke,
   },
-  cardOn: { borderColor: color.accent, backgroundColor: color.accentDim },
-  price: { color: color.text, fontFamily, fontSize: 24, fontWeight: "700" },
-  sub: { color: color.textSecondary, fontFamily, fontSize: 14 },
+  planOn: {},
+  radio: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 1.5,
+    borderColor: "#5B6483",
+    marginRight: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  radioOn: { backgroundColor: color.mint, borderColor: color.mint },
+  planName: { fontSize: 16, fontWeight: "600", color: color.text, fontFamily },
+  planSub: { fontSize: 12.5, color: color.muted, marginTop: 2, fontFamily },
+  planPrice: { fontSize: 20, fontWeight: "600", color: color.text, fontFamily },
   save: {
-    alignSelf: "flex-start",
-    backgroundColor: color.accent,
-    borderRadius: radius.pill,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    marginBottom: 6,
+    position: "absolute",
+    top: -11,
+    right: 14,
+    height: 22,
+    paddingHorizontal: 9,
+    borderRadius: 7,
+    backgroundColor: color.mint,
+    justifyContent: "center",
   },
-  saveText: { color: color.accentText, fontFamily, fontSize: 11, fontWeight: "800", letterSpacing: 0.4 },
-  note: { ...type.caption, color: color.accent },
-  benefits: { gap: 8, marginTop: 4 },
-  benefit: { color: color.textSecondary, fontFamily, fontSize: 15, lineHeight: 20 },
+  saveText: {
+    fontFamily: fontMono,
+    fontSize: 10.5,
+    fontWeight: "700",
+    letterSpacing: 0.6,
+    color: color.mintInk,
+  },
 });

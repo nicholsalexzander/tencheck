@@ -1,3 +1,4 @@
+import { LinearGradient } from "expo-linear-gradient";
 import { Link, useRouter } from "expo-router";
 import type { ReactNode } from "react";
 import {
@@ -13,20 +14,31 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { tapLight } from "../lib/haptics";
-import { color, fontFamily, radius, space, type, WEB_SAFE_BOTTOM, WEB_SAFE_TOP } from "../lib/theme";
+import {
+  color,
+  fontFamily,
+  radius,
+  space,
+  type,
+  WEB_SAFE_BOTTOM,
+  WEB_SAFE_TOP,
+} from "../lib/theme";
+import { Icon, type IconName } from "./icons";
 
 export function Screen({
   children,
   padded = true,
   style,
+  edges = true,
 }: {
   children: ReactNode;
   padded?: boolean;
   style?: ViewStyle;
+  edges?: boolean;
 }) {
   const insets = useSafeAreaInsets();
-  const top = Math.max(insets.top, Platform.OS === "web" ? WEB_SAFE_TOP : 0);
-  const bottom = Math.max(insets.bottom, Platform.OS === "web" ? WEB_SAFE_BOTTOM : 0);
+  const top = edges ? Math.max(insets.top, Platform.OS === "web" ? WEB_SAFE_TOP : 0) : 0;
+  const bottom = edges ? Math.max(insets.bottom, Platform.OS === "web" ? WEB_SAFE_BOTTOM : 0) : 0;
   return (
     <View
       style={[
@@ -53,7 +65,7 @@ export function Body({ children, style }: { children: ReactNode; style?: TextSty
   return <Text style={[type.body, style]}>{children}</Text>;
 }
 
-type BtnVariant = "primary" | "ghost" | "danger";
+type BtnVariant = "primary" | "ghost" | "danger" | "secondary";
 
 export function Button({
   label,
@@ -62,6 +74,8 @@ export function Button({
   disabled,
   loading,
   style,
+  icon,
+  flex,
 }: {
   label: string;
   onPress?: PressableProps["onPress"];
@@ -69,9 +83,33 @@ export function Button({
   disabled?: boolean;
   loading?: boolean;
   style?: ViewStyle;
+  icon?: IconName;
+  flex?: number;
 }) {
-  const isGhost = variant === "ghost";
+  const isGhost = variant === "ghost" || variant === "secondary";
   const isDanger = variant === "danger";
+  const iconColor = variant === "primary" ? color.mintInk : color.text;
+  const inner = (
+    <>
+      {loading ? (
+        <ActivityIndicator color={variant === "primary" ? color.mintInk : color.text} />
+      ) : (
+        <>
+          {icon ? <Icon name={icon} size={19} color={iconColor} strokeWidth={2.1} /> : null}
+          <Text
+            style={[
+              styles.btnText,
+              isGhost && styles.btnGhostText,
+              isDanger && styles.btnDangerText,
+            ]}
+          >
+            {label}
+          </Text>
+        </>
+      )}
+    </>
+  );
+
   return (
     <Pressable
       accessibilityRole="button"
@@ -81,22 +119,63 @@ export function Button({
         onPress?.(e);
       }}
       style={({ pressed }) => [
-        styles.btn,
-        isGhost && styles.btnGhost,
-        isDanger && styles.btnDanger,
+        flex != null ? { flex } : null,
         (disabled || loading) && { opacity: 0.45 },
         pressed && { transform: [{ scale: 0.98 }] },
         style,
       ]}
     >
-      {loading ? (
-        <ActivityIndicator color={isGhost ? color.text : color.accentText} />
+      {variant === "primary" ? (
+        <LinearGradient
+          colors={["#5CFFC6", "#2EE3A5"]}
+          style={[styles.btn, styles.btnPrimary]}
+        >
+          {inner}
+        </LinearGradient>
       ) : (
-        <Text style={[styles.btnText, isGhost && styles.btnGhostText, isDanger && styles.btnDangerText]}>
-          {label}
-        </Text>
+        <View
+          style={[
+            styles.btn,
+            isGhost && styles.btnGhost,
+            isDanger && styles.btnDanger,
+          ]}
+        >
+          {inner}
+        </View>
       )}
     </Pressable>
+  );
+}
+
+export function CircleButton({
+  icon,
+  onPress,
+  color: iconColor = color.text,
+}: {
+  icon: IconName;
+  onPress?: () => void;
+  color?: string;
+}) {
+  return (
+    <Pressable
+      onPress={() => {
+        void tapLight();
+        onPress?.();
+      }}
+      accessibilityRole="button"
+      style={styles.circle}
+    >
+      <Icon name={icon} size={18} color={iconColor} strokeWidth={2.2} />
+    </Pressable>
+  );
+}
+
+export function PreviewChip({ children }: { children: ReactNode }) {
+  return (
+    <View style={styles.preview}>
+      <View style={styles.previewDot} />
+      <Text style={styles.previewText}>{children}</Text>
+    </View>
   );
 }
 
@@ -107,9 +186,9 @@ export function Banner({
   children: ReactNode;
   tone?: "accent" | "success" | "danger";
 }) {
-  const bg =
-    tone === "success" ? color.successDim : tone === "danger" ? color.dangerDim : color.accentDim;
-  const fg = tone === "success" ? color.success : tone === "danger" ? color.danger : color.accent;
+  if (tone === "accent") return <PreviewChip>{children}</PreviewChip>;
+  const bg = tone === "success" ? color.successDim : color.dangerDim;
+  const fg = tone === "success" ? color.success : color.danger;
   return (
     <View style={[styles.banner, { backgroundColor: bg, borderColor: fg }]}>
       <Text style={[styles.bannerText, { color: fg }]}>{children}</Text>
@@ -117,25 +196,30 @@ export function Banner({
   );
 }
 
-export function BackRow({ title, href }: { title?: string; href?: string }) {
+export function BackRow({
+  title,
+  href,
+  trailing,
+  center,
+}: {
+  title?: string;
+  href?: string;
+  trailing?: ReactNode;
+  center?: ReactNode;
+}) {
   const router = useRouter();
   return (
     <View style={styles.backRow}>
-      <Pressable
+      <CircleButton
+        icon="back"
         onPress={() => {
-          void tapLight();
           if (href) router.push(href as never);
           else if (router.canGoBack()) router.back();
           else router.replace("/");
         }}
-        hitSlop={12}
-        accessibilityRole="button"
-        accessibilityLabel="Back"
-      >
-        <Text style={styles.back}>{href ? "Close" : "Back"}</Text>
-      </Pressable>
-      {title ? <Text style={styles.backTitle}>{title}</Text> : <View />}
-      <View style={{ width: 48 }} />
+      />
+      {center ?? (title ? <Text style={styles.backTitle}>{title}</Text> : <View style={{ flex: 1 }} />)}
+      {trailing ?? <View style={{ width: 40 }} />}
     </View>
   );
 }
@@ -173,7 +257,7 @@ export function Row({
   const inner = (
     <View style={[styles.row, !last && styles.rowBorder]}>
       <Text style={styles.rowLabel}>{label}</Text>
-      <Text style={styles.rowValue}>{value ?? ""}</Text>
+      <Text style={styles.rowValue}>{value ?? (onPress ? "›" : "")}</Text>
     </View>
   );
   if (!onPress) return inner;
@@ -200,30 +284,76 @@ export function ErrorCard({
   );
 }
 
+export function Disclaimer({ children }: { children: ReactNode }) {
+  return <Text style={styles.disc}>{children}</Text>;
+}
+
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: color.bg },
   btn: {
-    backgroundColor: color.accent,
-    minHeight: 52,
-    borderRadius: radius.pill,
+    minHeight: 56,
+    borderRadius: 18,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 22,
+    flexDirection: "row",
+    gap: 10,
+  },
+  btnPrimary: {
+    shadowColor: "#3DF5B5",
+    shadowOpacity: 0.45,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 10 },
   },
   btnGhost: {
-    backgroundColor: "transparent",
+    backgroundColor: "rgba(255,255,255,0.07)",
     borderWidth: 1,
-    borderColor: color.borderStrong,
+    borderColor: "rgba(255,255,255,0.12)",
   },
-  btnDanger: { backgroundColor: color.danger },
+  btnDanger: { backgroundColor: color.coral },
   btnText: {
     fontFamily,
-    color: color.accentText,
-    fontWeight: "700",
-    fontSize: 16,
+    color: color.mintInk,
+    fontWeight: "600",
+    fontSize: 17,
+    letterSpacing: -0.2,
   },
   btnGhostText: { color: color.text },
   btnDangerText: { color: color.bg },
+  circle: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "rgba(255,255,255,0.07)",
+    borderWidth: 1,
+    borderColor: color.stroke,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  preview: {
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    height: 24,
+    paddingHorizontal: 10,
+    borderRadius: 999,
+    backgroundColor: "rgba(143,124,255,0.12)",
+    borderWidth: 1,
+    borderColor: "rgba(143,124,255,0.3)",
+  },
+  previewDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: color.violet,
+  },
+  previewText: {
+    fontFamily,
+    fontSize: 12,
+    fontWeight: "500",
+    color: "#C4BAFF",
+  },
   banner: {
     borderWidth: 1,
     borderRadius: radius.md,
@@ -235,22 +365,22 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 12,
+    marginBottom: 8,
+    minHeight: 44,
   },
-  back: { color: color.accent, fontFamily, fontSize: 16, fontWeight: "600" },
   backTitle: { color: color.text, fontFamily, fontSize: 16, fontWeight: "600" },
-  link: { color: color.accent, fontFamily, fontSize: 15, fontWeight: "600" },
+  link: { color: color.mint, fontFamily, fontSize: 13, fontWeight: "600" },
   groupTitle: {
     ...type.overline,
-    color: color.textTertiary,
+    color: color.faint,
     marginLeft: 4,
   },
   group: {
-    backgroundColor: color.bgCard,
+    backgroundColor: color.surface,
     borderRadius: radius.lg,
     overflow: "hidden",
     borderWidth: 1,
-    borderColor: color.border,
+    borderColor: color.stroke,
   },
   row: {
     flexDirection: "row",
@@ -260,17 +390,24 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     gap: 12,
   },
-  rowBorder: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.border },
+  rowBorder: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.stroke },
   rowLabel: { color: color.text, fontFamily, fontSize: 16, flex: 1 },
-  rowValue: { color: color.textSecondary, fontFamily, fontSize: 15 },
+  rowValue: { color: color.muted, fontFamily, fontSize: 15 },
   error: {
-    backgroundColor: color.bgCard,
+    backgroundColor: color.surface,
     borderRadius: radius.lg,
     padding: 20,
     borderWidth: 1,
-    borderColor: color.border,
+    borderColor: color.stroke,
     gap: 8,
   },
   errorTitle: { ...type.headline, fontSize: 18 },
   errorBody: { ...type.body },
+  disc: {
+    fontSize: 11,
+    color: color.muted,
+    textAlign: "center",
+    lineHeight: 15,
+    fontFamily,
+  },
 });

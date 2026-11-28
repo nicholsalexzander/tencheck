@@ -10,7 +10,7 @@
     "ios": "expo start --ios",
     "lint": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
-    "test": "echo \"url selection and stub grader tests live in @tencheck/shared\""
+    "test": "vitest run"
   },
   "dependencies": {
     "@expo/metro-runtime": "~6.1.2",
@@ -44,6 +44,7 @@
   "devDependencies": {
     "@types/react": "~19.1.10",
     "playwright-core": "^1.56.1",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4"
   }
 }

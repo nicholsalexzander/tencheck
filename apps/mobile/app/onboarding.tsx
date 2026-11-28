@@ -16,6 +16,7 @@ import {
 } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Aurora } from "../components/Aurora";
 import { GradeChip } from "../components/GradeChip";
 import { Button } from "../components/ui";
 import { SAMPLE_CARD } from "../lib/fixtures";
@@ -78,6 +79,7 @@ export default function Onboarding() {
         },
       ]}
     >
+      <Aurora variant="home" />
       <Text style={styles.skip} onPress={() => void finish()}>
         Skip
       </Text>
@@ -127,7 +129,7 @@ function HeroCard() {
   return (
     <View style={styles.heroWrap}>
       <Image source={SAMPLE_CARD} style={styles.heroImg} resizeMode="cover" />
-      <LinearGradient colors={["transparent", "rgba(7,8,12,0.92)"]} style={StyleSheet.absoluteFill} />
+      <LinearGradient colors={["transparent", "rgba(7,11,24,0.92)"]} style={StyleSheet.absoluteFill} />
       <View style={styles.heroChip}>
         <GradeChip low={8} high={9} large />
       </View>
