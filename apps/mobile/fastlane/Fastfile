@@ -1,0 +1,190 @@
+# frozen_string_literal: true
+
+require "base64"
+require "fileutils"
+require "plist"
+require "securerandom"
+require "shellwords"
+require "tmpdir"
+
+opt_out_usage
+
+default_platform(:ios)
+
+# Names only — never interpolate secret values into these messages.
+REQUIRED_SIGNING_ENV = %w[
+  IOS_DIST_P12_BASE64
+  IOS_DIST_P12_PASSWORD
+  IOS_PROFILE_BASE64
+].freeze
+
+REQUIRED_ASC_ENV = %w[
+  ASC_KEY_ID
+  ASC_ISSUER_ID
+].freeze
+
+def require_env!(name)
+  value = ENV[name]
+  UI.user_error!("Missing required secret or env var: #{name}") if value.nil? || value.empty?
+  value
+end
+
+def missing_secret_names
+  missing = []
+  REQUIRED_ASC_ENV.each { |name| missing << name if ENV[name].to_s.empty? }
+  if ENV["ASC_KEY_P8"].to_s.empty? && ENV["ASC_KEY_P8_BASE64"].to_s.empty?
+    missing << "ASC_KEY_P8 or ASC_KEY_P8_BASE64"
+  end
+  REQUIRED_SIGNING_ENV.each { |name| missing << name if ENV[name].to_s.empty? }
+  missing
+end
+
+def decode_base64(value)
+  Base64.decode64(value.gsub(/\s+/, ""))
+end
+
+def api_key_content
+  if !ENV["ASC_KEY_P8_BASE64"].to_s.empty?
+    decode_base64(ENV["ASC_KEY_P8_BASE64"]).force_encoding("UTF-8").gsub("\\n", "\n")
+  else
+    require_env!("ASC_KEY_P8").gsub("\\n", "\n")
+  end
+end
+
+def parse_mobileprovision(path)
+  xml = sh("security cms -D -i #{path.shellescape}", log: false)
+  plist = Plist.parse_xml(xml)
+  UI.user_error!("Could not parse the installed provisioning profile") if plist.nil?
+
+  team_id = Array(plist["TeamIdentifier"]).first.to_s
+  profile_name = plist["Name"].to_s
+  UI.user_error!("Provisioning profile is missing TeamIdentifier") if team_id.empty?
+  UI.user_error!("Provisioning profile is missing Name") if profile_name.empty?
+
+  {
+    team_id: team_id,
+    name: profile_name,
+    uuid: plist["UUID"].to_s
+  }
+end
+
+def ios_workspace
+  workspaces = Dir.glob("ios/*.xcworkspace").reject { |path| File.basename(path) == "Pods.xcworkspace" }
+  UI.user_error!("No ios/*.xcworkspace found. Run `npx expo prebuild --platform ios --clean` first.") if workspaces.empty?
+  workspaces.first
+end
+
+def ios_xcodeproj
+  projects = Dir.glob("ios/*.xcodeproj")
+  UI.user_error!("No ios/*.xcodeproj found. Run `npx expo prebuild --platform ios --clean` first.") if projects.empty?
+  projects.first
+end
+
+platform :ios do
+  desc "Archive with manual signing and upload to internal TestFlight only"
+  lane :beta do
+    missing = missing_secret_names
+    unless missing.empty?
+      UI.user_error!("Missing required secrets: #{missing.join(', ')}")
+    end
+
+    bundle_id = ENV.fetch("IOS_BUNDLE_ID", "com.tencheck.app")
+    setup_ci if is_ci
+
+    keychain_name = ENV["MATCH_KEYCHAIN_NAME"].to_s
+    keychain_password = ENV["MATCH_KEYCHAIN_PASSWORD"].to_s
+    created_keychain = false
+
+    begin
+      if keychain_name.empty?
+        keychain_name = "tencheck-#{SecureRandom.hex(8)}.keychain-db"
+        keychain_password = SecureRandom.hex(32)
+        create_keychain(
+          name: keychain_name,
+          password: keychain_password,
+          default_keychain: true,
+          unlock: true,
+          timeout: 3600,
+          lock_when_sleeps: false,
+          add_to_search_list: true
+        )
+        created_keychain = true
+      end
+
+      Dir.mktmpdir("tencheck-signing") do |dir|
+        p12_path = File.join(dir, "dist.p12")
+        profile_path = File.join(dir, "profile.mobileprovision")
+        File.binwrite(p12_path, decode_base64(require_env!("IOS_DIST_P12_BASE64")))
+        File.binwrite(profile_path, decode_base64(require_env!("IOS_PROFILE_BASE64")))
+
+        import_certificate(
+          certificate_path: p12_path,
+          certificate_password: ENV["IOS_DIST_P12_PASSWORD"],
+          keychain_name: keychain_name,
+          keychain_password: keychain_password,
+          log_output: false
+        )
+
+        install_provisioning_profile(path: profile_path)
+        profile = parse_mobileprovision(profile_path)
+        team_id = profile[:team_id]
+        profile_name = profile[:name]
+        workspace = ios_workspace
+        xcodeproj = ios_xcodeproj
+        scheme = File.basename(workspace, ".xcworkspace")
+
+        UI.message("Using manual signing with profile '#{profile_name}' team #{team_id} for #{bundle_id}")
+
+        update_code_signing_settings(
+          use_automatic_signing: false,
+          path: xcodeproj,
+          team_id: team_id,
+          bundle_identifier: bundle_id,
+          code_sign_identity: "Apple Distribution",
+          profile_name: profile_name,
+          build_configurations: ["Release"]
+        )
+
+        api_key = app_store_connect_api_key(
+          key_id: require_env!("ASC_KEY_ID"),
+          issuer_id: require_env!("ASC_ISSUER_ID"),
+          key_content: api_key_content,
+          is_key_content_base64: false,
+          in_house: false
+        )
+
+        gym(
+          workspace: workspace,
+          scheme: scheme,
+          configuration: "Release",
+          clean: true,
+          export_method: "app-store",
+          export_team_id: team_id,
+          output_directory: "fastlane/build",
+          output_name: "TenCheck",
+          export_options: {
+            method: "app-store",
+            signingStyle: "manual",
+            teamID: team_id,
+            signingCertificate: "Apple Distribution",
+            provisioningProfiles: {
+              bundle_id => profile_name
+            }
+          },
+          xcargs: "CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=#{team_id}"
+        )
+
+        # Internal TestFlight only: no review, no external groups, no public link.
+        pilot(
+          api_key: api_key,
+          skip_waiting_for_build_processing: true,
+          distribute_external: false,
+          skip_submission: true,
+          notify_external_testers: false
+        )
+      end
+    ensure
+      delete_keychain(name: keychain_name) if created_keychain && !keychain_name.to_s.empty?
+    end
+  end
+end

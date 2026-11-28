@@ -14,10 +14,12 @@
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "app.tencheck.preview",
+      "bundleIdentifier": "com.tencheck.app",
+      "buildNumber": "1",
       "infoPlist": {
         "NSCameraUsageDescription": "TenCheck uses the camera to photograph the front and back of a card.",
-        "NSPhotoLibraryUsageDescription": "TenCheck can use a photo from your library if the camera is not available."
+        "NSPhotoLibraryUsageDescription": "TenCheck can use a photo from your library if the camera is not available.",
+        "ITSAppUsesNonExemptEncryption": false
       }
     },
     "android": {
