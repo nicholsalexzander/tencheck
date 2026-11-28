@@ -61,7 +61,9 @@ npx expo prebuild --platform ios --clean --non-interactive
 cd "$MOBILE/ios"
 pod install
 
-DERIVED="$MOBILE/ios/build"
+# Do not use ios/build — Expo/RN codegen also writes ios/build/generated
+# and a colliding derivedDataPath makes ReactCodegen look for missing .mm files.
+DERIVED="$MOBILE/derivedData"
 rm -rf "$DERIVED"
 
 xcodebuild \
