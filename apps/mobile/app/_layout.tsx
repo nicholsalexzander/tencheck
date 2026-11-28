@@ -1,11 +1,19 @@
 import "react-native-gesture-handler";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
+import { useEffect } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { registerVaultBackgroundRefresh } from "../lib/vault-background";
+import { refreshVaultIfStale } from "../lib/vault/client";
 import { color } from "../lib/theme";
 
 export default function Layout() {
+  useEffect(() => {
+    void refreshVaultIfStale();
+    void registerVaultBackgroundRefresh();
+  }, []);
+
   return (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: color.bg }}>
       <SafeAreaProvider>
@@ -22,6 +30,7 @@ export default function Layout() {
           <Stack.Screen name="scan" options={{ animation: "slide_from_bottom", presentation: "fullScreenModal" }} />
           <Stack.Screen name="grading" options={{ gestureEnabled: false }} />
           <Stack.Screen name="result/[id]" />
+          <Stack.Screen name="vault" />
           <Stack.Screen name="paywall" />
           <Stack.Screen name="settings" />
           <Stack.Screen name="feedback" />

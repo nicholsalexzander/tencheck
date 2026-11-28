@@ -12,6 +12,7 @@ import { errorMessage } from "../../lib/api";
 import { tapSuccess } from "../../lib/haptics";
 import { formatGradeRange, formatMoney } from "../../lib/ids";
 import { getScan, isPreviewMode, markShared } from "../../lib/scan";
+import { findVaultItemForScan, saveScanToVault } from "../../lib/vault/client";
 import { useShotMode } from "../../lib/shot";
 import type { ScanPayload } from "../../lib/types";
 import { color, fontFamily, radius, type, WEB_SAFE_BOTTOM } from "../../lib/theme";
@@ -25,6 +26,7 @@ export default function ResultScreen() {
   const insets = useSafeAreaInsets();
   const [data, setData] = useState<ScanPayload | null>(shot || id === DEMO_SCAN_ID ? demoScan() : null);
   const [error, setError] = useState<string | null>(null);
+  const [vaultState, setVaultState] = useState<"idle" | "saving" | "saved">("idle");
   const stickyPad = Math.max(insets.bottom, Platform.OS === "web" ? WEB_SAFE_BOTTOM : 0) + 10;
 
   useEffect(() => {
@@ -36,6 +38,8 @@ export default function ResultScreen() {
         if (!cancelled) {
           setData(loaded);
           void tapSuccess();
+          const existing = await findVaultItemForScan(loaded.id);
+          if (existing) setVaultState("saved");
         }
       } catch (err) {
         if (!cancelled) setError(errorMessage(err));
@@ -72,6 +76,17 @@ export default function ResultScreen() {
     await markShared(scan.id);
     const message = `TenCheck predicted ${range} for ${scan.card.cardName}. ${DISCLAIMER}`;
     await Share.share({ message });
+  }
+
+  async function saveToVault() {
+    if (vaultState === "saving" || vaultState === "saved") return;
+    setVaultState("saving");
+    try {
+      await saveScanToVault(scan);
+      setVaultState("saved");
+    } catch {
+      setVaultState("idle");
+    }
   }
 
   return (
@@ -119,6 +134,13 @@ export default function ResultScreen() {
       </ScrollView>
 
       <View style={[styles.sticky, { paddingBottom: stickyPad }]}>
+        <Button
+          label={vaultState === "saved" ? "Saved to Vault" : "Save to Vault"}
+          variant="ghost"
+          disabled={vaultState !== "idle"}
+          loading={vaultState === "saving"}
+          onPress={() => void saveToVault()}
+        />
         <View style={styles.actions}>
           <View style={{ flex: 1 }}>
             <Button label="Share" onPress={() => void share()} />

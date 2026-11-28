@@ -27,6 +27,7 @@ export default function Settings() {
 
         <Group title="Account">
           <Row label="Plan" value={scansLine} />
+          <Row label="Vault" onPress={() => router.push("/vault")} />
           <Row label="Paywall" value={MOCK_PAYMENTS_LABEL} onPress={() => router.push("/paywall")} last />
         </Group>
 

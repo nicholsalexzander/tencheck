@@ -44,9 +44,14 @@ export default function Home() {
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.top}>
           <Text style={styles.wordmark}>TenCheck</Text>
-          <Pressable onPress={() => router.push("/settings")} hitSlop={10} accessibilityRole="button">
-            <Text style={styles.settings}>Settings</Text>
-          </Pressable>
+          <View style={styles.topLinks}>
+            <Pressable onPress={() => router.push("/vault")} hitSlop={10} accessibilityRole="button">
+              <Text style={styles.settings}>Vault</Text>
+            </Pressable>
+            <Pressable onPress={() => router.push("/settings")} hitSlop={10} accessibilityRole="button">
+              <Text style={styles.settings}>Settings</Text>
+            </Pressable>
+          </View>
         </View>
 
         <Animated.View entering={FadeIn.duration(400)} style={styles.hero}>
@@ -108,6 +113,7 @@ export default function Home() {
 const styles = StyleSheet.create({
   scroll: { paddingHorizontal: 20, paddingBottom: 40, gap: 18 },
   top: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  topLinks: { flexDirection: "row", gap: 16 },
   wordmark: { ...type.headline, fontSize: 22, letterSpacing: -0.4 },
   settings: { color: color.accent, fontFamily, fontSize: 15, fontWeight: "600" },
   hero: { gap: 12, marginTop: 12 },

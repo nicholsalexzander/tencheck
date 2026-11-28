@@ -54,5 +54,6 @@ export default (): ExpoConfig => ({
   extra: {
     ...json.expo.extra,
     apiBaseUrl,
+    priceProvider: process.env.EXPO_PUBLIC_PRICE_PROVIDER || process.env.TENCHECK_PRICE_PROVIDER || "sample",
   },
 });

@@ -19,7 +19,9 @@
       "infoPlist": {
         "NSCameraUsageDescription": "TenCheck uses the camera to photograph the front and back of a card.",
         "NSPhotoLibraryUsageDescription": "TenCheck can use a photo from your library if the camera is not available.",
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "UIBackgroundModes": ["processing"],
+        "BGTaskSchedulerPermittedIdentifiers": ["com.expo.modules.backgroundtask.processing"]
       }
     },
     "android": {
@@ -33,7 +35,9 @@
     "plugins": [
       "expo-router",
       "expo-camera",
-      "expo-image-picker"
+      "expo-image-picker",
+      "expo-sqlite",
+      "expo-background-task"
     ],
     "web": {
       "bundler": "metro",
