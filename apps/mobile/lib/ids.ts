@@ -27,17 +27,15 @@ export function formatGradeRange(low: number, high: number, _grader?: GraderId):
   return low === high ? String(low) : `${low}–${high}`;
 }
 
-export function remainingLabel(remaining: number, paid: boolean): string {
-  if (paid || !Number.isFinite(remaining)) return "Unlimited scans";
-  if (remaining <= 0) return "No free scans left";
-  if (remaining === 1) return "1 free scan left";
-  return `${remaining} free scans left`;
-}
-
 export function freeScansCopy(remaining: number, paid: boolean, limit = FREE_SCAN_LIMIT): string {
   if (paid || !Number.isFinite(remaining)) return "Unlimited scans";
   if (remaining <= 0) return "No free scans left";
   return `${remaining} of ${limit} free scans left`;
+}
+
+/** Same string as Home. Settings must not invent a shorter form. */
+export function remainingLabel(remaining: number, paid: boolean, limit = FREE_SCAN_LIMIT): string {
+  return freeScansCopy(remaining, paid, limit);
 }
 
 export function greetingForHour(hour: number): string {

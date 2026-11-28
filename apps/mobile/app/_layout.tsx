@@ -51,12 +51,12 @@ export default function Layout() {
           <Stack.Screen name="onboarding" options={{ gestureEnabled: false }} />
           <Stack.Screen name="scan" options={{ animation: "slide_from_bottom", presentation: "fullScreenModal" }} />
           <Stack.Screen name="grading" options={{ gestureEnabled: false }} />
-          <Stack.Screen name="result/[id]" />
-          <Stack.Screen name="compare/[id]" />
+          <Stack.Screen name="result/[id]" options={{ animation: "fade" }} />
+          <Stack.Screen name="compare/[id]" options={{ animation: "fade" }} />
           <Stack.Screen name="vault/index" />
           <Stack.Screen name="vault/[id]" />
           <Stack.Screen name="markets" />
-          <Stack.Screen name="paywall" />
+          <Stack.Screen name="paywall" options={{ animation: "slide_from_bottom" }} />
           <Stack.Screen name="settings" />
           <Stack.Screen name="feedback" />
           <Stack.Screen name="splash" />

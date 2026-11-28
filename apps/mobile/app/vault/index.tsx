@@ -7,17 +7,21 @@ import {
 } from "@tencheck/shared";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useRef, useState } from "react";
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Image, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Aurora, Glass } from "../../components/Aurora";
+import { EmptyState } from "../../components/EmptyState";
 import { GradeChip } from "../../components/GradeChip";
+import { Entering, MoneyHero, ToastEnter } from "../../components/motion";
 import { Sparkline } from "../../components/Sparkline";
-import { TabBar, TAB_SCROLL_PAD } from "../../components/TabBar";
+import { TabBar } from "../../components/TabBar";
+import { useTabBarMetrics } from "../../lib/insets";
 import { BackRow, Button, Disclaimer, PreviewChip, Screen } from "../../components/ui";
 import { artForCardName } from "../../lib/fixtures";
-import { formatMoney, formatMoneyParts } from "../../lib/ids";
+import { tapLight } from "../../lib/haptics";
+import { formatMoney } from "../../lib/ids";
 import { gradeTone } from "../../lib/result-view";
-import { useShotFocus, useShotMode } from "../../lib/shot";
-import { color, fontFamily, radius, type } from "../../lib/theme";
+import { useShotEmpty, useShotFocus, useShotMode } from "../../lib/shot";
+import { color, fontFamily, radius, space, type } from "../../lib/theme";
 import {
   VAULT_GRADER_FILTERS,
   VAULT_SORTS,
@@ -39,9 +43,14 @@ import { shareVaultJson } from "../../lib/vault/share";
 export default function VaultScreen() {
   const router = useRouter();
   const shot = useShotMode();
+  const empty = useShotEmpty();
+  const seeded = shot && !empty;
   const focus = useShotFocus();
-  const [items, setItems] = useState<VaultItem[]>(shot ? demoVaultItems() : []);
-  const [history, setHistory] = useState(shot ? demoVaultHistory() : []);
+  const { width } = useWindowDimensions();
+  const sparkW = Math.max(280, width - space[20] * 2);
+  const { scrollPad } = useTabBarMetrics();
+  const [items, setItems] = useState<VaultItem[]>(seeded ? demoVaultItems() : []);
+  const [history, setHistory] = useState(seeded ? demoVaultHistory() : []);
   const [sort, setSort] = useState<VaultSortField>("date");
   const [grader, setGrader] = useState<VaultGraderFilter>("all");
   const [undo, setUndo] = useState<UndoState | null>(null);
@@ -49,6 +58,11 @@ export default function VaultScreen() {
   const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const reload = useCallback(async () => {
+    if (shot && empty) {
+      setItems([]);
+      setHistory([]);
+      return;
+    }
     if (shot) {
       setItems(demoVaultItems());
       setHistory(demoVaultHistory());
@@ -59,7 +73,7 @@ export default function VaultScreen() {
     const [list, series] = await Promise.all([vault.list(), vault.history("30d")]);
     setItems(list);
     setHistory(series);
-  }, [shot]);
+  }, [shot, empty]);
 
   useFocusEffect(
     useCallback(() => {
@@ -68,8 +82,7 @@ export default function VaultScreen() {
   );
 
   const visible = filterVault(items, { grader, sort });
-  const total = shot ? vaultTotal(demoVaultItems(), { grader, sort }) : vaultTotal(items, { grader, sort });
-  const money = formatMoneyParts(total);
+  const total = vaultTotal(items, { grader, sort });
   const chartFocus = focus === "history";
   const historyGroups = groupHistoryByWeek(historyDayChanges(history));
 
@@ -116,24 +129,30 @@ export default function VaultScreen() {
   return (
     <Screen padded={false} style={{ paddingBottom: 0 }}>
       <Aurora variant="home" />
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={[styles.scroll, { paddingBottom: scrollPad }]} showsVerticalScrollIndicator={false}>
         <BackRow title="Vault" href="/" />
         <PreviewChip>{SAMPLE_PRICES_LABEL}</PreviewChip>
         <Text style={styles.totalLabel}>Collection</Text>
-        <Text style={styles.total}>
-          {money.whole}
-          <Text style={styles.cents}>{money.cents}</Text>
-        </Text>
+        <MoneyHero value={total} freeze={shot} />
         <Text style={styles.caption}>Live total. History is one snapshot per local day. Sample prices.</Text>
 
         <View style={{ marginTop: 8 }}>
           <Sparkline
             data={history.map((p) => p.total)}
-            width={353}
+            width={sparkW}
             height={chartFocus ? 148 : 78}
           />
         </View>
         {chartFocus ? (
+          historyGroups.length === 0 ? (
+            <EmptyState
+              icon="trend"
+              title="No history yet"
+              body="A daily snapshot appears after you save your first card. Totals use sample prices."
+              cta="Scan a card"
+              onPress={() => router.push("/scan")}
+            />
+          ) : (
           <View style={{ gap: 12 }}>
             {historyGroups.map((group) => (
               <View key={group.key} style={{ gap: 8 }}>
@@ -148,60 +167,83 @@ export default function VaultScreen() {
             <Text style={styles.sample}>{SAMPLE_PRICES_LABEL}</Text>
             <Disclaimer>{DISCLAIMER}</Disclaimer>
           </View>
+          )
         ) : (
           <>
             <View style={styles.row}>
               {VAULT_SORTS.map((s) => (
-                <Pressable key={s.field} onPress={() => setSort(s.field)} style={[styles.chip, sort === s.field && styles.chipOn]}>
+                <Pressable
+                  key={s.field}
+                  onPress={() => {
+                    void tapLight();
+                    setSort(s.field);
+                  }}
+                  style={({ pressed }) => [styles.chip, sort === s.field && styles.chipOn, pressed && { opacity: 0.75 }]}
+                >
                   <Text style={[styles.chipText, sort === s.field && styles.chipTextOn]}>{s.label}</Text>
                 </Pressable>
               ))}
             </View>
             <View style={styles.row}>
               {VAULT_GRADER_FILTERS.map((g) => (
-                <Pressable key={g} onPress={() => setGrader(g)} style={[styles.chip, grader === g && styles.chipOn]}>
+                <Pressable
+                  key={g}
+                  onPress={() => {
+                    void tapLight();
+                    setGrader(g);
+                  }}
+                  style={({ pressed }) => [styles.chip, grader === g && styles.chipOn, pressed && { opacity: 0.75 }]}
+                >
                   <Text style={[styles.chipText, grader === g && styles.chipTextOn]}>{g === "all" ? "All" : g}</Text>
                 </Pressable>
               ))}
             </View>
 
             {undo && isUndoActive(undo, Date.now()) ? (
-              <Pressable onPress={() => void undoRemove()} accessibilityRole="button" style={styles.undo}>
-                <Text style={styles.undoText}>Removed. Tap to undo</Text>
-              </Pressable>
+              <ToastEnter freeze={shot}>
+                <Pressable onPress={() => void undoRemove()} accessibilityRole="button" style={styles.undo}>
+                  <Text style={styles.undoText}>Removed. Tap to undo</Text>
+                </Pressable>
+              </ToastEnter>
             ) : null}
 
             {visible.length === 0 ? (
-              <Glass style={styles.empty}>
-                <Text style={styles.emptyTitle}>Vault is empty</Text>
-                <Text style={styles.caption}>Save a scan from the result screen.</Text>
-              </Glass>
+              <EmptyState
+                icon="layers"
+                title="Nothing in the vault yet"
+                body="Save a result and it lives here with sample prices and a daily snapshot."
+                cta="Scan a card"
+                onPress={() => router.push("/scan")}
+              />
             ) : (
-              visible.map((item) => (
-                <Pressable
-                  key={item.id}
-                  onPress={() => router.push(`/vault/${item.id}`)}
-                  onLongPress={() => setConfirmId(item.id)}
-                  style={styles.card}
-                  accessibilityRole="button"
-                >
-                  <Image source={artForCardName(item.card.name)} style={styles.thumb} />
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.name}>{item.card.name}</Text>
-                    <Text style={styles.meta}>
-                      {item.card.set} · {item.grader} · {item.grade.label}
-                    </Text>
-                  </View>
-                  <View style={{ alignItems: "flex-end" }}>
-                    <Text style={styles.value}>{formatMoney(item.value.amount)}</Text>
-                    <GradeChip
-                      low={item.grade.low}
-                      high={item.grade.high}
-                      tone={gradeTone(item.grade.low, item.grade.high)}
-                      label={item.grade.label.replace(/^[A-Z]+ /, "")}
-                    />
-                  </View>
-                </Pressable>
+              visible.map((item, i) => (
+                <Entering key={item.id} index={i} freeze={shot}>
+                  <Pressable
+                    onPress={() => router.push(`/vault/${item.id}`)}
+                    onLongPress={() => setConfirmId(item.id)}
+                    style={({ pressed }) => [pressed && { opacity: 0.78 }]}
+                    accessibilityRole="button"
+                  >
+                    <Glass padded={false} style={styles.card}>
+                    <Image source={artForCardName(item.card.name)} style={styles.thumb} />
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={styles.name} numberOfLines={1}>{item.card.name}</Text>
+                      <Text style={styles.meta} numberOfLines={1}>
+                        {item.card.set} · {item.grader} · {item.grade.label}
+                      </Text>
+                    </View>
+                    <View style={{ alignItems: "flex-end" }}>
+                      <Text style={styles.value}>{formatMoney(item.value.amount)}</Text>
+                      <GradeChip
+                        low={item.grade.low}
+                        high={item.grade.high}
+                        tone={gradeTone(item.grade.low, item.grade.high)}
+                        label={item.grade.label.replace(/^[A-Z]+ /, "")}
+                      />
+                    </View>
+                    </Glass>
+                  </Pressable>
+                </Entering>
               ))
             )}
 
@@ -246,10 +288,8 @@ function HistoryRow({ row, last }: { row: HistoryChange; last: boolean }) {
 }
 
 const styles = StyleSheet.create({
-  scroll: { paddingHorizontal: 20, paddingBottom: TAB_SCROLL_PAD + 24, gap: 10 },
+  scroll: { paddingHorizontal: 20, gap: 10 },
   totalLabel: { ...type.overline, marginTop: 8 },
-  total: { ...type.display },
-  cents: { color: color.muted, fontSize: 30, letterSpacing: -1 },
   caption: { ...type.caption },
   weekLabel: { ...type.overline },
   historyCard: { overflow: "hidden" },
@@ -287,17 +327,13 @@ const styles = StyleSheet.create({
     borderColor: "rgba(143,124,255,0.3)",
   },
   undoText: { color: color.violetSoft, fontFamily, fontWeight: "600", textAlign: "center" },
-  empty: { padding: 20, gap: 6 },
   emptyTitle: { ...type.headline, fontSize: 16 },
   card: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    backgroundColor: color.surface,
     borderRadius: radius.lg,
     padding: 12,
-    borderWidth: 1,
-    borderColor: color.stroke,
   },
   thumb: { width: 40, height: 56, borderRadius: 6, backgroundColor: color.bg2 },
   name: { ...type.callout },

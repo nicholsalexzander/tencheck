@@ -10,21 +10,27 @@ import { useEffect, useState } from "react";
 import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Aurora } from "../components/Aurora";
 import { GraderPicker } from "../components/GraderPicker";
-import { TabBar, TAB_SCROLL_PAD } from "../components/TabBar";
+import { TabBar } from "../components/TabBar";
+import { useTabBarMetrics } from "../lib/insets";
 import { BackRow, Banner, Button, Disclaimer, Group, PreviewChip, Row, Screen } from "../components/ui";
 import { apiBaseUrl, isPreviewMode } from "../lib/api";
-import { getDefaultGrader, getEntitlement, setPreferredGrader } from "../lib/scan";
+import { displayEntitlement } from "../lib/entitlement-view";
 import { remainingLabel } from "../lib/ids";
+import { getDefaultGrader, getEntitlement, setPreferredGrader } from "../lib/scan";
+import { useShotMode } from "../lib/shot";
+import { color, fontFamily, type } from "../lib/theme";
 import { getVaultService } from "../lib/vault/client";
 import { shareVaultJson } from "../lib/vault/share";
-import { color, fontFamily, type } from "../lib/theme";
-import { useShotMode } from "../lib/shot";
 
 export default function Settings() {
   const router = useRouter();
   const shot = useShotMode();
   const preview = isPreviewMode() || shot;
-  const [scansLine, setScansLine] = useState(shot ? "2 of 3 free scans left" : "…");
+  const { scrollPad } = useTabBarMetrics();
+  const [scansLine, setScansLine] = useState(() => {
+    const seeded = displayEntitlement({ shot });
+    return seeded ? remainingLabel(seeded.scansRemaining, seeded.paid) : "…";
+  });
   const [grader, setGrader] = useState<GraderId>("PSA");
   const [importOpen, setImportOpen] = useState(false);
   const [importText, setImportText] = useState("");
@@ -32,10 +38,15 @@ export default function Settings() {
 
   useEffect(() => {
     void getDefaultGrader().then(setGrader);
+    const seeded = displayEntitlement({ shot });
+    if (seeded) {
+      setScansLine(remainingLabel(seeded.scansRemaining, seeded.paid));
+      return;
+    }
     void getEntitlement().then((e) => {
       setScansLine(e.paid ? "TenCheck+ preview" : remainingLabel(e.scansRemaining, e.paid));
     });
-  }, []);
+  }, [shot]);
 
   async function pickGrader(next: GraderId) {
     setGrader(next);
@@ -66,7 +77,7 @@ export default function Settings() {
   return (
     <Screen padded={false} style={{ paddingBottom: 0 }}>
       <Aurora variant="home" />
-      <ScrollView contentContainerStyle={styles.scroll}>
+      <ScrollView contentContainerStyle={[styles.scroll, { paddingBottom: scrollPad }]}>
         <BackRow title="Settings" href="/" />
         {preview ? <PreviewChip>{PREVIEW_GRADE_LABEL}</PreviewChip> : null}
 
@@ -125,7 +136,7 @@ export default function Settings() {
 }
 
 const styles = StyleSheet.create({
-  scroll: { paddingHorizontal: 20, paddingBottom: TAB_SCROLL_PAD + 24, gap: 16 },
+  scroll: { paddingHorizontal: 20, gap: 16 },
   hint: { ...type.caption, color: color.muted },
   importBox: { gap: 10 },
   area: {

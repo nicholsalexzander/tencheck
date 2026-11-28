@@ -1,10 +1,11 @@
 import { DISCLAIMER, PREVIEW_GRADE_LABEL, SAMPLE_PRICES_LABEL, type GraderId } from "@tencheck/shared";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
-import { Image, Platform, ScrollView, Share, StyleSheet, Text, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Image, ScrollView, Share, StyleSheet, Text, View } from "react-native";
 import { Aurora, Glass } from "../../components/Aurora";
+import { LoadingScreen } from "../../components/EmptyState";
 import { ConfidenceMeter, SubgradeBar } from "../../components/meters";
+import { Reveal } from "../../components/motion";
 import { GraderPicker } from "../../components/GraderPicker";
 import { BackRow, Button, Disclaimer, ErrorCard, PreviewChip, Screen, TextLink } from "../../components/ui";
 import { VerdictBanner } from "../../components/VerdictBanner";
@@ -17,7 +18,8 @@ import { getScan, isPreviewMode, markShared } from "../../lib/scan";
 import { findVaultItemForScan, saveScanToVault } from "../../lib/vault/client";
 import { useShotGrader, useShotMode } from "../../lib/shot";
 import type { ScanPayload } from "../../lib/types";
-import { color, fontFamily, fontMono, type, WEB_SAFE_BOTTOM } from "../../lib/theme";
+import { useNightvaultInsets } from "../../lib/insets";
+import { color, fontFamily, fontMono, type } from "../../lib/theme";
 
 const ATTRS = ["centering", "corners", "edges", "surface"] as const;
 
@@ -26,13 +28,13 @@ export default function ResultScreen() {
   const router = useRouter();
   const shot = useShotMode();
   const shotGrader = useShotGrader();
-  const insets = useSafeAreaInsets();
+  const insets = useNightvaultInsets();
   const seeded = demoScanById(String(id)) ?? (shot || id === DEMO_SCAN_ID ? demoScan(shotGrader ?? "PSA") : null);
   const [data, setData] = useState<ScanPayload | null>(seeded);
   const [error, setError] = useState<string | null>(null);
   const [vaultState, setVaultState] = useState<"idle" | "saving" | "saved">("idle");
   const [override, setOverride] = useState<GraderId | null>(shotGrader);
-  const stickyPad = Math.max(insets.bottom, Platform.OS === "web" ? WEB_SAFE_BOTTOM : 0) + 10;
+  const stickyPad = insets.bottom + 10;
 
   useEffect(() => {
     if (shot || demoScanById(String(id))) return;
@@ -70,11 +72,7 @@ export default function ResultScreen() {
   }
 
   if (!data || !view) {
-    return (
-      <Screen>
-        <Text style={type.body}>Loading result…</Text>
-      </Screen>
-    );
+    return <LoadingScreen label="Loading result…" />;
   }
 
   const scan = data;
@@ -146,7 +144,9 @@ export default function ResultScreen() {
               />
               <View style={{ flex: 1 }}>
                 <Text style={styles.predicted}>Predicted grade</Text>
-                <Text style={styles.range}>{shown.range}</Text>
+                <Reveal freeze={shot}>
+                  <Text style={styles.range}>{shown.range}</Text>
+                </Reveal>
                 <Text style={styles.rangeCaption}>{shown.rangeCaption}</Text>
                 <ConfidenceMeter value={shown.confidence} />
               </View>

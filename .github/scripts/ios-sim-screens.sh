@@ -5,7 +5,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 MOBILE="$ROOT/apps/mobile"
-OUT="${SCREEN_OUT:-$ROOT/screens-v4}"
+OUT="${SCREEN_OUT:-$ROOT/screens-v5}"
 BUNDLE_ID="${IOS_BUNDLE_ID:-com.tencheck.app}"
 mkdir -p "$OUT"
 
@@ -171,6 +171,15 @@ shot "11-paywall.png"
 launch_route "/markets"
 shot "12-markets.png"
 
+launch_route "/?empty=1"
+shot "15-home-no-scans.png"
+
+launch_route "/vault?empty=1"
+shot "16-vault-empty.png"
+
+launch_route "/vault?focus=history&empty=1"
+shot "17-history-empty.png"
+
 # SpringBoard / home-screen app icon (no leftover URL confirmation)
 xcrun simctl spawn "$UDID" defaults delete "$BUNDLE_ID" shotRoute >/dev/null 2>&1 || true
 xcrun simctl terminate "$UDID" "$BUNDLE_ID" >/dev/null 2>&1 || true
@@ -178,7 +187,8 @@ sleep 2.5
 shot "13-app-icon.png"
 
 cp "$MOBILE/assets/icon.png" "$OUT/icon-source-1024.png"
-cp "$MOBILE/assets/splash-icon.png" "$OUT/splash-source-1024.png"
+cp "$MOBILE/assets/brand/mark.png" "$OUT/mark-source-1024.png"
+cp "$MOBILE/assets/splash.png" "$OUT/splash-source.png"
 cp "$MOBILE/assets/adaptive-icon.png" "$OUT/adaptive-source-1024.png"
 
 ls -la "$OUT"

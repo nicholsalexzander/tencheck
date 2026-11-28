@@ -3,6 +3,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { Aurora, Glass } from "../../components/Aurora";
+import { LoadingScreen } from "../../components/EmptyState";
 import { BackRow, Disclaimer, ErrorCard, PreviewChip, Screen } from "../../components/ui";
 import { DEMO_SCAN_ID, demoScan, demoScanById } from "../../lib/fixtures";
 import { errorMessage } from "../../lib/api";
@@ -48,11 +49,7 @@ export default function CompareScreen() {
     );
   }
   if (!data) {
-    return (
-      <Screen>
-        <Text style={type.body}>Loading compare…</Text>
-      </Screen>
-    );
+    return <LoadingScreen label="Loading compare…" />;
   }
 
   return (

@@ -64,12 +64,12 @@ jobs:
 
       - name: Capture Release simulator screenshots
         env:
-          SCREEN_OUT: ${{ github.workspace }}/screens-v4
+          SCREEN_OUT: ${{ github.workspace }}/screens-v5
         run: bash .github/scripts/ios-sim-screens.sh
 
-      - name: Upload screens-v4
+      - name: Upload screens-v5
         uses: actions/upload-artifact@v4
         with:
-          name: screens-v4
-          path: screens-v4/
+          name: screens-v5
+          path: screens-v5/
           if-no-files-found: error

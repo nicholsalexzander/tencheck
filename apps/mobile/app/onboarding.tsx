@@ -15,15 +15,15 @@ import {
   View,
 } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Aurora } from "../components/Aurora";
 import { GradeChip } from "../components/GradeChip";
 import { Button } from "../components/ui";
 import { SAMPLE_CARD } from "../lib/fixtures";
 import { tapMedium, tapSuccess } from "../lib/haptics";
+import { useNightvaultInsets } from "../lib/insets";
 import { setOnboarded } from "../lib/storage";
 import { useShotMode } from "../lib/shot";
-import { color, fontFamily, radius, type, WEB_SAFE_BOTTOM, WEB_SAFE_TOP } from "../lib/theme";
+import { color, fontFamily, radius, type } from "../lib/theme";
 
 const { width } = Dimensions.get("window");
 
@@ -47,7 +47,7 @@ const PAGES = [
 
 export default function Onboarding() {
   const router = useRouter();
-  const insets = useSafeAreaInsets();
+  const insets = useNightvaultInsets();
   const shot = useShotMode();
   const pager = useRef<ScrollView>(null);
   const [page, setPage] = useState(0);
@@ -74,8 +74,8 @@ export default function Onboarding() {
       style={[
         styles.root,
         {
-          paddingTop: Math.max(insets.top, Platform.OS === "web" ? WEB_SAFE_TOP : 0) + 12,
-          paddingBottom: Math.max(insets.bottom, Platform.OS === "web" ? WEB_SAFE_BOTTOM : 0) + 16,
+          paddingTop: insets.top + 12,
+          paddingBottom: insets.bottom + 16,
         },
       ]}
     >

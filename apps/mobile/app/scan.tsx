@@ -1,5 +1,6 @@
 import { LIVE_CAPTURE_TIPS, PREVIEW_GRADE_LABEL, type GraderId } from "@tencheck/shared";
 import { CameraView, useCameraPermissions } from "expo-camera";
+import { LinearGradient } from "expo-linear-gradient";
 import * as ImagePicker from "expo-image-picker";
 import { useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
@@ -12,7 +13,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Aurora, Glass } from "../components/Aurora";
 import { CardFrame } from "../components/CardFrame";
 import { GraderPicker } from "../components/GraderPicker";
 import { Icon } from "../components/icons";
@@ -25,9 +26,10 @@ import {
 } from "../lib/capture";
 import { SAMPLE_CARD, SAMPLE_CARD_BACK } from "../lib/fixtures";
 import { tapMedium, tapSuccess } from "../lib/haptics";
+import { useNightvaultInsets } from "../lib/insets";
 import { getDefaultGrader, setScanDraft } from "../lib/scan";
 import { useShotMode } from "../lib/shot";
-import { CARD_ASPECT, color, fontFamily, WEB_SAFE_BOTTOM, WEB_SAFE_TOP } from "../lib/theme";
+import { CARD_ASPECT, color, fontFamily } from "../lib/theme";
 
 const GUIDES = ["centering", "corners", "edges", "surface"] as const;
 const GUIDE_TIPS: Record<(typeof GUIDES)[number], string> = {
@@ -40,7 +42,7 @@ const GUIDE_TIPS: Record<(typeof GUIDES)[number], string> = {
 export default function ScanScreen() {
   const router = useRouter();
   const shot = useShotMode();
-  const insets = useSafeAreaInsets();
+  const insets = useNightvaultInsets();
   const { width, height } = useWindowDimensions();
   const camera = useRef<CameraView>(null);
   const [permission, requestPermission] = useCameraPermissions();
@@ -116,8 +118,8 @@ export default function ScanScreen() {
   const displayUri = reviewUri ?? (side === "front" ? frontUri : backUri);
   const frameImage = displayUri ? { uri: displayUri } : mockSource;
 
-  const topPad = Math.max(insets.top, Platform.OS === "web" ? WEB_SAFE_TOP : 0);
-  const bottomPad = Math.max(insets.bottom, Platform.OS === "web" ? WEB_SAFE_BOTTOM : 0);
+  const topPad = insets.top;
+  const bottomPad = insets.bottom;
   const headerHeight = topPad + 52;
   const bottomHeight = 200 + bottomPad;
   const previewH = Math.max(220, height - headerHeight - bottomHeight);
@@ -130,19 +132,30 @@ export default function ScanScreen() {
 
   return (
     <View style={styles.root}>
-      <View style={styles.desk} />
+      <LinearGradient
+        colors={["#070B18", "#0C101C", "#14101A"]}
+        locations={[0, 0.48, 1]}
+        style={StyleSheet.absoluteFill}
+      />
+      <Aurora variant="capture" />
       {liveCamera ? <CameraView ref={camera} style={StyleSheet.absoluteFill} facing="back" /> : null}
 
       <View style={[styles.header, { top: topPad + 4 }]}>
-        <Pressable onPress={() => router.back()} style={styles.hdrBtn} accessibilityRole="button">
-          <Icon name="x" size={20} color={color.text} strokeWidth={2.2} />
-        </Pressable>
-        <View style={styles.steps}>
-          <Step n={1} label="Front" active={side === "front"} done={!!frontUri && side === "back"} />
-          <View style={styles.stepLine} />
-          <Step n={2} label="Back" active={side === "back"} done={!!backUri} />
-        </View>
-        <View style={styles.hdrBtn} />
+        <Glass padded={false} intensity={50} style={styles.headerGlass}>
+          <Pressable
+            onPress={() => router.back()}
+            style={({ pressed }) => [styles.hdrBtn, pressed && { opacity: 0.7 }]}
+            accessibilityRole="button"
+          >
+            <Icon name="x" size={20} color={color.text} strokeWidth={2.2} />
+          </Pressable>
+          <View style={styles.steps}>
+            <Step n={1} label="Front" active={side === "front"} done={!!frontUri && side === "back"} />
+            <View style={styles.stepLine} />
+            <Step n={2} label="Back" active={side === "back"} done={!!backUri} />
+          </View>
+          <View style={styles.hdrBtn} />
+        </Glass>
       </View>
 
       <View style={[styles.previewChip, { top: topPad + 70 }]}>
@@ -168,16 +181,18 @@ export default function ScanScreen() {
         </CardFrame>
       </View>
 
-      <View style={[styles.tip, { bottom: 168 + bottomPad }]}>
-        <View style={styles.tipIcon}>
-          <Icon name="sun" size={18} color={color.violetSoft} strokeWidth={2} />
-        </View>
-        <Text style={styles.tipText}>
-          <Text style={{ fontWeight: "600", color: "#fff" }}>
-            {guide === "surface" ? "Kill the glare. " : `${guide[0]!.toUpperCase()}${guide.slice(1)}. `}
+      <View style={[styles.tipWrap, { bottom: 168 + bottomPad }]}>
+        <Glass padded={false} intensity={46} style={styles.tip}>
+          <View style={styles.tipIcon}>
+            <Icon name="sun" size={18} color={color.violetSoft} strokeWidth={2} />
+          </View>
+          <Text style={styles.tipText}>
+            <Text style={{ fontWeight: "600", color: "#fff" }}>
+              {guide === "surface" ? "Kill the glare. " : `${guide[0]!.toUpperCase()}${guide.slice(1)}. `}
+            </Text>
+            {guide === "surface" ? "Tilt the phone slightly away from overhead lights." : glareTip}
           </Text>
-          {guide === "surface" ? "Tilt the phone slightly away from overhead lights." : glareTip}
-        </Text>
+        </Glass>
       </View>
 
       {showGrader ? (
@@ -198,7 +213,7 @@ export default function ScanScreen() {
               onPress={() => void pickFromLibrary()}
               accessibilityRole="button"
               accessibilityLabel={`Upload ${side} from library`}
-              style={styles.library}
+              style={({ pressed }) => [styles.library, pressed && { opacity: 0.75 }]}
             >
               <View style={styles.libraryIcon}>
                 <Icon name="photos" size={22} color="#fff" strokeWidth={2} />
@@ -217,7 +232,7 @@ export default function ScanScreen() {
               }}
               accessibilityRole="button"
               accessibilityLabel={`Capture ${side}`}
-              style={styles.shutterOuter}
+              style={({ pressed }) => [styles.shutterOuter, pressed && { transform: [{ scale: 0.96 }] }]}
             >
               <View style={styles.shutterInner} />
             </Pressable>
@@ -225,7 +240,7 @@ export default function ScanScreen() {
         )}
         <Pressable
           onPress={() => setShowGrader((v) => !v)}
-          style={styles.infoBtn}
+          style={({ pressed }) => [styles.infoBtn, pressed && { opacity: 0.75 }]}
           accessibilityRole="button"
           accessibilityLabel={`Grader ${grader}`}
         >
@@ -248,23 +263,20 @@ function Step({ n, label, active, done }: { n: number; label: string; active: bo
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#1C110B" },
-  desk: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: "#3A2418",
-  },
+  root: { flex: 1, backgroundColor: color.bg },
   header: {
     position: "absolute",
     left: 16,
     right: 16,
     height: 52,
+    zIndex: 5,
+  },
+  headerGlass: {
+    flex: 1,
+    height: 52,
     borderRadius: 18,
-    backgroundColor: "rgba(7,11,24,0.72)",
-    borderWidth: 1,
-    borderColor: color.stroke,
     flexDirection: "row",
     alignItems: "center",
-    zIndex: 5,
   },
   hdrBtn: { width: 52, alignItems: "center", justifyContent: "center" },
   steps: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 },
@@ -316,16 +328,15 @@ const styles = StyleSheet.create({
   stage: { flex: 1, alignItems: "center", justifyContent: "center", marginTop: 80 },
   cardPad: { ...StyleSheet.absoluteFillObject, borderRadius: 12, overflow: "hidden", margin: 6 },
   cardImg: { width: "100%", height: "100%" },
-  tip: {
+  tipWrap: {
     position: "absolute",
     left: 24,
     right: 24,
+  },
+  tip: {
     padding: 12,
     paddingHorizontal: 14,
     borderRadius: 16,
-    backgroundColor: "rgba(7,11,24,0.72)",
-    borderWidth: 1,
-    borderColor: color.stroke,
     flexDirection: "row",
     alignItems: "center",
   },

@@ -168,4 +168,6 @@ export const CARD_ASPECT = 63 / 88;
 export const WEB_SAFE_TOP = 54;
 export const WEB_SAFE_BOTTOM = 34;
 
-export const TABBAR_HEIGHT = 86;
+/** Tab icons + labels, not including the home-indicator inset. */
+export const TAB_CONTENT_HEIGHT = 54;
+export const TABBAR_HEIGHT = TAB_CONTENT_HEIGHT + WEB_SAFE_BOTTOM;

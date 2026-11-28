@@ -1,8 +1,9 @@
+import { BlurView } from "expo-blur";
 import { usePathname, useRouter } from "expo-router";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useTabBarMetrics } from "../lib/insets";
 import { tapLight } from "../lib/haptics";
-import { color, fontFamily, TABBAR_HEIGHT, WEB_SAFE_BOTTOM } from "../lib/theme";
+import { color, fontFamily, TABBAR_HEIGHT } from "../lib/theme";
 import { Icon, type IconName } from "./icons";
 
 const TABS: { href: string; label: string; icon: IconName; match: string[] }[] = [
@@ -15,30 +16,47 @@ const TABS: { href: string; label: string; icon: IconName; match: string[] }[] =
 export function TabBar() {
   const router = useRouter();
   const path = usePathname();
-  const insets = useSafeAreaInsets();
-  const bottom = Math.max(insets.bottom, Platform.OS === "web" ? WEB_SAFE_BOTTOM : 0);
+  const { height, paddingBottom } = useTabBarMetrics();
+
+  const tabs = TABS.map((tab) => {
+    const on = tab.match.some((m) => (m === "/" ? path === "/" : path.startsWith(m)));
+    return (
+      <Pressable
+        key={tab.href}
+        onPress={() => {
+          void tapLight();
+          router.push(tab.href as never);
+        }}
+        style={({ pressed }) => [styles.tab, pressed && { opacity: 0.7 }]}
+        accessibilityRole="button"
+        accessibilityState={{ selected: on }}
+      >
+        <Icon name={tab.icon} size={23} color={on ? color.text : color.faint} strokeWidth={2} />
+        <Text style={[styles.label, on && styles.labelOn]}>{tab.label}</Text>
+      </Pressable>
+    );
+  });
+
+  const barStyle = [styles.bar, { height, paddingBottom }];
+
+  if (Platform.OS === "web") {
+    return (
+      <View style={[barStyle, { backgroundColor: color.tabbar, backdropFilter: "blur(24px)" } as object]}>
+        {tabs}
+      </View>
+    );
+  }
 
   return (
-    <View style={[styles.bar, { height: TABBAR_HEIGHT + Math.max(0, bottom - 34), paddingBottom: bottom > 8 ? 8 : 0 }]}>
-      {TABS.map((tab) => {
-        const on = tab.match.some((m) => (m === "/" ? path === "/" : path.startsWith(m)));
-        return (
-          <Pressable
-            key={tab.href}
-            onPress={() => {
-              void tapLight();
-              router.push(tab.href as never);
-            }}
-            style={styles.tab}
-            accessibilityRole="button"
-            accessibilityState={{ selected: on }}
-          >
-            <Icon name={tab.icon} size={23} color={on ? color.text : color.faint} strokeWidth={2} />
-            <Text style={[styles.label, on && styles.labelOn]}>{tab.label}</Text>
-          </Pressable>
-        );
-      })}
-    </View>
+    <BlurView
+      intensity={55}
+      tint={Platform.OS === "ios" ? "systemUltraThinMaterialDark" : "dark"}
+      experimentalBlurMethod={Platform.OS === "android" ? "dimezisBlurView" : undefined}
+      style={barStyle}
+    >
+      <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(7,11,24,0.55)" }]} />
+      {tabs}
+    </BlurView>
   );
 }
 
@@ -50,14 +68,14 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: color.bg,
-    borderTopWidth: 1,
+    borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: color.stroke,
     flexDirection: "row",
     justifyContent: "space-around",
-    paddingTop: 12,
+    paddingTop: 10,
+    overflow: "hidden",
   },
-  tab: { alignItems: "center", gap: 5, width: 64 },
+  tab: { alignItems: "center", gap: 5, width: 64, zIndex: 1 },
   label: { fontSize: 10.5, color: color.faint, fontWeight: "500", fontFamily },
   labelOn: { color: color.text },
 });

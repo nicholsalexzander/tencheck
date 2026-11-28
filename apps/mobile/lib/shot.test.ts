@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isShotParam } from "./shot-params";
+import { isEmptyParam, isShotParam } from "./shot-params";
 
 describe("shot params", () => {
   it("treats 1 and true as screenshot mode", () => {
@@ -12,5 +12,13 @@ describe("shot params", () => {
     expect(isShotParam("0")).toBe(false);
     expect(isShotParam(undefined)).toBe(false);
     expect(isShotParam("history")).toBe(false);
+  });
+
+  it("treats empty=1 as empty-state shots without seeding demo data", () => {
+    expect(isEmptyParam("1")).toBe(true);
+    expect(isEmptyParam("true")).toBe(true);
+    expect(isEmptyParam(["1"])).toBe(true);
+    expect(isEmptyParam(undefined)).toBe(false);
+    expect(isEmptyParam("0")).toBe(false);
   });
 });

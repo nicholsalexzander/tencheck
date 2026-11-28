@@ -3,7 +3,6 @@ import { Link, useRouter } from "expo-router";
 import type { ReactNode } from "react";
 import {
   ActivityIndicator,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -12,17 +11,16 @@ import {
   type TextStyle,
   type ViewStyle,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { tapLight } from "../lib/haptics";
+import { useNightvaultInsets } from "../lib/insets";
 import {
   color,
   fontFamily,
   radius,
   space,
   type,
-  WEB_SAFE_BOTTOM,
-  WEB_SAFE_TOP,
 } from "../lib/theme";
+import { Glass } from "./Aurora";
 import { Icon, type IconName } from "./icons";
 
 export function Screen({
@@ -36,14 +34,14 @@ export function Screen({
   style?: ViewStyle;
   edges?: boolean;
 }) {
-  const insets = useSafeAreaInsets();
-  const top = edges ? Math.max(insets.top, Platform.OS === "web" ? WEB_SAFE_TOP : 0) : 0;
-  const bottom = edges ? Math.max(insets.bottom, Platform.OS === "web" ? WEB_SAFE_BOTTOM : 0) : 0;
+  const insets = useNightvaultInsets();
+  const top = edges ? insets.top : 0;
+  const bottom = edges ? insets.bottom : 0;
   return (
     <View
       style={[
         styles.screen,
-        { paddingTop: top + 8, paddingBottom: bottom + 12 },
+        { paddingTop: top + space[8], paddingBottom: bottom + space[12] },
         padded && { paddingHorizontal: space[20] },
         style,
       ]}
@@ -163,7 +161,7 @@ export function CircleButton({
         onPress?.();
       }}
       accessibilityRole="button"
-      style={styles.circle}
+      style={({ pressed }) => [styles.circle, pressed && { transform: [{ scale: 0.94 }], opacity: 0.85 }]}
     >
       <Icon name={icon} size={18} color={iconColor} strokeWidth={2.2} />
     </Pressable>
@@ -238,7 +236,7 @@ export function Group({ title, children }: { title: string; children: ReactNode 
   return (
     <View style={{ gap: 8 }}>
       <Text style={styles.groupTitle}>{title}</Text>
-      <View style={styles.group}>{children}</View>
+      <Glass padded={false} style={styles.group}>{children}</Glass>
     </View>
   );
 }
@@ -262,7 +260,14 @@ export function Row({
   );
   if (!onPress) return inner;
   return (
-    <Pressable onPress={onPress} accessibilityRole="button">
+    <Pressable
+      onPress={() => {
+        void tapLight();
+        onPress();
+      }}
+      accessibilityRole="button"
+      style={({ pressed }) => pressed && { opacity: 0.7 }}
+    >
       {inner}
     </Pressable>
   );
@@ -376,11 +381,8 @@ const styles = StyleSheet.create({
     marginLeft: 4,
   },
   group: {
-    backgroundColor: color.surface,
     borderRadius: radius.lg,
     overflow: "hidden",
-    borderWidth: 1,
-    borderColor: color.stroke,
   },
   row: {
     flexDirection: "row",

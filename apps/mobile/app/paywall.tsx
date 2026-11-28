@@ -81,7 +81,7 @@ export default function Paywall() {
 
       <Pressable
         onPress={() => setPlan("annual")}
-        style={[styles.plan, plan === "annual" && styles.planOn]}
+        style={({ pressed }) => [styles.plan, plan === "annual" && styles.planOn, pressed && { opacity: 0.86 }]}
         accessibilityRole="button"
       >
         <View style={[styles.radio, plan === "annual" && styles.radioOn]}>
@@ -99,7 +99,12 @@ export default function Paywall() {
 
       <Pressable
         onPress={() => setPlan("monthly")}
-        style={[styles.plan, styles.planMonthly, plan === "monthly" && styles.planOn]}
+        style={({ pressed }) => [
+          styles.plan,
+          styles.planMonthly,
+          plan === "monthly" && styles.planOn,
+          pressed && { opacity: 0.86 },
+        ]}
         accessibilityRole="button"
       >
         <View style={[styles.radio, plan === "monthly" && styles.radioOn]} />

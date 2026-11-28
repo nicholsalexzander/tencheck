@@ -1,5 +1,4 @@
 import { useId } from "react";
-import { View } from "react-native";
 import Svg, { Circle, Defs, LinearGradient, Path, Stop } from "react-native-svg";
 import { color } from "../lib/theme";
 
@@ -17,7 +16,18 @@ export function Sparkline({
   const rawId = useId();
   const gid = `nv-spark-${rawId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
   if (data.length < 2) {
-    return <View style={{ width, height }} />;
+    const mid = height / 2;
+    return (
+      <Svg width={width} height={height} viewBox={`0 0 ${width} ${height}`}>
+        <Path
+          d={`M0 ${mid} H${width}`}
+          fill="none"
+          stroke={color.stroke}
+          strokeWidth={1.5}
+          strokeDasharray="4 6"
+        />
+      </Svg>
+    );
   }
   const max = Math.max(...data);
   const min = Math.min(...data);
