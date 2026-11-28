@@ -116,7 +116,7 @@ export default function ResultPage() {
           <div><span>Value at range low</span><span>{money(data.verdict.valueAtLowUsd)}</span></div>
           <div><span>Value at range high</span><span>{money(data.verdict.valueAtHighUsd)}</span></div>
           <div><span>Expected graded (range × confidence)</span><span>{money(data.verdict.expectedGradedUsd)}</span></div>
-          <div><span>{data.verdict.fee.tier.name} fee (declared up to {money(data.verdict.fee.declaredUsd)})</span><span>{money(data.verdict.fee.tier.feeUsd)}</span></div>
+          <div><span>PSA fee (declared up to {money(data.verdict.fee.declaredUsd)})</span><span>{money(data.verdict.fee.tier.feeUsd)}</span></div>
           <div><span>{data.verdict.shipping.label}</span><span>{money(data.verdict.shipping.estimateUsd)}</span></div>
           <div><strong>Expected net vs raw</strong><strong>{money(data.verdict.expectedNetUsd)}</strong></div>
           <div><span>Net at low / high</span><span>{money(data.verdict.netAtLowUsd)} / {money(data.verdict.netAtHighUsd)}</span></div>

@@ -14,6 +14,10 @@ export type VerdictMath = {
   kind: VerdictKind;
   label: string;
   reason: string;
+  /** User-facing net line. Never names a PSA fee tier (no "Value"). */
+  headline: string;
+  /** Honest low/high outcome, e.g. "Could lose ~$58 at PSA 8 or gain ~$82 at PSA 9." */
+  rangeNote: string;
   rawUsd: number;
   valueAtLowUsd: number;
   valueAtHighUsd: number;
@@ -55,6 +59,45 @@ function roundMoney(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
+function dollarsApprox(n: number): string {
+  return `$${Math.round(Math.abs(n))}`;
+}
+
+/** "$39.99 PSA fee + ~$18 shipping" — dollar amounts only, no tier nickname. */
+export function psaFeeShippingCopy(feeUsd: number, shippingUsd: number): string {
+  return `the $${feeUsd.toFixed(2)} PSA fee + ~$${Math.round(shippingUsd)} shipping`;
+}
+
+export function verdictHeadline(
+  expectedNetUsd: number,
+  feeUsd: number,
+  shippingUsd: number,
+): string {
+  const after = psaFeeShippingCopy(feeUsd, shippingUsd);
+  if (Math.abs(expectedNetUsd) < 5) return `About break-even after ${after}`;
+  if (expectedNetUsd > 0) return `About ${dollarsApprox(expectedNetUsd)} profit after ${after}`;
+  return `About ${dollarsApprox(expectedNetUsd)} loss after ${after}`;
+}
+
+function outcomeAtGrade(grade: number, netUsd: number): string {
+  if (Math.abs(netUsd) < 5) return `about break-even at PSA ${grade}`;
+  if (netUsd > 0) return `gain ~${dollarsApprox(netUsd)} at PSA ${grade}`;
+  return `lose ~${dollarsApprox(netUsd)} at PSA ${grade}`;
+}
+
+export function verdictRangeNote(
+  low: number,
+  high: number,
+  netAtLowUsd: number,
+  netAtHighUsd: number,
+): string {
+  if (low === high) {
+    const one = outcomeAtGrade(low, netAtLowUsd);
+    return one.startsWith("about") ? `About break-even at PSA ${low}.` : `Could ${one}.`;
+  }
+  return `Could ${outcomeAtGrade(low, netAtLowUsd)} or ${outcomeAtGrade(high, netAtHighUsd)}.`;
+}
+
 export function computeVerdict(input: {
   estimate: Pick<GradeEstimate, "grade_range" | "reshoot_required" | "confidence">;
   values: SampleValues;
@@ -76,12 +119,17 @@ export function computeVerdict(input: {
   const netAtHighUsd = roundMoney(valueAtHighUsd - rawUsd - totalCostUsd);
   const expectedNetUsd = roundMoney(expectedGradedUsd - rawUsd - totalCostUsd);
 
+  const headline = verdictHeadline(expectedNetUsd, tier.feeUsd, shipping.estimateUsd);
+  const rangeNote = verdictRangeNote(low, high, netAtLowUsd, netAtHighUsd);
+
   if (input.estimate.reshoot_required) {
     return {
       kind: "reshoot",
       label: "Reshoot",
       reason:
         "Photo quality is not good enough for a submit-or-don't call. Recapture using the on-screen guides, then run the verdict again.",
+      headline: "Reshoot the photos",
+      rangeNote: "",
       rawUsd,
       valueAtLowUsd,
       valueAtHighUsd,
@@ -101,7 +149,6 @@ export function computeVerdict(input: {
 
   let kind: VerdictKind;
   let label: string;
-  let reason: string;
 
   const mixedSign = netAtLowUsd < 0 && netAtHighUsd > 0;
   const bothNegative = netAtHighUsd <= 0;
@@ -110,23 +157,20 @@ export function computeVerdict(input: {
   if (bothNegative) {
     kind = "dont_submit";
     label = "Don't submit";
-    reason = `Expected net after the ${tier.name} fee ($${tier.feeUsd.toFixed(2)}) and ${shipping.label.toLowerCase()} is $${expectedNetUsd.toFixed(2)}. Even the top of the predicted range does not cover costs versus raw.`;
   } else if (comfortablyPositive && !mixedSign) {
     kind = "submit";
     label = "Submit";
-    reason = `Expected net is $${expectedNetUsd.toFixed(2)} after the ${tier.name} fee. The low end of the range still covers fees versus raw.`;
   } else {
     kind = "borderline";
     label = "Borderline";
-    reason = mixedSign
-      ? `The predicted range spans a losing low ($${netAtLowUsd.toFixed(2)}) and a profitable high ($${netAtHighUsd.toFixed(2)}). Do not hide the downside: this is not a clear submit.`
-      : `Expected net is $${expectedNetUsd.toFixed(2)}, too close to fees to call a clear submit.`;
   }
 
   return {
     kind,
     label,
-    reason,
+    reason: `${headline}. ${rangeNote}`,
+    headline,
+    rangeNote,
     rawUsd,
     valueAtLowUsd,
     valueAtHighUsd,

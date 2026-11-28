@@ -16,7 +16,7 @@ const OUT = process.env.SCREENSHOT_DIR || "/opt/cursor/artifacts/screens";
 const PORT = Number(process.env.SHOT_PORT || 19006);
 const BASE = `http://127.0.0.1:${PORT}`;
 
-const SHOTS = [
+const ALL_SHOTS = [
   { name: "01-onboarding.png", path: "/onboarding?shot=1" },
   { name: "02-home.png", path: "/?shot=1" },
   { name: "03-capture.png", path: "/scan?shot=1" },
@@ -25,6 +25,14 @@ const SHOTS = [
   { name: "06-paywall.png", path: "/paywall?shot=1" },
   { name: "07-settings.png", path: "/settings?shot=1" },
 ];
+
+const V2B_SHOTS = [
+  { name: "02-home-v2b.png", path: "/?shot=1" },
+  { name: "03-capture-v2b.png", path: "/scan?shot=1" },
+  { name: "05-result-v2b.png", path: "/result/demo?shot=1" },
+];
+
+const SHOTS = process.env.SHOT_SET === "v2b" ? V2B_SHOTS : ALL_SHOTS;
 
 function startExpo() {
   const child = spawn(
@@ -82,16 +90,30 @@ async function main() {
     for (const shot of SHOTS) {
       const url = `${BASE}${shot.path}`;
       console.log("screenshot", url);
-      await page.goto(url, { waitUntil: "networkidle", timeout: 90_000 });
-      await page.waitForTimeout(900);
+      await page.goto(url, { waitUntil: "domcontentloaded", timeout: 90_000 });
+      await page.waitForFunction(
+        () => {
+          const t = document.body?.innerText || "";
+          return t.length > 40;
+        },
+        { timeout: 60_000 },
+      );
+      await page.waitForTimeout(700);
       await page.screenshot({
         path: path.join(OUT, shot.name),
         type: "png",
       });
     }
-    await browser.close();
+    await Promise.race([
+      browser.close(),
+      new Promise((resolve) => setTimeout(resolve, 3000)),
+    ]);
   } finally {
-    expo.kill("SIGTERM");
+    try {
+      expo.kill("SIGTERM");
+    } catch {
+      /* already exited */
+    }
     setTimeout(() => {
       try {
         expo.kill("SIGKILL");

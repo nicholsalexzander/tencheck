@@ -5,7 +5,7 @@ import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-nati
 import Animated, { FadeIn } from "react-native-reanimated";
 import { GradeChip } from "../components/GradeChip";
 import { Banner, Button, Screen } from "../components/ui";
-import { SAMPLE_CARD, demoRecentScans } from "../lib/fixtures";
+import { artForCardName, demoRecentScans } from "../lib/fixtures";
 import { tapMedium } from "../lib/haptics";
 import { remainingLabel } from "../lib/ids";
 import { getEntitlement, isPreviewMode } from "../lib/scan";
@@ -84,7 +84,7 @@ export default function Home() {
                 accessibilityRole="button"
               >
                 <Image
-                  source={scan.front_uri ? { uri: scan.front_uri } : SAMPLE_CARD}
+                  source={scan.front_uri ? { uri: scan.front_uri } : artForCardName(scan.card.cardName)}
                   style={styles.thumbImg}
                   resizeMode="cover"
                 />

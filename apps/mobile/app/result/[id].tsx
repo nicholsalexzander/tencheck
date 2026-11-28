@@ -1,8 +1,9 @@
 import { DISCLAIMER, PREVIEW_GRADE_LABEL, SAMPLE_PRICES_LABEL } from "@tencheck/shared";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { ScrollView, Share, StyleSheet, Text, View } from "react-native";
+import { Platform, ScrollView, Share, StyleSheet, Text, View } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ConfidenceMeter, SubgradeBar } from "../../components/meters";
 import { BackRow, Banner, Button, ErrorCard, Screen, TextLink } from "../../components/ui";
 import { VerdictBanner } from "../../components/VerdictBanner";
@@ -13,7 +14,7 @@ import { formatGradeRange, formatMoney } from "../../lib/ids";
 import { getScan, isPreviewMode, markShared } from "../../lib/scan";
 import { useShotMode } from "../../lib/shot";
 import type { ScanPayload } from "../../lib/types";
-import { color, fontFamily, radius, type } from "../../lib/theme";
+import { color, fontFamily, radius, type, WEB_SAFE_BOTTOM } from "../../lib/theme";
 
 const ATTRS = ["centering", "corners", "edges", "surface"] as const;
 
@@ -21,8 +22,10 @@ export default function ResultScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const shot = useShotMode();
+  const insets = useSafeAreaInsets();
   const [data, setData] = useState<ScanPayload | null>(shot || id === DEMO_SCAN_ID ? demoScan() : null);
   const [error, setError] = useState<string | null>(null);
+  const stickyPad = Math.max(insets.bottom, Platform.OS === "web" ? WEB_SAFE_BOTTOM : 0) + 10;
 
   useEffect(() => {
     if (shot || id === DEMO_SCAN_ID) return;
@@ -71,8 +74,10 @@ export default function ResultScreen() {
   }
 
   return (
-    <Screen padded={false}>
+    <Screen padded={false} style={{ paddingBottom: 0 }}>
+      <View style={styles.flex}>
       <ScrollView
+        style={styles.flex}
         contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}
         contentOffset={shot ? { x: 0, y: 0 } : undefined}
@@ -109,19 +114,21 @@ export default function ResultScreen() {
         </View>
 
         <VerdictBanner verdict={scan.verdict} />
+        <TextLink href={`/feedback?scan_id=${scan.id}`} label="Send feedback on this scan" />
+      </ScrollView>
 
-        <Text style={styles.disclaimer}>{DISCLAIMER}</Text>
-
+      <View style={[styles.sticky, { paddingBottom: stickyPad }]}>
         <View style={styles.actions}>
           <View style={{ flex: 1 }}>
             <Button label="Share" onPress={() => void share()} />
           </View>
           <View style={{ flex: 1 }}>
-            <Button label="Scan another" variant="ghost" onPress={() => router.push("/scan")} />
+            <Button label="Rescan" variant="ghost" onPress={() => router.push("/scan")} />
           </View>
         </View>
-        <TextLink href={`/feedback?scan_id=${scan.id}`} label="Send feedback on this scan" />
-      </ScrollView>
+        <Text style={styles.disclaimer}>{DISCLAIMER}</Text>
+      </View>
+      </View>
     </Screen>
   );
 }
@@ -136,13 +143,14 @@ function Stat({ label, value }: { label: string; value: string }) {
 }
 
 const styles = StyleSheet.create({
-  scroll: { paddingHorizontal: 20, paddingBottom: 28, gap: 8 },
+  flex: { flex: 1, minHeight: 0 },
+  scroll: { paddingHorizontal: 20, paddingBottom: 10, gap: 5 },
   kicker: { ...type.overline, marginTop: 2 },
   cardName: { ...type.title, fontSize: 24, lineHeight: 28 },
-  hero: { gap: 4, marginTop: 2 },
-  range: { ...type.display, fontSize: 48, lineHeight: 52, letterSpacing: -1.8 },
+  hero: { gap: 2, marginTop: 0 },
+  range: { ...type.display, fontSize: 40, lineHeight: 44, letterSpacing: -1.6 },
   limit: { ...type.caption, textTransform: "capitalize" },
-  h2: { ...type.headline, fontSize: 17, marginTop: 2 },
+  h2: { ...type.headline, fontSize: 16, marginTop: 2 },
   subGrid: { flexDirection: "row", flexWrap: "wrap", marginHorizontal: -6 },
   subCell: { width: "50%", paddingHorizontal: 6 },
   sample: { ...type.caption, color: color.accent, marginTop: -4 },
@@ -154,9 +162,17 @@ const styles = StyleSheet.create({
     borderColor: color.border,
     overflow: "hidden",
   },
-  stat: { flex: 1, paddingVertical: 12, paddingHorizontal: 8, alignItems: "center", gap: 2 },
+  stat: { flex: 1, paddingVertical: 10, paddingHorizontal: 8, alignItems: "center", gap: 2 },
   statLabel: { color: color.textTertiary, fontFamily, fontSize: 11, fontWeight: "600" },
   statValue: { color: color.text, fontFamily, fontSize: 15, fontWeight: "700" },
-  disclaimer: { ...type.caption, color: color.textTertiary },
-  actions: { flexDirection: "row", gap: 10, marginTop: 4 },
+  sticky: {
+    paddingHorizontal: 20,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: color.border,
+    backgroundColor: color.bgElevated,
+    gap: 6,
+  },
+  actions: { flexDirection: "row", gap: 10 },
+  disclaimer: { ...type.caption, color: color.textSecondary, textAlign: "center" },
 });

@@ -16,6 +16,16 @@ import type { ScanPayload } from "./types";
 
 export const SAMPLE_CARD = require("../assets/sample-card.png") as number;
 export const SAMPLE_CARD_BACK = require("../assets/sample-card-back.png") as number;
+export const TIDE_SERPENT_CARD = require("../assets/tide-serpent.png") as number;
+export const SILVER_ROOKIE_CARD = require("../assets/silver-rookie.png") as number;
+
+/** Distinct original placeholder art per demo card. Never reuse Ember Drake. */
+export function artForCardName(name: string): number {
+  const n = name.toLowerCase();
+  if (n.includes("tide serpent")) return TIDE_SERPENT_CARD;
+  if (n.includes("silver rookie")) return SILVER_ROOKIE_CARD;
+  return SAMPLE_CARD;
+}
 
 const charizard = requireSampleCard("charizard-base-holo");
 const values = sampleValuesFor(charizard);

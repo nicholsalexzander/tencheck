@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SAMPLE_PRICES_LABEL } from "./constants";
 import { pickFeeTier } from "./fees";
-import { computeVerdict, valueAtGrade } from "./verdict";
+import { computeVerdict, valueAtGrade, verdictHeadline, verdictRangeNote } from "./verdict";
 import type { SampleValues } from "./sample-prices";
 
 const griffin: SampleValues = {
@@ -73,12 +73,14 @@ describe("computeVerdict", () => {
     expect(v.fee.tier.feeUsd).toBe(39.99);
   });
 
-  it("says Submit when the whole range covers Value fees", () => {
+  it("says Submit when the whole range covers the $39.99 PSA fee", () => {
     const jumbo: SampleValues = { ...griffin, raw: 40, grade9: 200, grade10: 400 };
     const v = computeVerdict({ estimate: estimate(9, 10, 0.85), values: jumbo });
     expect(v.kind).toBe("submit");
     expect(v.expectedNetUsd).toBeGreaterThan(15);
     expect(v.netAtLowUsd).toBeGreaterThanOrEqual(0);
+    expect(v.headline).toMatch(/profit after the \$39\.99 PSA fee/i);
+    expect(v.reason).not.toMatch(/\bValue\b/);
   });
 
   it("says Borderline when the range spans a loss and a profit", () => {
@@ -87,7 +89,21 @@ describe("computeVerdict", () => {
     expect(v.kind).toBe("borderline");
     expect(v.netAtLowUsd).toBeLessThan(0);
     expect(v.netAtHighUsd).toBeGreaterThan(0);
-    expect(v.reason).toMatch(/downside/i);
+    expect(v.reason).toMatch(/Could lose/i);
+    expect(v.reason).toMatch(/gain/i);
+    expect(v.reason).not.toMatch(/Do not hide the downside/i);
+    expect(v.reason).not.toMatch(/\bValue\b/);
+  });
+
+  it("uses break-even copy and honest 8/9 range wording for a near-zero expected net", () => {
+    const v = computeVerdict({
+      estimate: estimate(8, 9, 0.82),
+      values: { ...griffin, raw: 280, grade9: 420, grade10: 3200 },
+    });
+    expect(v.kind).toBe("borderline");
+    expect(v.headline).toBe("About break-even after the $39.99 PSA fee + ~$18 shipping");
+    expect(v.rangeNote).toBe("Could lose ~$58 at PSA 8 or gain ~$82 at PSA 9.");
+    expect(v.reason).not.toMatch(/\bValue\b/);
   });
 
   it("uses expected value from the range and confidence, not a single grade", () => {
@@ -97,6 +113,25 @@ describe("computeVerdict", () => {
     expect(v.expectedGradedUsd).toBeCloseTo(expected, 1);
     expect(v.shipping.label).toBe("Shipping & insurance (estimate, not verified)");
     expect(v.samplePricesLabel).toBe(SAMPLE_PRICES_LABEL);
+  });
+
+  it("never names a PSA fee tier in user-facing copy", () => {
+    const v = computeVerdict({ estimate: estimate(8, 9, 0.82), values: griffin });
+    for (const text of [v.reason, v.headline, v.rangeNote]) {
+      expect(text).not.toMatch(/\bValue\b/);
+      expect(text).not.toMatch(/\bStandard\b/);
+      expect(text).not.toMatch(/\bPriority\b/);
+      expect(text).not.toMatch(/Do not hide the downside/i);
+    }
+  });
+
+  it("phrases a clear profit after the dollar PSA fee", () => {
+    expect(verdictHeadline(82, 39.99, 18)).toBe(
+      "About $82 profit after the $39.99 PSA fee + ~$18 shipping",
+    );
+    expect(verdictRangeNote(8, 9, -57.99, 82.01)).toBe(
+      "Could lose ~$58 at PSA 8 or gain ~$82 at PSA 9.",
+    );
   });
 
   it("steps the fee tier when the high-end sample value exceeds $500", () => {
