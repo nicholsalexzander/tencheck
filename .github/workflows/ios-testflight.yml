@@ -98,4 +98,6 @@ jobs:
 
       - name: Fastlane beta
         working-directory: apps/mobile
+        env:
+          NODE_PATH: ${{ github.workspace }}/node_modules:${{ github.workspace }}/apps/mobile/node_modules
         run: bundle exec fastlane beta
