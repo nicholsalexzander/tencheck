@@ -26,4 +26,4 @@ Vector source: `apps/mobile/assets/brand/slab-ten.svg` (from option 1 / Slab Ten
 python3 apps/mobile/scripts/compose-splash.py
 ```
 
-Writes `adaptive-icon.png` and a full-bleed `splash.png` (1284×2778, aurora + slab + TenCheck wordmark).
+Writes `adaptive-icon.png` and a full-bleed `splash.png` (1284×2778, aurora + slab + TenCheck wordmark + letter-spaced `AI CARD PRE-GRADER` tagline at 44px).

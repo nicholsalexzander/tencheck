@@ -24,6 +24,11 @@ REQUIRED_ASC_ENV = %w[
   ASC_ISSUER_ID
 ].freeze
 
+LOCAL_ASC_APP_ID = "6840210908"
+LOCAL_BUNDLE_ID = "com.tencheck.app"
+MIN_TESTFLIGHT_BUILD = 6
+LOCAL_ENV_PATH = File.expand_path("~/.appstoreconnect/tencheck.env")
+
 def project_root
   folder = FastlaneCore::FastlaneFolder.path
   if folder
@@ -312,6 +317,176 @@ platform :ios do
       ensure
         delete_keychain(name: keychain_name) if created_keychain && !keychain_name.to_s.empty?
       end
+    end
+  end
+
+  def truthy?(value)
+    %w[1 true yes].include?(value.to_s.strip.downcase)
+  end
+
+  def load_local_asc_env!
+    return unless File.file?(LOCAL_ENV_PATH)
+
+    File.readlines(LOCAL_ENV_PATH, chomp: true).each do |line|
+      stripped = line.strip
+      next if stripped.empty? || stripped.start_with?("#")
+      key, sep, raw = stripped.partition("=")
+      next if sep.empty?
+
+      name = key.strip
+      value = raw.strip.gsub(/\A["']|["']\z/, "")
+      ENV[name] = value if ENV[name].to_s.strip.empty?
+    end
+    UI.message("Loaded local App Store Connect env from ~/.appstoreconnect/tencheck.env (values not printed)")
+  end
+
+  def local_key_path(key_id)
+    explicit = ENV["ASC_KEY_PATH"].to_s.strip
+    return File.expand_path(explicit) unless explicit.empty?
+
+    File.expand_path("~/.appstoreconnect/private_keys/AuthKey_#{key_id}.p8")
+  end
+
+  def require_local_asc!
+    key_id = require_env!("ASC_KEY_ID")
+    issuer = require_env!("ASC_ISSUER_ID")
+    team_id = require_env!("APPLE_TEAM_ID")
+    path = local_key_path(key_id)
+    UI.user_error!("ASC API key file is missing: set ASC_KEY_PATH or place AuthKey_<ASC_KEY_ID>.p8 under ~/.appstoreconnect/private_keys/") unless File.file?(path)
+    UI.user_error!("ASC API key file is empty") if File.size(path).zero?
+    {
+      key_id: key_id,
+      issuer_id: issuer,
+      team_id: team_id,
+      key_path: path
+    }
+  end
+
+  def local_api_key(creds)
+    app_store_connect_api_key(
+      key_id: creds[:key_id],
+      issuer_id: creds[:issuer_id],
+      key_filepath: creds[:key_path],
+      in_house: false
+    )
+  end
+
+  def next_local_build_number(api_key, bundle_id)
+    latest = latest_testflight_build_number(
+      api_key: api_key,
+      app_identifier: bundle_id,
+      initial_build_number: MIN_TESTFLIGHT_BUILD - 1
+    )
+    [latest.to_i + 1, MIN_TESTFLIGHT_BUILD].max
+  end
+
+  def xcodebuild_auth_args(creds)
+    [
+      "-allowProvisioningUpdates",
+      "-authenticationKeyPath", creds[:key_path],
+      "-authenticationKeyID", creds[:key_id],
+      "-authenticationKeyIssuerID", creds[:issuer_id]
+    ]
+  end
+
+  def scheme_from_workspace(workspace)
+    File.basename(workspace, ".xcworkspace")
+  end
+
+  def confirm_scheme!(workspace, scheme)
+    output = sh("xcodebuild -workspace #{workspace.shellescape} -list", log: true)
+    unless output.include?(scheme)
+      UI.user_error!("xcodebuild does not list scheme #{scheme} in #{File.basename(workspace)}")
+    end
+    UI.success("xcodebuild can see scheme #{scheme}")
+  end
+
+  desc "Local Mac TestFlight: automatic signing, build number >= 6, internal testers only"
+  lane :beta_local do |options|
+    dry_run = truthy?(options[:dry_run]) || truthy?(ENV["TENCHECK_DRY_RUN"])
+    unless dry_run || ENV["TENCHECK_CONFIRM_UPLOAD"].to_s == "yes"
+      UI.user_error!("Refusing to archive/upload. Set TENCHECK_CONFIRM_UPLOAD=yes or pass dry_run:true / --dry-run.")
+    end
+
+    load_local_asc_env!
+    creds = require_local_asc!
+    bundle_id = ENV.fetch("IOS_BUNDLE_ID", LOCAL_BUNDLE_ID)
+    api_key = local_api_key(creds)
+    build_number = next_local_build_number(api_key, bundle_id)
+    ENV["IOS_BUILD_NUMBER"] = build_number.to_s
+    UI.message("Next TestFlight build number: #{build_number} (floor #{MIN_TESTFLIGHT_BUILD})")
+    UI.message("Bundle id #{bundle_id}; App Store Connect app id #{LOCAL_ASC_APP_ID}; team id is set (value not printed)")
+
+    Dir.chdir(project_root) do
+      sh("npx expo prebuild --platform ios --clean --non-interactive")
+      if File.file?(File.join(project_root, "Gemfile")) && system("command -v bundle >/dev/null")
+        sh("bundle exec pod install --project-directory=ios")
+      else
+        Dir.chdir(File.join(project_root, "ios")) { sh("pod install") }
+      end
+
+      workspace = ios_workspace
+      xcodeproj = ios_xcodeproj
+      scheme = scheme_from_workspace(workspace)
+      confirm_scheme!(workspace, scheme)
+
+      if dry_run
+        UI.success("Dry run complete. Skipped archive and TestFlight upload.")
+        next
+      end
+
+      update_code_signing_settings(
+        use_automatic_signing: true,
+        path: xcodeproj,
+        team_id: creds[:team_id],
+        bundle_identifier: bundle_id,
+        code_sign_identity: "Apple Distribution",
+        build_configurations: ["Release"]
+      )
+
+      begin
+        increment_build_number(
+          xcodeproj: xcodeproj,
+          build_number: build_number.to_s
+        )
+      rescue StandardError => e
+        UI.message("increment_build_number skipped (Expo Info.plist already has IOS_BUILD_NUMBER=#{build_number}): #{e.class}")
+      end
+
+      auth = xcodebuild_auth_args(creds)
+      xcargs = (
+        [
+          "DEVELOPMENT_TEAM=#{creds[:team_id]}",
+          "CODE_SIGN_STYLE=Automatic"
+        ] + auth
+      ).map { |arg| arg.include?(" ") ? arg.shellescape : arg }.join(" ")
+
+      build_app(
+        workspace: workspace,
+        scheme: scheme,
+        configuration: "Release",
+        clean: true,
+        export_method: "app-store",
+        export_team_id: creds[:team_id],
+        output_directory: File.join(project_root, "fastlane/build"),
+        output_name: "TenCheck",
+        export_options: {
+          method: "app-store",
+          signingStyle: "automatic",
+          teamID: creds[:team_id]
+        },
+        xcargs: xcargs
+      )
+
+      upload_to_testflight(
+        api_key: api_key,
+        app_identifier: bundle_id,
+        apple_id: LOCAL_ASC_APP_ID,
+        skip_waiting_for_build_processing: true,
+        skip_submission: true,
+        distribute_external: false,
+        notify_external_testers: false
+      )
     end
   end
 end

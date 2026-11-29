@@ -4,6 +4,7 @@ import { demoVaultHistory, demoVaultItems, demoVaultTotal } from "./vault-demo";
 import {
   beginUndo,
   canExportVault,
+  hasVaultItems,
   dayOverDayChange,
   filterVault,
   formatHistoryDay,
@@ -80,8 +81,10 @@ describe("Vault history", () => {
     expect(hasSparklineSeries(demoVaultHistory())).toBe(true);
   });
 
-  it("hides Export JSON when the vault is empty", () => {
+  it("hides Export JSON and filter chips when the vault is empty", () => {
+    expect(hasVaultItems([])).toBe(false);
     expect(canExportVault([])).toBe(false);
+    expect(hasVaultItems(demoVaultItems())).toBe(true);
     expect(canExportVault(demoVaultItems())).toBe(true);
   });
 });

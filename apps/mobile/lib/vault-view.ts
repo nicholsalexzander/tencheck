@@ -46,13 +46,17 @@ export function historyTotals(points: HistoryPoint[]): number[] {
 }
 
 /** Two or more snapshots make a chart; fewer is a blank dashed strip. */
-export function hasSparklineSeries(points: HistoryPoint[]): boolean {
+export function hasSparklineSeries(points: readonly unknown[]): boolean {
   return points.length >= 2;
+}
+
+export function hasVaultItems(items: VaultItem[]): boolean {
+  return items.length > 0;
 }
 
 /** Hide Export JSON when the vault has nothing to export. */
 export function canExportVault(items: VaultItem[]): boolean {
-  return items.length > 0;
+  return hasVaultItems(items);
 }
 
 export type HistoryChange = {

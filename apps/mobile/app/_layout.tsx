@@ -23,7 +23,9 @@ export default function Layout() {
     if (!ready) return;
     ensureNightvaultFonts();
     const shotRoute = process.env.EXPO_PUBLIC_SHOT === "1" ? readShotRoute() : undefined;
-    const delay = process.env.EXPO_PUBLIC_SHOT === "1" && !shotRoute ? 4000 : 0;
+    // Keep native splash up long enough for ios-sim-screens.sh to poll a non-black
+    // frame (~6s) without landing on Home. Route shots skip the hold.
+    const delay = process.env.EXPO_PUBLIC_SHOT === "1" && !shotRoute ? 8000 : 0;
     const timer = setTimeout(() => {
       void SplashScreen.hideAsync();
       if (shotRoute) {

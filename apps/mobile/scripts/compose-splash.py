@@ -88,7 +88,7 @@ def bake_splash(mark: Image.Image) -> None:
 
     draw = ImageDraw.Draw(img)
     title = ImageFont.truetype(str(FONT_SEMI), 88)
-    kicker = ImageFont.truetype(str(FONT_MED), 22)
+    kicker = ImageFont.truetype(str(FONT_MED), 44)
     ten, check = "Ten", "Check"
     ten_w = draw.textlength(ten, font=title)
     check_w = draw.textlength(check, font=title)
@@ -98,8 +98,15 @@ def bake_splash(mark: Image.Image) -> None:
     draw.text((tx, ty), ten, font=title, fill=(243, 246, 255, 255))
     draw.text((tx + ten_w, ty), check, font=title, fill=(61, 245, 181, 255))
     sub = "AI CARD PRE-GRADER"
-    sub_w = draw.textlength(sub, font=kicker)
-    draw.text(((W - sub_w) / 2, ty + 108), sub, font=kicker, fill=(154, 163, 194, 255))
+    tracking = 6.0
+    widths = [draw.textlength(ch, font=kicker) for ch in sub]
+    sub_w = sum(widths) + tracking * (len(sub) - 1)
+    sx = (W - sub_w) / 2
+    sy = ty + 108
+    x = sx
+    for ch, cw in zip(sub, widths):
+        draw.text((x, sy), ch, font=kicker, fill=(154, 163, 194, 255))
+        x += cw + tracking
 
     img.convert("RGB").save(OUT, "PNG", optimize=True)
     print(f"wrote {OUT} {img.size}")

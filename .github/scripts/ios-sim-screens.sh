@@ -257,6 +257,151 @@ fail_if_not_running() {
   exit 1
 }
 
+# Mean luma 0–255. True-black unrendered frames are ~0; navy splash (~#070B18)
+# lands around 11. Treat mean < 5 as mostly black.
+frame_is_mostly_black() {
+  local path="$1"
+  python3 - "$path" <<'PY'
+import struct, sys, zlib
+
+path = sys.argv[1]
+BLACK = 5.0
+
+def paeth(a, b, c):
+    p = a + b - c
+    pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+    if pa <= pb and pa <= pc:
+        return a
+    if pb <= pc:
+        return b
+    return c
+
+def png_pixels(data):
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        return None
+    pos = 8
+    width = height = bit_depth = color_type = None
+    idat = []
+    while pos + 8 <= len(data):
+        length = struct.unpack(">I", data[pos:pos + 4])[0]
+        ctype = data[pos + 4:pos + 8]
+        chunk = data[pos + 8:pos + 8 + length]
+        pos += 12 + length
+        if ctype == b"IHDR":
+            width, height, bit_depth, color_type = struct.unpack(">IIBB", chunk[:10])
+        elif ctype == b"IDAT":
+            idat.append(chunk)
+        elif ctype == b"IEND":
+            break
+    if not width or bit_depth != 8 or color_type not in (2, 6):
+        return None
+    raw = zlib.decompress(b"".join(idat))
+    bpp = 3 if color_type == 2 else 4
+    stride = width * bpp
+    prev = bytearray(stride)
+    pixels = []
+    i = 0
+    for _y in range(height):
+        filt = raw[i]
+        i += 1
+        row = bytearray(raw[i:i + stride])
+        i += stride
+        if filt == 1:
+            for x in range(stride):
+                left = row[x - bpp] if x >= bpp else 0
+                row[x] = (row[x] + left) & 255
+        elif filt == 2:
+            for x in range(stride):
+                row[x] = (row[x] + prev[x]) & 255
+        elif filt == 3:
+            for x in range(stride):
+                left = row[x - bpp] if x >= bpp else 0
+                row[x] = (row[x] + ((left + prev[x]) // 2)) & 255
+        elif filt == 4:
+            for x in range(stride):
+                left = row[x - bpp] if x >= bpp else 0
+                up = prev[x]
+                ul = prev[x - bpp] if x >= bpp else 0
+                row[x] = (row[x] + paeth(left, up, ul)) & 255
+        elif filt != 0:
+            return None
+        pixels.append(bytes(row))
+        prev = row
+    return width, height, bpp, pixels
+
+with open(path, "rb") as fh:
+    parsed = png_pixels(fh.read())
+if not parsed:
+    sys.exit(0)
+_width, height, bpp, rows = parsed
+total = 0.0
+n = 0
+step = 4 if height > 200 else 1
+for y, row in enumerate(rows):
+    if y % step:
+        continue
+    for x in range(0, len(row) - 2, bpp * step):
+        r, g, b = row[x], row[x + 1], row[x + 2]
+        total += 0.2126 * r + 0.7152 * g + 0.0722 * b
+        n += 1
+if n == 0:
+    sys.exit(0)
+sys.exit(0 if (total / n) < BLACK else 1)
+PY
+}
+
+# Poll simctl screenshots every ~0.25s for up to 6s. Keep the first frame that
+# is not mostly black. Fail loudly if every frame is black (or capture fails).
+capture_first_nonblack_shot() {
+  local dest="$1"
+  local context="$2"
+  local tmpdir
+  tmpdir="$(mktemp -d "${TMPDIR:-/tmp}/tencheck-splash.XXXXXX")"
+  local i=0
+  local max=24
+  local frame=""
+  local luma_status=0
+  while [[ "$i" -lt "$max" ]]; do
+    if ! app_pid; then
+      rm -rf "$tmpdir"
+      fail_if_not_running "$context (splash poll)"
+    fi
+    frame="$tmpdir/frame-$(printf '%02d' "$i").png"
+    if ! xcrun simctl io "$UDID" screenshot "$frame"; then
+      echo "simctl screenshot failed during $context (frame $i)."
+      rm -rf "$tmpdir"
+      exit 1
+    fi
+    set +e
+    frame_is_mostly_black "$frame"
+    luma_status=$?
+    set -e
+    if [[ "$luma_status" -eq 1 ]]; then
+      cp "$frame" "$dest"
+      rm -rf "$tmpdir"
+      log "wrote $dest (first non-black frame after ~$(python3 -c "print(f'{$i * 0.25:.2f}')")s)"
+      return 0
+    fi
+    if [[ "$luma_status" -ne 0 ]]; then
+      echo "Splash luminance check failed (exit $luma_status) on $frame"
+      rm -rf "$tmpdir"
+      exit 1
+    fi
+    sleep 0.25
+    i=$((i + 1))
+  done
+  echo "No non-black splash frame in 6s ($context)."
+  echo "Last frame: $frame"
+  echo "bundle_id=$BUNDLE_ID udid=$UDID"
+  local report
+  report="$(latest_crash_report || true)"
+  if [[ -n "$report" ]]; then
+    echo "Latest crash report: $report"
+  fi
+  rm -rf "$tmpdir"
+  exit 1
+}
+
 # Confirm the app launched and is still alive after a short settle. Do not
 # screenshot in-app routes unless the process is running (foreground).
 # Optional 2nd/3rd args: seconds before first check, then before re-check.
@@ -296,16 +441,19 @@ shot() {
   log "wrote $OUT/$name"
 }
 
-# Native splash (JS keeps it visible for 4s when EXPO_PUBLIC_SHOT=1)
+# Native splash. Clear leftover shotRoute so JS holds splash ~8s instead of
+# jumping Home. Poll until a non-black frame (unrendered shots are black).
+xcrun simctl spawn "$UDID" defaults delete "$BUNDLE_ID" shotRoute >/dev/null 2>&1 || true
 xcrun simctl terminate "$UDID" "$BUNDLE_ID" >/dev/null 2>&1 || true
+SPLASH_HOLD=8
+LAUNCH_T=$SECONDS
 xcrun simctl launch "$UDID" "$BUNDLE_ID"
-# Keep this under the 4s EXPO_PUBLIC_SHOT splash hold so 14-splash.png is the launch image.
-wait_for_app_or_die "splash" 0.7 0.7
-shot "14-splash.png"
-sleep 5.0
-if ! app_pid; then
-  fail_if_not_running "home after splash"
+capture_first_nonblack_shot "$OUT/14-splash.png" "splash"
+remain=$((SPLASH_HOLD - (SECONDS - LAUNCH_T)))
+if (( remain > 0 )); then
+  sleep "$remain"
 fi
+wait_for_app_or_die "home after splash" 0.4 0.6
 shot "01-home.png"
 
 launch_route "/scan"

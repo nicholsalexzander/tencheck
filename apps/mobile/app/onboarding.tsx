@@ -99,7 +99,7 @@ export default function Onboarding() {
             {i === 0 ? <HeroCard /> : i === 1 ? <TipsVisual /> : <PermissionVisual granted={!!permission?.granted} />}
             <Animated.View entering={FadeInDown.duration(500)} style={styles.copy}>
               {i === 0 ? (
-                <Wordmark markSize={44} titleSize={26} />
+                <Wordmark markSize={44} titleSize={26} tagline />
               ) : (
                 <Text style={styles.kicker}>{p.kicker}</Text>
               )}

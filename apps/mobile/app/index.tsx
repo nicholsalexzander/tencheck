@@ -22,6 +22,7 @@ import { useShotEmpty, useShotMode } from "../lib/shot";
 import { isOnboarded, loadScans } from "../lib/storage";
 import type { ScanPayload } from "../lib/types";
 import { demoVaultHistory, demoVaultTotal } from "../lib/vault-demo";
+import { hasSparklineSeries } from "../lib/vault-view";
 import { getVaultService } from "../lib/vault/client";
 import { color, fontFamily, space, type } from "../lib/theme";
 
@@ -118,7 +119,7 @@ export default function Home() {
           <Text style={styles.upsideText}>Sample prices, not live market data</Text>
         </View>
 
-        <Sparkline data={history} width={sparkW} />
+        {hasSparklineSeries(history) ? <Sparkline data={history} width={sparkW} /> : null}
 
         <Pressable
           onPress={() => router.push("/paywall")}

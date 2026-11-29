@@ -28,6 +28,7 @@ import {
   beginUndo,
   canExportVault,
   filterVault,
+  hasVaultItems,
   formatHistoryDay,
   groupHistoryByWeek,
   hasSparklineSeries,
@@ -151,13 +152,15 @@ export default function VaultScreen() {
         ) : null}
         {chartFocus ? (
           historyGroups.length === 0 ? (
-            <EmptyState
-              icon="trend"
-              title="No history yet"
-              body="A daily snapshot appears after you save your first card. Totals use sample prices."
-              cta="Scan a card"
-              onPress={() => router.push("/scan")}
-            />
+            <View style={styles.emptyBlock}>
+              <EmptyState
+                icon="trend"
+                title="No history yet"
+                body="A daily snapshot appears after you save your first card. Totals use sample prices."
+                cta="Scan a card"
+                onPress={() => router.push("/scan")}
+              />
+            </View>
           ) : (
           <View style={{ gap: 12 }}>
             {historyGroups.map((group) => (
@@ -176,34 +179,38 @@ export default function VaultScreen() {
           )
         ) : (
           <>
-            <View style={styles.row}>
-              {VAULT_SORTS.map((s) => (
-                <Pressable
-                  key={s.field}
-                  onPress={() => {
-                    void tapLight();
-                    setSort(s.field);
-                  }}
-                  style={({ pressed }) => [styles.chip, sort === s.field && styles.chipOn, pressed && { opacity: 0.75 }]}
-                >
-                  <Text style={[styles.chipText, sort === s.field && styles.chipTextOn]}>{s.label}</Text>
-                </Pressable>
-              ))}
-            </View>
-            <View style={styles.row}>
-              {VAULT_GRADER_FILTERS.map((g) => (
-                <Pressable
-                  key={g}
-                  onPress={() => {
-                    void tapLight();
-                    setGrader(g);
-                  }}
-                  style={({ pressed }) => [styles.chip, grader === g && styles.chipOn, pressed && { opacity: 0.75 }]}
-                >
-                  <Text style={[styles.chipText, grader === g && styles.chipTextOn]}>{g === "all" ? "All" : g}</Text>
-                </Pressable>
-              ))}
-            </View>
+            {hasVaultItems(items) ? (
+              <>
+                <View style={styles.row}>
+                  {VAULT_SORTS.map((s) => (
+                    <Pressable
+                      key={s.field}
+                      onPress={() => {
+                        void tapLight();
+                        setSort(s.field);
+                      }}
+                      style={({ pressed }) => [styles.chip, sort === s.field && styles.chipOn, pressed && { opacity: 0.75 }]}
+                    >
+                      <Text style={[styles.chipText, sort === s.field && styles.chipTextOn]}>{s.label}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+                <View style={styles.row}>
+                  {VAULT_GRADER_FILTERS.map((g) => (
+                    <Pressable
+                      key={g}
+                      onPress={() => {
+                        void tapLight();
+                        setGrader(g);
+                      }}
+                      style={({ pressed }) => [styles.chip, grader === g && styles.chipOn, pressed && { opacity: 0.75 }]}
+                    >
+                      <Text style={[styles.chipText, grader === g && styles.chipTextOn]}>{g === "all" ? "All" : g}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </>
+            ) : null}
 
             {undo && isUndoActive(undo, Date.now()) ? (
               <ToastEnter freeze={shot}>
@@ -214,13 +221,15 @@ export default function VaultScreen() {
             ) : null}
 
             {visible.length === 0 ? (
-              <EmptyState
-                icon="layers"
-                title="Nothing in the vault yet"
-                body="Save a result and it lives here with sample prices and a daily snapshot."
-                cta="Scan a card"
-                onPress={() => router.push("/scan")}
-              />
+              <View style={styles.emptyBlock}>
+                <EmptyState
+                  icon="layers"
+                  title="Nothing in the vault yet"
+                  body="Save a result and it lives here with sample prices and a daily snapshot."
+                  cta="Scan a card"
+                  onPress={() => router.push("/scan")}
+                />
+              </View>
             ) : (
               visible.map((item, i) => (
                 <Entering key={item.id} index={i} freeze={shot}>
@@ -301,6 +310,7 @@ const styles = StyleSheet.create({
   headerTitle: { color: color.text, fontFamily, fontSize: 16, fontWeight: "600", textAlign: "center" },
   totalLabel: { ...type.overline, marginTop: 8 },
   caption: { ...type.caption },
+  emptyBlock: { marginTop: 10 },
   weekLabel: { ...type.overline },
   historyCard: { overflow: "hidden" },
   historyRow: {

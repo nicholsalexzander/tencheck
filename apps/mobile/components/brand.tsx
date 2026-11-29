@@ -107,25 +107,41 @@ export function SlabTenMark({ size = 72 }: { size?: number }) {
   );
 }
 
+export const SPLASH_TAGLINE = "AI CARD PRE-GRADER";
+
 export function Wordmark({
   markSize = 40,
   titleSize = 28,
+  tagline = false,
 }: {
   markSize?: number;
   titleSize?: number;
+  tagline?: boolean;
 }) {
   return (
-    <View style={styles.lockup} accessibilityRole="image" accessibilityLabel="TenCheck">
-      <SlabTenMark size={markSize} />
-      <Text style={[styles.word, { fontSize: titleSize, lineHeight: titleSize + 4 }]}>
-        <Text style={{ color: color.text }}>Ten</Text>
-        <Text style={{ color: color.mint }}>Check</Text>
-      </Text>
+    <View style={styles.wordmark} accessibilityRole="image" accessibilityLabel="TenCheck">
+      <View style={styles.lockup}>
+        <SlabTenMark size={markSize} />
+        <Text style={[styles.word, { fontSize: titleSize, lineHeight: titleSize + 4 }]}>
+          <Text style={{ color: color.text }}>Ten</Text>
+          <Text style={{ color: color.mint }}>Check</Text>
+        </Text>
+      </View>
+      {tagline ? <Text style={styles.tagline}>{SPLASH_TAGLINE}</Text> : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  wordmark: { gap: 8 },
   lockup: { flexDirection: "row", alignItems: "center", gap: 12 },
   word: { fontFamily, fontWeight: "600", letterSpacing: -1.2 },
+  tagline: {
+    fontFamily,
+    fontSize: 13,
+    lineHeight: 16,
+    fontWeight: "500",
+    letterSpacing: 2.6,
+    color: color.muted,
+  },
 });
