@@ -172,24 +172,107 @@ xcrun simctl privacy "$UDID" grant camera "$BUNDLE_ID" || true
 xcrun simctl privacy "$UDID" grant photos "$BUNDLE_ID" || true
 xcrun simctl privacy "$UDID" grant photos-add "$BUNDLE_ID" || true
 
+GIT_SHA="$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || echo unknown)"
+XCODE_VERSION="$(xcodebuild -version 2>/dev/null | awk 'NR==1{print $2}')"
+XCODE_BUILD="$(xcodebuild -version 2>/dev/null | awk 'NR==2{print $NF}')"
 {
   echo "host=$(hostname 2>/dev/null || echo local)"
   echo "runner=${RUNNER_OS:-local} ${RUNNER_ARCH:-}"
   echo "image=${ImageOS:-local-mac}"
   echo "workspace=${GITHUB_WORKSPACE:-$ROOT}"
   echo "screen_out=$OUT"
+  echo "device=$DEVICE_NAME"
+  echo "runtime=$RUNTIME_ID"
+  echo "xcode_version=${XCODE_VERSION:-unknown}"
+  echo "xcode_build=${XCODE_BUILD:-unknown}"
   xcodebuild -version
   echo "simulator=$DEVICE_NAME"
   echo "udid=$UDID"
-  echo "runtime=$RUNTIME_ID"
   echo "configuration=Release"
+  echo "CODE_SIGNING_ALLOWED=NO"
+  echo "CODE_SIGNING_REQUIRED=NO"
   echo "sdk=iphonesimulator"
   echo "bundle_id=$BUNDLE_ID"
   echo "app=$APP"
+  echo "git_sha=$GIT_SHA"
   echo "EXPO_PUBLIC_SHOT=${EXPO_PUBLIC_SHOT:-}"
   echo "signing=none (CODE_SIGNING_ALLOWED=NO)"
   echo "testflight=not uploaded"
 } > "$OUT/method.txt"
+
+app_pid() {
+  local line pid
+  line="$(xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -F "$BUNDLE_ID" || true)"
+  pid="$(printf '%s\n' "$line" | awk '$1 ~ /^[0-9]+$/ { print $1; exit }')"
+  [[ -n "$pid" ]]
+}
+
+latest_crash_report() {
+  python3 - "$UDID" "$BUNDLE_ID" <<'PY'
+import glob, os, sys
+udid, bundle = sys.argv[1], sys.argv[2]
+home = os.path.expanduser("~")
+needles = ("TenCheck", "tencheck", bundle, "UIKitCore")
+dirs = [
+    os.path.join(home, "Library/Logs/DiagnosticReports"),
+    os.path.join(home, "Library/Logs/DiagnosticReports", "Retired"),
+]
+if udid:
+    dirs.append(os.path.join(home, "Library/Logs/CoreSimulator", udid, "DiagnosticReports"))
+cands = []
+for d in dirs:
+    if not os.path.isdir(d):
+        continue
+    for p in glob.glob(os.path.join(d, "*")):
+        if not os.path.isfile(p):
+            continue
+        name = os.path.basename(p).lower()
+        matched = any(n.lower() in name for n in needles)
+        if not matched and not name.endswith((".ips", ".crash")):
+            continue
+        try:
+            mtime = os.path.getmtime(p)
+        except OSError:
+            continue
+        cands.append((matched, mtime, p))
+cands.sort(key=lambda x: (x[0], x[1]), reverse=True)
+matched = [c for c in cands if c[0]]
+chosen = matched or cands
+if chosen:
+    print(chosen[0][2])
+PY
+}
+
+fail_if_not_running() {
+  local context="$1"
+  echo "App process is not running ($context)."
+  echo "bundle_id=$BUNDLE_ID udid=$UDID"
+  local report
+  report="$(latest_crash_report || true)"
+  if [[ -n "$report" ]]; then
+    echo "Latest crash report: $report"
+  else
+    echo "No matching crash report found under ~/Library/Logs/DiagnosticReports or CoreSimulator/$UDID/DiagnosticReports."
+  fi
+  exit 1
+}
+
+# Confirm the app launched and is still alive after a short settle. Do not
+# screenshot in-app routes unless the process is running (foreground).
+# Optional 2nd/3rd args: seconds before first check, then before re-check.
+wait_for_app_or_die() {
+  local context="$1"
+  local first="${2:-2.0}"
+  local second="${3:-2.2}"
+  sleep "$first"
+  if ! app_pid; then
+    fail_if_not_running "$context (after launch)"
+  fi
+  sleep "$second"
+  if ! app_pid; then
+    fail_if_not_running "$context (re-check before screenshot)"
+  fi
+}
 
 # iOS 18+ shows an "Open in TenCheck?" dialog for simctl openurl.
 # Write the route into the app's defaults and relaunch instead.
@@ -198,11 +281,17 @@ launch_route() {
   xcrun simctl spawn "$UDID" defaults write "$BUNDLE_ID" shotRoute -string "$path"
   xcrun simctl terminate "$UDID" "$BUNDLE_ID" >/dev/null 2>&1 || true
   xcrun simctl launch "$UDID" "$BUNDLE_ID"
-  sleep 4.2
+  wait_for_app_or_die "route $path"
 }
 
 shot() {
   local name="$1"
+  local mode="${2:-app}"
+  if [[ "$mode" == "app" ]]; then
+    if ! app_pid; then
+      fail_if_not_running "screenshot $name (app not foreground)"
+    fi
+  fi
   xcrun simctl io "$UDID" screenshot "$OUT/$name"
   log "wrote $OUT/$name"
 }
@@ -210,9 +299,13 @@ shot() {
 # Native splash (JS keeps it visible for 4s when EXPO_PUBLIC_SHOT=1)
 xcrun simctl terminate "$UDID" "$BUNDLE_ID" >/dev/null 2>&1 || true
 xcrun simctl launch "$UDID" "$BUNDLE_ID"
-sleep 1.4
+# Keep this under the 4s EXPO_PUBLIC_SHOT splash hold so 14-splash.png is the launch image.
+wait_for_app_or_die "splash" 0.7 0.7
 shot "14-splash.png"
 sleep 5.0
+if ! app_pid; then
+  fail_if_not_running "home after splash"
+fi
 shot "01-home.png"
 
 launch_route "/scan"
@@ -257,11 +350,11 @@ shot "16-vault-empty.png"
 launch_route "/vault?focus=history&empty=1"
 shot "17-history-empty.png"
 
-# SpringBoard / home-screen app icon (no leftover URL confirmation)
+# SpringBoard / home-screen app icon (app must be terminated so the icon is visible)
 xcrun simctl spawn "$UDID" defaults delete "$BUNDLE_ID" shotRoute >/dev/null 2>&1 || true
 xcrun simctl terminate "$UDID" "$BUNDLE_ID" >/dev/null 2>&1 || true
 sleep 2.5
-shot "13-app-icon.png"
+shot "13-app-icon.png" springboard
 
 cp "$MOBILE/assets/icon.png" "$OUT/icon-source-1024.png"
 cp "$MOBILE/assets/brand/mark.png" "$OUT/mark-source-1024.png"

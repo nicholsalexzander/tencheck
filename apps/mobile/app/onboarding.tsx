@@ -13,6 +13,7 @@ import {
   StyleSheet,
   Text,
   View,
+  type ScrollViewInstance,
 } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import { Aurora } from "../components/Aurora";
@@ -50,7 +51,7 @@ export default function Onboarding() {
   const router = useRouter();
   const insets = useNightvaultInsets();
   const shot = useShotMode();
-  const pager = useRef<ScrollView>(null);
+  const pager = useRef<ScrollViewInstance>(null);
   const [page, setPage] = useState(0);
   const [permission, requestPermission] = useCameraPermissions();
 
@@ -220,6 +221,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: color.accent,
   },
-  permMask: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.15)" },
+  permMask: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(0,0,0,0.15)" },
   permLabel: { color: color.textSecondary, fontFamily, fontSize: 14 },
 });

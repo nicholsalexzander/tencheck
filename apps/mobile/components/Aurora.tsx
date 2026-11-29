@@ -2,6 +2,7 @@ import { BlurView } from "expo-blur";
 import type { ReactNode } from "react";
 import { Platform, StyleSheet, useWindowDimensions, View, type ViewStyle } from "react-native";
 import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
+import { AndroidBlurBackdrop, androidBlurMethod, useAndroidBlurTarget } from "../lib/android-blur";
 import { color, radius } from "../lib/theme";
 
 type Variant = "home" | "result" | "paywall" | "capture";
@@ -51,7 +52,7 @@ export function Aurora({ variant = "home" }: { variant?: Variant }) {
   const spots = SPOTS[variant];
   const maxDim = Math.max(width, height);
   return (
-    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+    <AndroidBlurBackdrop style={StyleSheet.absoluteFill}>
       <Svg width={width} height={height} style={StyleSheet.absoluteFill}>
         <Defs>
           {spots.map((spot, i) => (
@@ -73,7 +74,7 @@ export function Aurora({ variant = "home" }: { variant?: Variant }) {
           <Rect key={i} x={0} y={0} width={width} height={height} fill={`url(#nv-a-${variant}-${i})`} />
         ))}
       </Svg>
-    </View>
+    </AndroidBlurBackdrop>
   );
 }
 
@@ -88,6 +89,7 @@ export function Glass({
   padded?: boolean;
   intensity?: number;
 }) {
+  const blurTarget = useAndroidBlurTarget();
   const inner = padded ? <View style={{ padding: 16 }}>{children}</View> : children;
   if (Platform.OS === "web") {
     return (
@@ -107,7 +109,8 @@ export function Glass({
       <BlurView
         intensity={intensity}
         tint={Platform.OS === "ios" ? "systemUltraThinMaterialDark" : "dark"}
-        experimentalBlurMethod={Platform.OS === "android" ? "dimezisBlurView" : undefined}
+        blurMethod={androidBlurMethod}
+        blurTarget={Platform.OS === "android" ? (blurTarget ?? undefined) : undefined}
         style={StyleSheet.absoluteFill}
       />
       <View

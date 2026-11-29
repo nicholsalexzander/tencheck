@@ -6,6 +6,7 @@ import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { AndroidBlurTargetProvider } from "../lib/android-blur";
 import { ensureNightvaultFonts, nativeFontMap } from "../lib/fonts";
 import { readShotRoute } from "../lib/shot-nav";
 import { registerVaultBackgroundRefresh } from "../lib/vault-background";
@@ -38,30 +39,32 @@ export default function Layout() {
 
   return (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: color.bg }}>
-      <SafeAreaProvider>
-        <StatusBar style="light" />
-        <Stack
-          screenOptions={{
-            headerShown: false,
-            contentStyle: { backgroundColor: color.bg },
-            animation: "fade",
-          }}
-        >
-          <Stack.Screen name="index" />
-          <Stack.Screen name="onboarding" options={{ gestureEnabled: false }} />
-          <Stack.Screen name="scan" options={{ animation: "slide_from_bottom", presentation: "fullScreenModal" }} />
-          <Stack.Screen name="grading" options={{ gestureEnabled: false }} />
-          <Stack.Screen name="result/[id]" options={{ animation: "fade" }} />
-          <Stack.Screen name="compare/[id]" options={{ animation: "fade" }} />
-          <Stack.Screen name="vault/index" />
-          <Stack.Screen name="vault/[id]" />
-          <Stack.Screen name="markets" />
-          <Stack.Screen name="paywall" options={{ animation: "slide_from_bottom" }} />
-          <Stack.Screen name="settings" />
-          <Stack.Screen name="feedback" />
-          <Stack.Screen name="splash" />
-        </Stack>
-      </SafeAreaProvider>
+      <AndroidBlurTargetProvider>
+        <SafeAreaProvider>
+          <StatusBar style="light" />
+          <Stack
+            screenOptions={{
+              headerShown: false,
+              contentStyle: { backgroundColor: color.bg },
+              animation: "fade",
+            }}
+          >
+            <Stack.Screen name="index" />
+            <Stack.Screen name="onboarding" options={{ gestureEnabled: false }} />
+            <Stack.Screen name="scan" options={{ animation: "slide_from_bottom", presentation: "fullScreenModal" }} />
+            <Stack.Screen name="grading" options={{ gestureEnabled: false }} />
+            <Stack.Screen name="result/[id]" options={{ animation: "fade" }} />
+            <Stack.Screen name="compare/[id]" options={{ animation: "fade" }} />
+            <Stack.Screen name="vault/index" />
+            <Stack.Screen name="vault/[id]" />
+            <Stack.Screen name="markets" />
+            <Stack.Screen name="paywall" options={{ animation: "slide_from_bottom" }} />
+            <Stack.Screen name="settings" />
+            <Stack.Screen name="feedback" />
+            <Stack.Screen name="splash" />
+          </Stack>
+        </SafeAreaProvider>
+      </AndroidBlurTargetProvider>
     </GestureHandlerRootView>
   );
 }

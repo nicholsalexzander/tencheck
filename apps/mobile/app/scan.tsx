@@ -78,6 +78,7 @@ export default function ScanScreen() {
     await tapMedium();
     if (!liveCamera) {
       const src = Image.resolveAssetSource(side === "front" ? SAMPLE_CARD : SAMPLE_CARD_BACK);
+      if (!src?.uri) return;
       setCap((s) => reviewCapturedPhoto(s, src.uri));
       return;
     }
@@ -326,7 +327,7 @@ const styles = StyleSheet.create({
   },
   detectText: { color: color.mint, fontSize: 13, fontWeight: "600", fontFamily },
   stage: { flex: 1, alignItems: "center", justifyContent: "center", marginTop: 80 },
-  cardPad: { ...StyleSheet.absoluteFillObject, borderRadius: 12, overflow: "hidden", margin: 6 },
+  cardPad: { ...StyleSheet.absoluteFill, borderRadius: 12, overflow: "hidden", margin: 6 },
   cardImg: { width: "100%", height: "100%" },
   tipWrap: {
     position: "absolute",

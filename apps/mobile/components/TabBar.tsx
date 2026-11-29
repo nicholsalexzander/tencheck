@@ -1,6 +1,7 @@
 import { BlurView } from "expo-blur";
 import { usePathname, useRouter } from "expo-router";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { androidBlurMethod, useAndroidBlurTarget } from "../lib/android-blur";
 import { useTabBarMetrics } from "../lib/insets";
 import { tapLight } from "../lib/haptics";
 import { color, fontFamily, TABBAR_HEIGHT } from "../lib/theme";
@@ -17,6 +18,7 @@ export function TabBar() {
   const router = useRouter();
   const path = usePathname();
   const { height, paddingBottom } = useTabBarMetrics();
+  const blurTarget = useAndroidBlurTarget();
 
   const tabs = TABS.map((tab) => {
     const on = tab.match.some((m) => (m === "/" ? path === "/" : path.startsWith(m)));
@@ -51,7 +53,8 @@ export function TabBar() {
     <BlurView
       intensity={55}
       tint={Platform.OS === "ios" ? "systemUltraThinMaterialDark" : "dark"}
-      experimentalBlurMethod={Platform.OS === "android" ? "dimezisBlurView" : undefined}
+      blurMethod={androidBlurMethod}
+      blurTarget={Platform.OS === "android" ? (blurTarget ?? undefined) : undefined}
       style={barStyle}
     >
       <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(7,11,24,0.55)" }]} />
