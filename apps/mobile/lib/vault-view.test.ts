@@ -3,10 +3,12 @@ import { VAULT_UNDO_WINDOW_MS } from "@tencheck/shared";
 import { demoVaultHistory, demoVaultItems, demoVaultTotal } from "./vault-demo";
 import {
   beginUndo,
+  canExportVault,
   dayOverDayChange,
   filterVault,
   formatHistoryDay,
   groupHistoryByWeek,
+  hasSparklineSeries,
   historyDayChanges,
   historyTotals,
   isUndoActive,
@@ -70,6 +72,17 @@ describe("Vault history", () => {
     expect(series[series.length - 1]!.total).toBe(demoVaultTotal());
     expect(historyTotals(series).every((n) => n > 0)).toBe(true);
     expect(series.every((p) => p.isSample)).toBe(true);
+  });
+
+  it("hides the sparkline when there are fewer than two snapshots", () => {
+    expect(hasSparklineSeries([])).toBe(false);
+    expect(hasSparklineSeries([{ date: "2026-11-01", total: 0, providerId: "sample", isSample: true }])).toBe(false);
+    expect(hasSparklineSeries(demoVaultHistory())).toBe(true);
+  });
+
+  it("hides Export JSON when the vault is empty", () => {
+    expect(canExportVault([])).toBe(false);
+    expect(canExportVault(demoVaultItems())).toBe(true);
   });
 });
 

@@ -70,25 +70,27 @@ export default function CompareScreen() {
           const tone = verdictTone(row.kind);
           const fg = tone === "mint" ? color.mint : tone === "coral" ? color.coralSoft : color.violetSoft;
           return (
-            <Glass key={row.grader} style={styles.card}>
-              <View style={styles.cardTop}>
-                <Text style={styles.grader}>{row.displayName}</Text>
-                <View style={[styles.chip, { backgroundColor: `${fg}22` }]}>
-                  <Text style={[styles.chipText, { color: fg }]}>{row.verdict.label.toUpperCase()}</Text>
+            <Glass key={row.grader} padded={false} style={styles.card}>
+              <View style={styles.cardBody}>
+                <View style={styles.cardTop}>
+                  <Text style={styles.grader}>{row.displayName}</Text>
+                  <View style={[styles.chip, { backgroundColor: `${fg}22` }]}>
+                    <Text style={[styles.chipText, { color: fg }]}>{row.verdict.label.toUpperCase()}</Text>
+                  </View>
                 </View>
+                <Text style={styles.range}>{view.range}</Text>
+                {view.unvalidated ? <Text style={styles.unval}>unvalidated</Text> : null}
+                <View style={styles.vals}>
+                  <Mini label="Raw" value={formatMoney(view.displayValues.raw)} />
+                  <Mini label={view.displayValues.nineLabel} value={formatMoney(view.displayValues.nine)} />
+                  <Mini label={view.displayValues.tenLabel} value={formatMoney(view.displayValues.ten)} />
+                </View>
+                <Text style={styles.fee}>{view.feeLine}</Text>
+                <Text style={styles.net}>
+                  Expected net {formatMoney(row.expectedNetUsd)}
+                </Text>
+                <Text style={styles.headline}>{row.headline}</Text>
               </View>
-              <Text style={styles.range}>{view.range}</Text>
-              {view.unvalidated ? <Text style={styles.unval}>unvalidated</Text> : null}
-              <View style={styles.vals}>
-                <Mini label="Raw" value={formatMoney(view.displayValues.raw)} />
-                <Mini label={view.displayValues.nineLabel} value={formatMoney(view.displayValues.nine)} />
-                <Mini label={view.displayValues.tenLabel} value={formatMoney(view.displayValues.ten)} />
-              </View>
-              <Text style={styles.fee}>{view.feeLine}</Text>
-              <Text style={styles.net}>
-                Expected net {formatMoney(row.expectedNetUsd)}
-              </Text>
-              <Text style={styles.headline}>{row.headline}</Text>
             </Glass>
           );
         })}
@@ -111,7 +113,8 @@ const styles = StyleSheet.create({
   scroll: { paddingHorizontal: 20, paddingBottom: 40, gap: 10 },
   lede: { ...type.caption, textAlign: "center", marginTop: -4 },
   sample: { ...type.caption, color: color.mint },
-  card: { padding: 14, gap: 4 },
+  card: { padding: 14 },
+  cardBody: { gap: 4 },
   cardTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   grader: { fontSize: 18, fontWeight: "600", color: color.text, fontFamily },
   chip: { height: 24, paddingHorizontal: 10, borderRadius: 8, justifyContent: "center" },

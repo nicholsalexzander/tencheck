@@ -38,6 +38,16 @@ export function remainingLabel(remaining: number, paid: boolean, limit = FREE_SC
   return freeScansCopy(remaining, paid, limit);
 }
 
+/**
+ * Paywall lede from the same remaining/limit source as Home and Settings.
+ * Remaining scans reuse freeScansCopy; the spent line is paywall-only.
+ */
+export function paywallHeadline(remaining: number, paid: boolean, limit = FREE_SCAN_LIMIT): string {
+  if (paid || !Number.isFinite(remaining)) return "Unlimited scans";
+  if (remaining <= 0) return `You've used your ${limit} free scans`;
+  return freeScansCopy(remaining, paid, limit);
+}
+
 export function greetingForHour(hour: number): string {
   if (hour < 12) return "Good morning";
   if (hour < 18) return "Good afternoon";

@@ -15,7 +15,7 @@ import { Entering, MoneyHero, ToastEnter } from "../../components/motion";
 import { Sparkline } from "../../components/Sparkline";
 import { TabBar } from "../../components/TabBar";
 import { useTabBarMetrics } from "../../lib/insets";
-import { BackRow, Button, Disclaimer, PreviewChip, Screen } from "../../components/ui";
+import { Button, Disclaimer, PreviewChip, Screen } from "../../components/ui";
 import { artForCardName } from "../../lib/fixtures";
 import { tapLight } from "../../lib/haptics";
 import { formatMoney } from "../../lib/ids";
@@ -26,9 +26,11 @@ import {
   VAULT_GRADER_FILTERS,
   VAULT_SORTS,
   beginUndo,
+  canExportVault,
   filterVault,
   formatHistoryDay,
   groupHistoryByWeek,
+  hasSparklineSeries,
   historyDayChanges,
   isUndoActive,
   vaultTotal,
@@ -130,19 +132,23 @@ export default function VaultScreen() {
     <Screen padded={false} style={{ paddingBottom: 0 }}>
       <Aurora variant="home" />
       <ScrollView contentContainerStyle={[styles.scroll, { paddingBottom: scrollPad }]} showsVerticalScrollIndicator={false}>
-        <BackRow title="Vault" href="/" />
+        <View style={styles.header}>
+          <Text style={styles.headerTitle}>Vault</Text>
+        </View>
         <PreviewChip>{SAMPLE_PRICES_LABEL}</PreviewChip>
         <Text style={styles.totalLabel}>Collection</Text>
         <MoneyHero value={total} freeze={shot} />
         <Text style={styles.caption}>Live total. History is one snapshot per local day. Sample prices.</Text>
 
-        <View style={{ marginTop: 8 }}>
-          <Sparkline
-            data={history.map((p) => p.total)}
-            width={sparkW}
-            height={chartFocus ? 148 : 78}
-          />
-        </View>
+        {hasSparklineSeries(history) ? (
+          <View style={{ marginTop: 8 }}>
+            <Sparkline
+              data={history.map((p) => p.total)}
+              width={sparkW}
+              height={chartFocus ? 148 : 78}
+            />
+          </View>
+        ) : null}
         {chartFocus ? (
           historyGroups.length === 0 ? (
             <EmptyState
@@ -258,7 +264,9 @@ export default function VaultScreen() {
               </Glass>
             ) : null}
 
-            <Button label="Export JSON" variant="secondary" onPress={() => void exportJson()} />
+            {canExportVault(items) ? (
+              <Button label="Export JSON" variant="secondary" onPress={() => void exportJson()} />
+            ) : null}
           </>
         )}
       </ScrollView>
@@ -289,6 +297,8 @@ function HistoryRow({ row, last }: { row: HistoryChange; last: boolean }) {
 
 const styles = StyleSheet.create({
   scroll: { paddingHorizontal: 20, gap: 10 },
+  header: { minHeight: 44, justifyContent: "center", marginBottom: 8 },
+  headerTitle: { color: color.text, fontFamily, fontSize: 16, fontWeight: "600", textAlign: "center" },
   totalLabel: { ...type.overline, marginTop: 8 },
   caption: { ...type.caption },
   weekLabel: { ...type.overline },

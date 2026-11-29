@@ -8,14 +8,16 @@ import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { Aurora } from "../components/Aurora";
-import { SlabTenMark } from "../components/brand";
 import { GradeChip } from "../components/GradeChip";
 import { Icon } from "../components/icons";
 import { Button, CircleButton, Disclaimer, ErrorCard, PreviewChip, Screen } from "../components/ui";
 import { SAMPLE_CARD, SILVER_ROOKIE_CARD, TIDE_SERPENT_CARD } from "../lib/fixtures";
 import { errorMessage } from "../lib/api";
+import { displayEntitlement } from "../lib/entitlement-view";
 import { tapSuccess } from "../lib/haptics";
-import { markPaywallViewed, purchase } from "../lib/scan";
+import { paywallHeadline } from "../lib/ids";
+import { getEntitlement, markPaywallViewed, purchase } from "../lib/scan";
+import { useShotEmpty, useShotMode } from "../lib/shot";
 import { color, fontFamily, fontMono, type } from "../lib/theme";
 
 const BENEFITS = [
@@ -27,13 +29,27 @@ const BENEFITS = [
 
 export default function Paywall() {
   const router = useRouter();
+  const shot = useShotMode();
+  const empty = useShotEmpty();
+  const seeded = displayEntitlement({ shot, empty });
   const [plan, setPlan] = useState<"monthly" | "annual">("annual");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [lede, setLede] = useState(() =>
+    seeded ? paywallHeadline(seeded.scansRemaining, seeded.paid) : "",
+  );
 
   useEffect(() => {
     void markPaywallViewed();
-  }, []);
+    const next = displayEntitlement({ shot, empty });
+    if (next) {
+      setLede(paywallHeadline(next.scansRemaining, next.paid));
+      return;
+    }
+    void getEntitlement().then((entitlement) => {
+      setLede(paywallHeadline(entitlement.scansRemaining, entitlement.paid));
+    });
+  }, [shot, empty]);
 
   async function buy() {
     setBusy(true);
@@ -54,7 +70,6 @@ export default function Paywall() {
       <Aurora variant="paywall" />
       <View style={styles.top}>
         <CircleButton icon="x" onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} />
-        <SlabTenMark size={32} />
         <Text style={styles.restore}>Restore</Text>
       </View>
 
@@ -68,7 +83,7 @@ export default function Paywall() {
       </View>
 
       <Text style={styles.title}>Unlock TenCheck Pro</Text>
-      <Text style={styles.lede}>You've used your 3 free scans.</Text>
+      {lede ? <Text style={styles.lede}>{lede}</Text> : null}
 
       <View style={styles.benefits}>
         {BENEFITS.map((b) => (

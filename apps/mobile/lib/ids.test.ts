@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatGradeRange, formatMoney, formatMoneyParts, freeScansCopy, greetingForHour, remainingLabel } from "./ids";
+import { formatGradeRange, formatMoney, formatMoneyParts, freeScansCopy, greetingForHour, paywallHeadline, remainingLabel } from "./ids";
 
 describe("Nightvault formatters", () => {
   it("shows a numeric grade range without a hardcoded PSA prefix", () => {
@@ -18,6 +18,14 @@ describe("Nightvault formatters", () => {
     expect(freeScansCopy(0, false)).toBe("No free scans left");
     expect(remainingLabel(2, false)).toBe(freeScansCopy(2, false));
     expect(remainingLabel(3, false)).toBe("3 of 3 free scans left");
+  });
+
+  it("uses remaining copy on the paywall until scans are gone", () => {
+    expect(paywallHeadline(2, false)).toBe(freeScansCopy(2, false));
+    expect(paywallHeadline(3, false)).toBe("3 of 3 free scans left");
+    expect(paywallHeadline(0, false)).toBe("You've used your 3 free scans");
+    expect(paywallHeadline(0, false)).not.toBe(freeScansCopy(0, false));
+    expect(paywallHeadline(Number.POSITIVE_INFINITY, true)).toBe("Unlimited scans");
   });
 
   it("greets by hour", () => {

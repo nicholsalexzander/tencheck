@@ -169,12 +169,14 @@ export default function ResultScreen() {
               ))}
             </View>
           ) : (
-            <Glass style={{ marginTop: 10, padding: 14 }}>
-              {shown.scaleNotes.map((note) => (
-                <Text key={note} style={styles.scaleNote}>
-                  {note}
-                </Text>
-              ))}
+            <Glass padded={false} style={styles.scaleBox}>
+              <View style={styles.scaleNotes}>
+                {shown.scaleNotes.map((note) => (
+                  <Text key={note} style={styles.scaleNote}>
+                    {note}
+                  </Text>
+                ))}
+              </View>
             </Glass>
           )}
 
@@ -273,7 +275,9 @@ const styles = StyleSheet.create({
   unvalidatedSub: { fontSize: 12, color: color.muted, fontFamily, flex: 1 },
   subGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 10 },
   tile: { width: "48%", flexGrow: 1, padding: 10, borderRadius: 16 },
-  scaleNote: { fontSize: 13, color: color.muted, lineHeight: 18, fontFamily, marginBottom: 4 },
+  scaleBox: { marginTop: 10, paddingHorizontal: 14, paddingVertical: 12 },
+  scaleNotes: { gap: 4 },
+  scaleNote: { fontSize: 13, color: color.muted, lineHeight: 18, fontFamily },
   stats: { flexDirection: "row", marginTop: 10, paddingVertical: 14, borderRadius: 18 },
   stat: { flex: 1, alignItems: "center", gap: 4 },
   statDiv: { width: 1, height: 34, backgroundColor: color.stroke },
