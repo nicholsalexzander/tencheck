@@ -1,52 +1,123 @@
 #!/usr/bin/env bash
 # Build a Release iOS Simulator binary and capture Nightvault screens.
-# Must not sign, upload to TestFlight, or use ASC secrets.
+# Run locally on a Mac (see docs/ios-local-build.md). Must not sign, upload
+# to TestFlight, or use ASC secrets. Does not assume GITHUB_WORKSPACE.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 MOBILE="$ROOT/apps/mobile"
-OUT="${SCREEN_OUT:-$ROOT/screens-v5}"
+if [[ -n "${SCREEN_OUT:-}" ]]; then
+  case "$SCREEN_OUT" in
+    /*) OUT="$SCREEN_OUT" ;;
+    *) OUT="$ROOT/$SCREEN_OUT" ;;
+  esac
+else
+  OUT="$ROOT/screens-v5"
+fi
 BUNDLE_ID="${IOS_BUNDLE_ID:-com.tencheck.app}"
+: "${EXPO_PUBLIC_SHOT:=1}"
+export EXPO_PUBLIC_SHOT
 mkdir -p "$OUT"
 
 log() { printf '%s\n' "$*"; }
 
-pick_device() {
-  local available runtime
-  available="$(xcrun simctl list devices available)"
-  local name
-  for name in "iPhone 16" "iPhone 16 Plus" "iPhone 15" "iPhone 15 Plus" "iPhone 16 Pro" "iPhone 15 Pro" "iPhone 17" "iPhone 17 Pro"; do
-    if printf '%s\n' "$available" | grep -q "${name} ("; then
-      printf '%s\n' "$name"
-      return 0
-    fi
-  done
-  runtime="$(xcrun simctl list runtimes | awk -F ' - ' '/iOS/{print $NF; exit}' | tr -d '[:space:]')"
-  if [[ -n "$runtime" ]] && xcrun simctl create "iPhone 16" "iPhone 16" "$runtime" >/tmp/tencheck-sim-create.log 2>&1; then
-    printf '%s\n' "iPhone 16"
-    return 0
-  fi
-  printf '%s\n' "$available" | awk -F '[()]' '/iPhone/{gsub(/^ +/,"",$1); print $1; exit}'
+# Prefer the newest available iPhone + iOS runtime (iPhone 17 / iOS 26.2, or
+# Xcode 27 / iOS 27, etc.). Creates a device only if none exist.
+pick_simulator() {
+  python3 - <<'PY'
+import json, re, subprocess, sys
+
+def simctl_json(*args):
+    return json.loads(subprocess.check_output(["xcrun", "simctl", *args, "-j"]))
+
+def ios_ver(s):
+    nums = [int(x) for x in re.findall(r"\d+", s.replace("_", "-"))]
+    return tuple(nums[:3] or [0])
+
+def phone_rank(name):
+    if not name.startswith("iPhone"):
+        return None
+    m = re.search(r"iPhone (\d+)", name)
+    if not m:
+        return None
+    n = int(m.group(1))
+    extra = 0
+    lower = name.lower()
+    if "pro max" in lower:
+        extra = 3
+    elif "pro" in lower:
+        extra = 2
+    elif "plus" in lower:
+        extra = 1
+    elif "mini" in lower:
+        extra = -1
+    return (n, extra)
+
+data = simctl_json("list", "devices", "available")
+best = None
+for runtime, devices in data.get("devices", {}).items():
+    if "iOS" not in runtime:
+        continue
+    rv = ios_ver(runtime)
+    for d in devices:
+        if not d.get("isAvailable", True):
+            continue
+        rank = phone_rank(d.get("name", ""))
+        if rank is None:
+            continue
+        cand = (rv, rank, d["name"], d["udid"], runtime)
+        if best is None or cand[:2] > best[:2]:
+            best = cand
+if best:
+    print(f"{best[2]}\t{best[3]}\t{best[4]}")
+    sys.exit(0)
+
+runtimes = [
+    r
+    for r in simctl_json("list", "runtimes").get("runtimes", [])
+    if r.get("isAvailable") and "iOS" in r.get("name", "")
+]
+if not runtimes:
+    sys.exit(1)
+runtimes.sort(key=lambda r: ios_ver(str(r.get("version") or r.get("name", ""))), reverse=True)
+runtime = runtimes[0]
+ident = runtime.get("identifier") or runtime.get("name")
+types = []
+for t in simctl_json("list", "devicetypes").get("devicetypes", []):
+    rank = phone_rank(t.get("name", ""))
+    if rank:
+        types.append((rank, t["name"], t["identifier"]))
+types.sort(reverse=True)
+for _, tname, tid in types:
+    try:
+        udid = subprocess.check_output(
+            ["xcrun", "simctl", "create", tname, tid, ident],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+    except subprocess.CalledProcessError:
+        continue
+    if udid:
+        print(f"{tname}\t{udid}\t{ident}")
+        sys.exit(0)
+sys.exit(1)
+PY
 }
 
-DEVICE_NAME="$(pick_device)"
-if [[ -z "$DEVICE_NAME" ]]; then
+PICK="$(pick_simulator || true)"
+if [[ -z "$PICK" ]]; then
   echo "No iPhone simulator runtime is available."
   xcrun simctl list devices available
+  xcrun simctl list runtimes
   exit 1
 fi
+DEVICE_NAME="${PICK%%$'\t'*}"
+REST="${PICK#*$'\t'}"
+UDID="${REST%%$'\t'*}"
+RUNTIME_ID="${REST#*$'\t'}"
 log "Using simulator: $DEVICE_NAME"
-
-UDID="$(xcrun simctl list devices available | awk -v n="$DEVICE_NAME" '
-  $0 ~ n " \\(" {
-    if (match($0, /[0-9A-F-]{36}/)) { print substr($0, RSTART, RLENGTH); exit }
-  }')"
-if [[ -z "$UDID" ]]; then
-  echo "Could not parse UDID for $DEVICE_NAME"
-  xcrun simctl list devices available
-  exit 1
-fi
 log "UDID=$UDID"
+log "runtime=$RUNTIME_ID"
 
 xcrun simctl boot "$UDID" >/dev/null 2>&1 || true
 xcrun simctl bootstatus "$UDID" -b
@@ -63,8 +134,11 @@ xcrun simctl status_bar "$UDID" override \
 cd "$MOBILE"
 npx expo prebuild --platform ios --clean --non-interactive
 
-cd "$MOBILE/ios"
-pod install
+if [[ -f "$MOBILE/Gemfile" ]] && command -v bundle >/dev/null 2>&1; then
+  (cd "$MOBILE" && bundle exec pod install --project-directory=ios)
+else
+  (cd "$MOBILE/ios" && pod install)
+fi
 
 # Do not use ios/build — Expo/RN codegen also writes ios/build/generated
 # and a colliding derivedDataPath makes ReactCodegen look for missing .mm files.
@@ -72,7 +146,7 @@ DERIVED="$MOBILE/derivedData"
 rm -rf "$DERIVED"
 
 xcodebuild \
-  -workspace TenCheck.xcworkspace \
+  -workspace "$MOBILE/ios/TenCheck.xcworkspace" \
   -scheme TenCheck \
   -configuration Release \
   -sdk iphonesimulator \
@@ -99,12 +173,15 @@ xcrun simctl privacy "$UDID" grant photos "$BUNDLE_ID" || true
 xcrun simctl privacy "$UDID" grant photos-add "$BUNDLE_ID" || true
 
 {
+  echo "host=$(hostname 2>/dev/null || echo local)"
   echo "runner=${RUNNER_OS:-local} ${RUNNER_ARCH:-}"
-  echo "image=${ImageOS:-unknown}"
+  echo "image=${ImageOS:-local-mac}"
+  echo "workspace=${GITHUB_WORKSPACE:-$ROOT}"
+  echo "screen_out=$OUT"
   xcodebuild -version
   echo "simulator=$DEVICE_NAME"
   echo "udid=$UDID"
-  echo "runtime=$(xcrun simctl list runtimes | awk '/iOS/{print; exit}')"
+  echo "runtime=$RUNTIME_ID"
   echo "configuration=Release"
   echo "sdk=iphonesimulator"
   echo "bundle_id=$BUNDLE_ID"

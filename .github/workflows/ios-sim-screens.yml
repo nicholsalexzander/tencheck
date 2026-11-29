@@ -1,12 +1,10 @@
-# Simulator Release screenshots for Nightvault UI proof.
+# Manual-only. Screenshots are captured locally on a Mac via
+# .github/scripts/ios-sim-screens.sh. This workflow must not start on push.
 # Does not sign, does not upload to TestFlight, does not use ASC secrets.
 name: iOS Simulator Screens
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - cursor/nightvault-ui
 
 concurrency:
   group: ios-sim-screens-${{ github.ref }}

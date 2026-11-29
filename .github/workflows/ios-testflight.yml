@@ -1,13 +1,10 @@
-# Do not add pull_request or a broad push trigger — this job is macOS-minutes expensive.
-# workflow_dispatch only works once this file exists on the default branch (main).
-# Until then, start a build by pushing a branch that matches testflight-build/**
+# Manual-only. iOS builds run on Alex's Mac with Xcode.
+# Do not add pull_request or push triggers — GitHub macOS jobs must never start automatically.
+# workflow_dispatch remains for emergencies; do not dispatch unless asked.
 name: iOS TestFlight
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - "testflight-build/**"
 
 jobs:
   beta:
