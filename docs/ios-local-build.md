@@ -35,7 +35,7 @@ The script:
 - Builds Release for the simulator (no signing)
 - After every in-app launch, checks that `com.tencheck.app` is still running, waits, and checks again before screenshotting
 - Exits non-zero and prints the latest crash report path if the process died (does not save in-app screenshots of a crashed app)
-- Captures splash by polling screenshots every 0.25s (up to 6s) and keeping the first non-black frame; JS holds the native splash ~8s in shot mode so Home does not appear mid-capture
+- Captures splash by polling screenshots every 0.25s (up to 6s) and keeping the first non-black frame; JS holds the native splash ~8s in shot mode. Home is captured only after a later frame differs from that splash PNG (timeout 20s, fail if still identical). The script also fails if any two screenshots are byte-identical.
 - Captures home-screen icon, and empty states (`15-home-no-scans`, `16-vault-empty`, `17-history-empty`) via `EXPO_PUBLIC_SHOT=1` and `?empty=1`
 - Writes `method.txt` (device, runtime, Xcode version/build, Release, `CODE_SIGNING_ALLOWED=NO`, git SHA)
 
@@ -56,7 +56,7 @@ Do not commit `apps/mobile/ios/`.
 
 Internal TestFlight **build 6+** from this Mac. Do not dispatch `.github/workflows/ios-testflight.yml`. Do not push `testflight-build/**`. The existing CI lane `beta` (manual signing, GitHub secrets) is unchanged.
 
-The local path uses **automatic signing** and an App Store Connect API key on disk. The wrapper **refuses to archive or upload** unless `TENCHECK_CONFIRM_UPLOAD=yes`. `--dry-run` validates env, key file, team id, prints the next build number (latest TestFlight + 1, never below 6), prebuilds iOS, installs pods, and checks that `xcodebuild` can see the `TenCheck` scheme — then stops.
+The local path uses **automatic signing** and an App Store Connect API key on disk. Do not set `CODE_SIGN_IDENTITY` to Apple Distribution while `CODE_SIGN_STYLE=Automatic` (Xcode: conflicting provisioning settings). Archive/export stays `app-store`; Xcode picks Distribution at export. The wrapper **refuses to archive or upload** unless `TENCHECK_CONFIRM_UPLOAD=yes`. `--dry-run` validates env, key file, team id, prints the next build number (latest TestFlight + 1, never below 6), prebuilds iOS, installs pods, checks that `xcodebuild` can see the `TenCheck` scheme, applies automatic signing (no Distribution identity), and runs `xcodebuild -showBuildSettings` for `CODE_SIGN_STYLE` / `CODE_SIGN_IDENTITY` — then stops.
 
 ### One-time prereqs
 
@@ -92,6 +92,6 @@ bash scripts/ios-testflight-local.sh --dry-run
 TENCHECK_CONFIRM_UPLOAD=yes bash scripts/ios-testflight-local.sh
 ```
 
-What the upload path runs: `npx expo prebuild --platform ios --clean`, `pod install`, `build_app` (Release, app-store export, `DEVELOPMENT_TEAM` / `CODE_SIGN_STYLE=Automatic`, API-key `-allowProvisioningUpdates`), then `upload_to_testflight` with `skip_submission: true`, `distribute_external: false`, no external changelog. Internal testers only.
+What the upload path runs: `npx expo prebuild --platform ios --clean`, `pod install`, `build_app` (Release, app-store export, `DEVELOPMENT_TEAM` / `CODE_SIGN_STYLE=Automatic`, no hard-coded `CODE_SIGN_IDENTITY`, API-key `-allowProvisioningUpdates`), then `upload_to_testflight` with `skip_submission: true`, `distribute_external: false`, no external changelog. Internal testers only. The CI lane `beta` still uses **manual** signing with Apple Distribution and is unchanged.
 
 Do not run the upload command unless you intend to ship build 6 to App Store Connect.

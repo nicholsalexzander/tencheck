@@ -401,6 +401,81 @@ platform :ios do
     UI.success("xcodebuild can see scheme #{scheme}")
   end
 
+  def identities_from_xcargs(xcargs)
+    xcargs.to_s.scan(/CODE_SIGN_IDENTITY=("[^"]+"|\S+)/).flatten.map { |v| v.gsub(/\A"|"\z/, "") }
+  end
+
+  def distribution_identity?(identity)
+    id = identity.to_s.strip
+    return false if id.empty? || id == "-"
+    id.match?(/Distribution/i) && !id.match?(/Development/i)
+  end
+
+  # Automatic signing + a hard-coded Distribution identity is the Xcode error:
+  # "TenCheck is automatically signed for development, but a conflicting code
+  # signing identity Apple Distribution has been manually specified."
+  def assert_automatic_signing_params!(params, xcargs)
+    automatic = params[:use_automatic_signing] == true || xcargs.to_s.include?("CODE_SIGN_STYLE=Automatic")
+    return unless automatic
+
+    identities = [params[:code_sign_identity].to_s] + identities_from_xcargs(xcargs)
+    conflict = identities.find { |id| distribution_identity?(id) }
+    return unless conflict
+
+    UI.user_error!(
+      "Automatic signing cannot hard-code CODE_SIGN_IDENTITY=#{conflict}. " \
+      "Omit it (or use \"Apple Development\"). Keep export_method app-store; " \
+      "Xcode picks Distribution at export."
+    )
+  end
+
+  def local_automatic_signing_params(xcodeproj, team_id, bundle_id)
+    {
+      use_automatic_signing: true,
+      path: xcodeproj,
+      team_id: team_id,
+      bundle_identifier: bundle_id,
+      # Automatic signing must not set Apple Distribution (Xcode conflict).
+      code_sign_identity: "Apple Development",
+      build_configurations: ["Release"]
+    }
+  end
+
+  def local_automatic_xcargs(creds)
+    (
+      [
+        "DEVELOPMENT_TEAM=#{creds[:team_id]}",
+        "CODE_SIGN_STYLE=Automatic"
+      ] + xcodebuild_auth_args(creds)
+    ).map { |arg| arg.include?(" ") ? arg.shellescape : arg }.join(" ")
+  end
+
+  def confirm_automatic_signing_build_settings!(workspace, scheme, creds)
+    auth = xcodebuild_auth_args(creds).map { |arg| arg.include?(" ") ? arg.shellescape : arg }.join(" ")
+    output = sh(
+      "xcodebuild -workspace #{workspace.shellescape} -scheme #{scheme.shellescape} " \
+      "-configuration Release -showBuildSettings DEVELOPMENT_TEAM=#{creds[:team_id]} #{auth}",
+      log: true
+    )
+    section = output[/(?:^|\n)Build settings for action \S+ and target #{Regexp.escape(scheme)}:\n(.*?)(?=\nBuild settings for action |\z)/m, 1]
+    UI.user_error!("xcodebuild -showBuildSettings did not include target #{scheme}") if section.to_s.empty?
+    styles = section.scan(/^\s*CODE_SIGN_STYLE = (.+)$/).flatten.map(&:strip)
+    identities = section.scan(/^\s*CODE_SIGN_IDENTITY(?:\[sdk=[^\]]+\])? = (.+)$/).flatten.map(&:strip)
+    UI.user_error!("xcodebuild -showBuildSettings did not report CODE_SIGN_STYLE for #{scheme}") if styles.empty?
+    unless styles.all? { |s| s == "Automatic" }
+      UI.user_error!("Expected CODE_SIGN_STYLE=Automatic, got: #{styles.uniq.join(', ')}")
+    end
+    conflict = identities.find { |id| distribution_identity?(id) }
+    if conflict
+      UI.user_error!(
+        "Automatic signing still has CODE_SIGN_IDENTITY=#{conflict}. " \
+        "Set it to \"Apple Development\" (or leave it empty); do not hard-code Apple Distribution."
+      )
+    end
+    shown = identities.reject { |id| id.empty? || id == "-" }.uniq
+    UI.success("CODE_SIGN_STYLE=Automatic; CODE_SIGN_IDENTITY=#{shown.empty? ? '(empty)' : shown.join(', ')}")
+  end
+
   desc "Local Mac TestFlight: automatic signing, build number >= 6, internal testers only"
   lane :beta_local do |options|
     dry_run = truthy?(options[:dry_run]) || truthy?(ENV["TENCHECK_DRY_RUN"])
@@ -430,19 +505,16 @@ platform :ios do
       scheme = scheme_from_workspace(workspace)
       confirm_scheme!(workspace, scheme)
 
+      signing = local_automatic_signing_params(xcodeproj, creds[:team_id], bundle_id)
+      xcargs = local_automatic_xcargs(creds)
+      assert_automatic_signing_params!(signing, xcargs)
+      update_code_signing_settings(signing)
+      confirm_automatic_signing_build_settings!(workspace, scheme, creds)
+
       if dry_run
         UI.success("Dry run complete. Skipped archive and TestFlight upload.")
         next
       end
-
-      update_code_signing_settings(
-        use_automatic_signing: true,
-        path: xcodeproj,
-        team_id: creds[:team_id],
-        bundle_identifier: bundle_id,
-        code_sign_identity: "Apple Distribution",
-        build_configurations: ["Release"]
-      )
 
       begin
         increment_build_number(
@@ -452,14 +524,6 @@ platform :ios do
       rescue StandardError => e
         UI.message("increment_build_number skipped (Expo Info.plist already has IOS_BUILD_NUMBER=#{build_number}): #{e.class}")
       end
-
-      auth = xcodebuild_auth_args(creds)
-      xcargs = (
-        [
-          "DEVELOPMENT_TEAM=#{creds[:team_id]}",
-          "CODE_SIGN_STYLE=Automatic"
-        ] + auth
-      ).map { |arg| arg.include?(" ") ? arg.shellescape : arg }.join(" ")
 
       build_app(
         workspace: workspace,

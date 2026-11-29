@@ -429,6 +429,73 @@ launch_route() {
   wait_for_app_or_die "route $path"
 }
 
+SAVED_SHOTS=()
+
+# Fail if this PNG is byte-identical to any screenshot already saved this run.
+record_unique_shot() {
+  local path="$1"
+  local prev
+  if [[ ! -f "$path" ]]; then
+    echo "Screenshot missing: $path"
+    exit 1
+  fi
+  for prev in "${SAVED_SHOTS[@]+"${SAVED_SHOTS[@]}"}"; do
+    if cmp -s "$path" "$prev"; then
+      echo "Screenshot $(basename "$path") is byte-identical to $(basename "$prev")."
+      echo "Each capture must be a distinct frame."
+      exit 1
+    fi
+  done
+  SAVED_SHOTS+=("$path")
+}
+
+# Poll until the screen differs from a reference PNG (splash). Fail if it
+# never changes. Shot-mode JS holds native splash ~8s; do not sleep a fixed
+# remainder and then shoot — that lands on splash again.
+capture_until_differs_from() {
+  local dest="$1"
+  local reference="$2"
+  local context="$3"
+  local timeout_s="${4:-20}"
+  local tmpdir
+  tmpdir="$(mktemp -d "${TMPDIR:-/tmp}/tencheck-diff.XXXXXX")"
+  local i=0
+  local max
+  max="$(python3 -c "print(int(${timeout_s} / 0.25))")"
+  local frame=""
+  while [[ "$i" -lt "$max" ]]; do
+    if ! app_pid; then
+      rm -rf "$tmpdir"
+      fail_if_not_running "$context (wait for splash to clear)"
+    fi
+    frame="$tmpdir/frame-$(printf '%02d' "$i").png"
+    if ! xcrun simctl io "$UDID" screenshot "$frame"; then
+      echo "simctl screenshot failed during $context (frame $i)."
+      rm -rf "$tmpdir"
+      exit 1
+    fi
+    if ! cmp -s "$frame" "$reference"; then
+      cp "$frame" "$dest"
+      rm -rf "$tmpdir"
+      log "wrote $dest (first frame different from $(basename "$reference") after ~$(python3 -c "print(f'{$i * 0.25:.2f}')")s)"
+      record_unique_shot "$dest"
+      return 0
+    fi
+    sleep 0.25
+    i=$((i + 1))
+  done
+  echo "Screen still matches $(basename "$reference") after ${timeout_s}s ($context)."
+  echo "Last frame: $frame"
+  echo "bundle_id=$BUNDLE_ID udid=$UDID"
+  local report
+  report="$(latest_crash_report || true)"
+  if [[ -n "$report" ]]; then
+    echo "Latest crash report: $report"
+  fi
+  rm -rf "$tmpdir"
+  exit 1
+}
+
 shot() {
   local name="$1"
   local mode="${2:-app}"
@@ -439,22 +506,17 @@ shot() {
   fi
   xcrun simctl io "$UDID" screenshot "$OUT/$name"
   log "wrote $OUT/$name"
+  record_unique_shot "$OUT/$name"
 }
 
 # Native splash. Clear leftover shotRoute so JS holds splash ~8s instead of
 # jumping Home. Poll until a non-black frame (unrendered shots are black).
 xcrun simctl spawn "$UDID" defaults delete "$BUNDLE_ID" shotRoute >/dev/null 2>&1 || true
 xcrun simctl terminate "$UDID" "$BUNDLE_ID" >/dev/null 2>&1 || true
-SPLASH_HOLD=8
-LAUNCH_T=$SECONDS
 xcrun simctl launch "$UDID" "$BUNDLE_ID"
 capture_first_nonblack_shot "$OUT/14-splash.png" "splash"
-remain=$((SPLASH_HOLD - (SECONDS - LAUNCH_T)))
-if (( remain > 0 )); then
-  sleep "$remain"
-fi
-wait_for_app_or_die "home after splash" 0.4 0.6
-shot "01-home.png"
+record_unique_shot "$OUT/14-splash.png"
+capture_until_differs_from "$OUT/01-home.png" "$OUT/14-splash.png" "home after splash" 20
 
 launch_route "/scan"
 shot "02-capture.png"
@@ -508,6 +570,29 @@ cp "$MOBILE/assets/icon.png" "$OUT/icon-source-1024.png"
 cp "$MOBILE/assets/brand/mark.png" "$OUT/mark-source-1024.png"
 cp "$MOBILE/assets/splash.png" "$OUT/splash-source.png"
 cp "$MOBILE/assets/adaptive-icon.png" "$OUT/adaptive-source-1024.png"
+
+python3 - "$OUT" <<'PY'
+import collections, os, sys
+out = sys.argv[1]
+files = sorted(
+    os.path.join(out, name)
+    for name in os.listdir(out)
+    if name.endswith(".png") and name[:1].isdigit()
+)
+if not files:
+    print("No numbered screenshots to uniqueness-check.")
+    sys.exit(1)
+by_bytes = collections.defaultdict(list)
+for path in files:
+    with open(path, "rb") as fh:
+        by_bytes[fh.read()].append(os.path.basename(path))
+dups = [names for names in by_bytes.values() if len(names) > 1]
+if dups:
+    for names in dups:
+        print("Byte-identical screenshots: " + ", ".join(names))
+    sys.exit(1)
+print(f"unique numbered screenshots: {len(files)}")
+PY
 
 ls -la "$OUT"
 log "done"
