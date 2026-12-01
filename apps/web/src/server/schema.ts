@@ -5,6 +5,7 @@ export const users = sqliteTable("users", {
   deviceId: text("device_id").notNull().unique(),
   plan: text("plan").notNull().default("free"),
   planExpiresAt: text("plan_expires_at"),
+  defaultGrader: text("default_grader").notNull().default("PSA"),
   createdAt: text("created_at").notNull(),
 });
 
@@ -12,6 +13,7 @@ export const scans = sqliteTable("scans", {
   id: text("id").primaryKey(),
   userId: text("user_id").notNull(),
   cardId: text("card_id").notNull(),
+  grader: text("grader").notNull().default("PSA"),
   frontPath: text("front_path").notNull(),
   backPath: text("back_path"),
   estimateJson: text("estimate_json").notNull(),

@@ -1,208 +1,412 @@
+import { LIVE_CAPTURE_TIPS, PREVIEW_GRADE_LABEL, type GraderId } from "@tencheck/shared";
 import { CameraView, useCameraPermissions } from "expo-camera";
+import { LinearGradient } from "expo-linear-gradient";
 import * as ImagePicker from "expo-image-picker";
-import { CAPTURE_TIPS, SAMPLE_CARDS } from "@tencheck/shared";
 import { useRouter } from "expo-router";
-import { useRef, useState } from "react";
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { api } from "../lib/api";
+import { useEffect, useRef, useState } from "react";
+import {
+  Image,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native";
+import { Aurora, Glass } from "../components/Aurora";
+import { CardFrame } from "../components/CardFrame";
+import { GraderPicker } from "../components/GraderPicker";
+import { Icon } from "../components/icons";
+import { Button, PreviewChip } from "../components/ui";
+import {
+  confirmCapturedPhoto,
+  emptyCapture,
+  retakeCapturedPhoto,
+  reviewCapturedPhoto,
+} from "../lib/capture";
+import { SAMPLE_CARD, SAMPLE_CARD_BACK } from "../lib/fixtures";
+import { tapMedium, tapSuccess } from "../lib/haptics";
+import { useNightvaultInsets } from "../lib/insets";
+import { getDefaultGrader, setScanDraft } from "../lib/scan";
+import { useShotMode } from "../lib/shot";
+import { CARD_ASPECT, color, fontFamily } from "../lib/theme";
 
-type Side = "front" | "back";
+const GUIDES = ["centering", "corners", "edges", "surface"] as const;
+const GUIDE_TIPS: Record<(typeof GUIDES)[number], string> = {
+  centering: "Square to the card. Shoot from directly above.",
+  corners: "Keep all four corners inside the mint brackets.",
+  edges: "Edges in frame — out of the sleeve.",
+  surface: "Kill the glare. Tilt the phone slightly away from overhead lights.",
+};
 
 export default function ScanScreen() {
   const router = useRouter();
+  const shot = useShotMode();
+  const insets = useNightvaultInsets();
+  const { width, height } = useWindowDimensions();
   const camera = useRef<CameraView>(null);
   const [permission, requestPermission] = useCameraPermissions();
-  const [cardIndex, setCardIndex] = useState(0);
-  const [side, setSide] = useState<Side>("front");
-  const [frontUri, setFrontUri] = useState<string | null>(null);
-  const [backUri, setBackUri] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const card = SAMPLE_CARDS[cardIndex]!;
-  const tip = CAPTURE_TIPS[side === "front" ? 0 : 3];
+  const [cap, setCap] = useState(emptyCapture);
+  const { side, frontUri, backUri, reviewUri } = cap;
+  const [tipIndex, setTipIndex] = useState(0);
+  const [guideIndex, setGuideIndex] = useState(0);
+  const [grader, setGrader] = useState<GraderId>("PSA");
+  const [showGrader, setShowGrader] = useState(false);
 
-  async function take() {
-    const shot = await camera.current?.takePictureAsync({ quality: 0.8 });
-    if (!shot?.uri) return;
-    if (side === "front") {
-      setFrontUri(shot.uri);
-      setSide("back");
-    } else {
-      setBackUri(shot.uri);
-    }
-  }
+  useEffect(() => {
+    void getDefaultGrader().then(setGrader);
+  }, []);
 
-  async function pick() {
-    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.8 });
-    if (result.canceled || !result.assets[0]) return;
-    const uri = result.assets[0].uri;
-    if (side === "front") {
-      setFrontUri(uri);
-      setSide("back");
-    } else {
-      setBackUri(uri);
-    }
-  }
-
-  async function submit() {
-    if (!frontUri) {
-      setError("Photograph the front first.");
+  useEffect(() => {
+    if (shot) {
+      setGuideIndex(1);
       return;
     }
-    setBusy(true);
-    setError(null);
-    try {
-      const start = await api("/api/scans", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ action: "start", cardId: card.id }),
-      });
-      const started = (await start.json()) as { scan_id?: string };
-      const form = new FormData();
-      form.append("cardId", card.id);
-      if (started.scan_id) form.append("scanId", started.scan_id);
-      form.append("front", { uri: frontUri, name: "front.jpg", type: "image/jpeg" } as unknown as Blob);
-      if (backUri) {
-        form.append("back", { uri: backUri, name: "back.jpg", type: "image/jpeg" } as unknown as Blob);
-      }
-      const res = await api("/api/scans", { method: "POST", body: form });
-      const json = (await res.json()) as { id?: string; error?: string };
-      if (res.status === 402) {
-        router.push("/paywall");
-        return;
-      }
-      if (!res.ok || !json.id) {
-        setError(json.error ?? "Scan failed. Is the API running?");
-        return;
-      }
-      router.push(`/result/${json.id}`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Scan failed");
-    } finally {
-      setBusy(false);
+    const id = setInterval(() => {
+      setTipIndex((i) => (i + 1) % LIVE_CAPTURE_TIPS.length);
+      setGuideIndex((i) => (i + 1) % GUIDES.length);
+    }, 2600);
+    return () => clearInterval(id);
+  }, [shot]);
+
+  const liveCamera = permission?.granted && Platform.OS !== "web" && !shot && !reviewUri;
+  const mockSource = side === "front" ? SAMPLE_CARD : SAMPLE_CARD_BACK;
+  const guide = GUIDES[guideIndex] ?? "corners";
+  const glareTip = GUIDE_TIPS[guide] ?? GUIDE_TIPS.surface;
+
+  async function capture() {
+    await tapMedium();
+    if (!liveCamera) {
+      const src = Image.resolveAssetSource(side === "front" ? SAMPLE_CARD : SAMPLE_CARD_BACK);
+      if (!src?.uri) return;
+      setCap((s) => reviewCapturedPhoto(s, src.uri));
+      return;
     }
+    const shotPic = await camera.current?.takePictureAsync({ quality: 0.85 });
+    if (!shotPic?.uri) return;
+    setCap((s) => reviewCapturedPhoto(s, shotPic.uri));
+  }
+
+  async function pickFromLibrary() {
+    await tapMedium();
+    if (Platform.OS !== "web") {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ["images"],
+      quality: 0.85,
+      allowsMultipleSelection: false,
+    });
+    if (result.canceled || !result.assets[0]) return;
+    setCap((s) => reviewCapturedPhoto(s, result.assets[0]!.uri));
+  }
+
+  function confirm() {
+    void tapSuccess();
+    const result = confirmCapturedPhoto(cap);
+    setCap(result.state);
+    if (!result.draft) return;
+    setScanDraft({
+      cardId: "charizard-base-holo",
+      frontUri: result.draft.frontUri,
+      backUri: result.draft.backUri,
+      grader,
+    });
+    router.replace("/grading");
+  }
+
+  const displayUri = reviewUri ?? (side === "front" ? frontUri : backUri);
+  const frameImage = displayUri ? { uri: displayUri } : mockSource;
+
+  const topPad = insets.top;
+  const bottomPad = insets.bottom;
+  const headerHeight = topPad + 52;
+  const bottomHeight = 200 + bottomPad;
+  const previewH = Math.max(220, height - headerHeight - bottomHeight);
+  const maxFrameW = width - 48;
+  const maxFrameH = previewH - 80;
+  let frameWidth = Math.min(maxFrameW, 261);
+  if (frameWidth / CARD_ASPECT > maxFrameH) {
+    frameWidth = maxFrameH * CARD_ASPECT;
   }
 
   return (
-    <ScrollView style={styles.wrap} contentContainerStyle={{ paddingBottom: 40 }}>
-      <Text style={styles.kicker}>{side === "front" ? "STEP 1 · FRONT" : "STEP 2 · BACK"}</Text>
-      <Text style={styles.h1}>{card.name}</Text>
-      <Pressable
-        onPress={() => setCardIndex((i) => (i + 1) % SAMPLE_CARDS.length)}
-        style={styles.chip}
-      >
-        <Text style={styles.chipText}>
-          {card.year} {card.set} · tap to change sample card
-        </Text>
-      </Pressable>
+    <View style={styles.root}>
+      <LinearGradient
+        colors={["#070B18", "#0C101C", "#14101A"]}
+        locations={[0, 0.48, 1]}
+        style={StyleSheet.absoluteFill}
+      />
+      <Aurora variant="capture" />
+      {liveCamera ? <CameraView ref={camera} style={StyleSheet.absoluteFill} facing="back" /> : null}
 
-      <View style={styles.stage}>
-        {permission?.granted ? (
-          <CameraView ref={camera} style={StyleSheet.absoluteFill} facing="back" />
-        ) : (
-          <View style={[StyleSheet.absoluteFill, styles.perm]}>
-            <Text style={styles.lede}>Camera permission is needed, or pick from the library.</Text>
-            <Pressable style={styles.btn} onPress={() => void requestPermission()}>
-              <Text style={styles.btnText}>Allow camera</Text>
-            </Pressable>
+      <View style={[styles.header, { top: topPad + 4 }]}>
+        <Glass padded={false} intensity={50} style={styles.headerGlass}>
+          <Pressable
+            onPress={() => router.back()}
+            style={({ pressed }) => [styles.hdrBtn, pressed && { opacity: 0.7 }]}
+            accessibilityRole="button"
+          >
+            <Icon name="x" size={20} color={color.text} strokeWidth={2.2} />
+          </Pressable>
+          <View style={styles.steps}>
+            <Step n={1} label="Front" active={side === "front"} done={!!frontUri && side === "back"} />
+            <View style={styles.stepLine} />
+            <Step n={2} label="Back" active={side === "back"} done={!!backUri} />
           </View>
+          <View style={styles.hdrBtn} />
+        </Glass>
+      </View>
+
+      <View style={[styles.previewChip, { top: topPad + 70 }]}>
+        <PreviewChip>{PREVIEW_GRADE_LABEL}</PreviewChip>
+      </View>
+
+      <View style={[styles.detect, { top: topPad + 108 }]}>
+        <View style={styles.detectInner}>
+          <View style={styles.detectDot} />
+          <Text style={styles.detectText}>
+            {reviewUri ? "Looks square? Confirm or retake." : "Card detected · hold steady"}
+          </Text>
+        </View>
+      </View>
+
+      <View style={styles.stage} pointerEvents="none">
+        <CardFrame width={frameWidth} guides={shot ? "all" : guide}>
+          {liveCamera ? null : (
+            <View style={styles.cardPad}>
+              <Image source={frameImage} style={styles.cardImg} resizeMode="cover" />
+            </View>
+          )}
+        </CardFrame>
+      </View>
+
+      <View style={[styles.tipWrap, { bottom: 168 + bottomPad }]}>
+        <Glass padded={false} intensity={46} style={styles.tip}>
+          <View style={styles.tipIcon}>
+            <Icon name="sun" size={18} color={color.violetSoft} strokeWidth={2} />
+          </View>
+          <Text style={styles.tipText}>
+            <Text style={{ fontWeight: "600", color: "#fff" }}>
+              {guide === "surface" ? "Kill the glare. " : `${guide[0]!.toUpperCase()}${guide.slice(1)}. `}
+            </Text>
+            {guide === "surface" ? "Tilt the phone slightly away from overhead lights." : glareTip}
+          </Text>
+        </Glass>
+      </View>
+
+      {showGrader ? (
+        <View style={[styles.grader, { bottom: 130 + bottomPad }]}>
+          <GraderPicker value={grader} onChange={setGrader} compact />
+        </View>
+      ) : null}
+
+      <View style={[styles.bottom, { paddingBottom: bottomPad + 8 }]}>
+        {reviewUri ? (
+          <View style={styles.reviewRow}>
+            <Button label="Retake" variant="secondary" onPress={() => setCap((s) => retakeCapturedPhoto(s))} />
+            <Button label="Use photo" onPress={confirm} />
+          </View>
+        ) : (
+          <>
+            <Pressable
+              onPress={() => void pickFromLibrary()}
+              accessibilityRole="button"
+              accessibilityLabel={`Upload ${side} from library`}
+              style={({ pressed }) => [styles.library, pressed && { opacity: 0.75 }]}
+            >
+              <View style={styles.libraryIcon}>
+                <Icon name="photos" size={22} color="#fff" strokeWidth={2} />
+              </View>
+              <Text style={styles.libraryLabel} numberOfLines={2}>
+                Upload from library
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                if (!permission?.granted && Platform.OS !== "web" && !shot) {
+                  void requestPermission();
+                  return;
+                }
+                void capture();
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={`Capture ${side}`}
+              style={({ pressed }) => [styles.shutterOuter, pressed && { transform: [{ scale: 0.96 }] }]}
+            >
+              <View style={styles.shutterInner} />
+            </Pressable>
+          </>
         )}
-        <View style={styles.guides} pointerEvents="none" />
+        <Pressable
+          onPress={() => setShowGrader((v) => !v)}
+          style={({ pressed }) => [styles.infoBtn, pressed && { opacity: 0.75 }]}
+          accessibilityRole="button"
+          accessibilityLabel={`Grader ${grader}`}
+        >
+          <Icon name="info" size={22} color="#fff" strokeWidth={2} />
+        </Pressable>
       </View>
-
-      <Text style={styles.tip}>
-        {tip?.title}. {tip?.body}
-      </Text>
-      <Text style={styles.lede}>
-        Corners in the frame. Square to the card. Out of sleeve. Even light, no glare.
-      </Text>
-
-      <View style={styles.thumbs}>
-        <Thumb label="Front" uri={frontUri} active={side === "front"} onPress={() => setSide("front")} />
-        <Thumb label="Back" uri={backUri} active={side === "back"} onPress={() => setSide("back")} />
-      </View>
-
-      {error ? <Text style={styles.banner}>{error}</Text> : null}
-
-      <Pressable style={styles.btn} onPress={() => void take()}>
-        <Text style={styles.btnText}>Capture {side}</Text>
-      </Pressable>
-      <Pressable style={[styles.btn, styles.ghost]} onPress={() => void pick()}>
-        <Text style={styles.ghostText}>Pick from library</Text>
-      </Pressable>
-      <Pressable style={styles.btn} disabled={busy} onPress={() => void submit()}>
-        <Text style={styles.btnText}>{busy ? "Grading…" : "Get range"}</Text>
-      </Pressable>
-    </ScrollView>
+    </View>
   );
 }
 
-function Thumb({
-  label,
-  uri,
-  active,
-  onPress,
-}: {
-  label: string;
-  uri: string | null;
-  active: boolean;
-  onPress: () => void;
-}) {
+function Step({ n, label, active, done }: { n: number; label: string; active: boolean; done: boolean }) {
   return (
-    <Pressable onPress={onPress} style={[styles.thumb, active && styles.thumbActive]}>
-      {uri ? <Image source={{ uri }} style={styles.thumbImg} /> : <Text style={styles.lede}>{label}</Text>}
-    </Pressable>
+    <View style={[styles.step, (active || done) && styles.stepOn]}>
+      <View style={[styles.stepNum, (active || done) && styles.stepNumOn]}>
+        <Text style={[styles.stepNumText, (active || done) && styles.stepNumTextOn]}>{n}</Text>
+      </View>
+      <Text style={[styles.stepLabel, (active || done) && styles.stepLabelOn]}>{label}</Text>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  wrap: { flex: 1, backgroundColor: "#0c0d10", padding: 20 },
-  kicker: { color: "#d4b56a", letterSpacing: 2, fontSize: 12 },
-  h1: { color: "#f3efe4", fontSize: 28, marginTop: 6, fontFamily: "Georgia" },
-  chip: { marginTop: 8, marginBottom: 12 },
-  chipText: { color: "#9a9486" },
-  stage: {
-    height: 420,
-    borderRadius: 18,
-    overflow: "hidden",
-    backgroundColor: "#171920",
-  },
-  guides: {
+  root: { flex: 1, backgroundColor: color.bg },
+  header: {
     position: "absolute",
-    top: 24,
-    left: 28,
-    right: 28,
-    bottom: 24,
-    borderWidth: 1.5,
-    borderColor: "rgba(212,181,106,0.85)",
-    borderStyle: "dashed",
-    borderRadius: 12,
+    left: 16,
+    right: 16,
+    height: 52,
+    zIndex: 5,
   },
-  perm: { alignItems: "center", justifyContent: "center", padding: 16, gap: 12 },
-  tip: { color: "#f3efe4", marginTop: 16, fontSize: 16 },
-  lede: { color: "#9a9486", marginTop: 6 },
-  thumbs: { flexDirection: "row", gap: 12, marginVertical: 16 },
-  thumb: {
+  headerGlass: {
     flex: 1,
-    height: 88,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "#2c303a",
+    height: 52,
+    borderRadius: 18,
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  hdrBtn: { width: 52, alignItems: "center", justifyContent: "center" },
+  steps: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 },
+  stepLine: { width: 16, height: 2, backgroundColor: "rgba(255,255,255,0.25)", borderRadius: 2 },
+  step: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+    height: 32,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    backgroundColor: "rgba(255,255,255,0.08)",
+  },
+  stepOn: { backgroundColor: "rgba(61,245,181,0.14)" },
+  stepNum: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 1.5,
+    borderColor: "#C5CCE6",
     alignItems: "center",
     justifyContent: "center",
-    overflow: "hidden",
   },
-  thumbActive: { borderColor: "#d4b56a" },
-  thumbImg: { width: "100%", height: "100%" },
-  banner: { color: "#d4b56a", marginBottom: 8 },
-  btn: {
-    backgroundColor: "#d4b56a",
-    padding: 14,
-    borderRadius: 999,
+  stepNumOn: { backgroundColor: color.mint, borderColor: color.mint },
+  stepNumText: { fontSize: 11, fontWeight: "700", color: "#C5CCE6", fontFamily },
+  stepNumTextOn: { color: color.mintInk },
+  stepLabel: { fontSize: 14, fontWeight: "600", color: "#DDE2F5", fontFamily },
+  stepLabelOn: { color: color.mint },
+  previewChip: { position: "absolute", left: 0, right: 0, alignItems: "center", zIndex: 4 },
+  detect: { position: "absolute", left: 0, right: 0, alignItems: "center", zIndex: 4 },
+  detectInner: {
+    flexDirection: "row",
     alignItems: "center",
-    marginTop: 8,
+    gap: 8,
+    height: 30,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    backgroundColor: "rgba(3,20,13,0.75)",
+    borderWidth: 1,
+    borderColor: "rgba(61,245,181,0.45)",
   },
-  btnText: { color: "#1a1408", fontWeight: "700" },
-  ghost: { backgroundColor: "transparent", borderWidth: 1, borderColor: "#2c303a" },
-  ghostText: { color: "#f3efe4", fontWeight: "700" },
+  detectDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: color.mint,
+  },
+  detectText: { color: color.mint, fontSize: 13, fontWeight: "600", fontFamily },
+  stage: { flex: 1, alignItems: "center", justifyContent: "center", marginTop: 80 },
+  cardPad: { ...StyleSheet.absoluteFill, borderRadius: 12, overflow: "hidden", margin: 6 },
+  cardImg: { width: "100%", height: "100%" },
+  tipWrap: {
+    position: "absolute",
+    left: 24,
+    right: 24,
+  },
+  tip: {
+    padding: 12,
+    paddingHorizontal: 14,
+    borderRadius: 16,
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  tipIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: "rgba(143,124,255,0.18)",
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 12,
+  },
+  tipText: { flex: 1, fontSize: 13.5, lineHeight: 18, color: "#DDE2F5", fontFamily },
+  grader: { position: "absolute", left: 24, right: 24, zIndex: 6 },
+  bottom: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 24,
+  },
+  library: {
+    width: 88,
+    alignItems: "center",
+    gap: 6,
+  },
+  libraryIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: 14,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.28)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  libraryLabel: {
+    color: "#fff",
+    fontSize: 10,
+    fontWeight: "600",
+    textAlign: "center",
+    lineHeight: 12,
+    fontFamily,
+  },
+  shutterOuter: {
+    width: 84,
+    height: 84,
+    borderRadius: 42,
+    borderWidth: 4,
+    borderColor: "#fff",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  shutterInner: {
+    width: 66,
+    height: 66,
+    borderRadius: 33,
+    backgroundColor: "#3DF5B5",
+  },
+  infoBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  reviewRow: { flex: 1, flexDirection: "row", gap: 10, marginHorizontal: 12 },
 });

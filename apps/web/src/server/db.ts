@@ -12,12 +12,14 @@ CREATE TABLE IF NOT EXISTS users (
   device_id TEXT NOT NULL UNIQUE,
   plan TEXT NOT NULL DEFAULT 'free',
   plan_expires_at TEXT,
+  default_grader TEXT NOT NULL DEFAULT 'PSA',
   created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS scans (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL,
   card_id TEXT NOT NULL,
+  grader TEXT NOT NULL DEFAULT 'PSA',
   front_path TEXT NOT NULL,
   back_path TEXT,
   estimate_json TEXT NOT NULL,
@@ -78,8 +80,24 @@ export function openDb(databasePath: string): DbHandles {
   const sqlite = new Database(resolved);
   if (!memory) sqlite.pragma("journal_mode = WAL");
   sqlite.exec(DDL);
+  migrateColumns(sqlite);
   const db = drizzle(sqlite, { schema });
   return { db, sqlite, dataDir, uploadDir };
+}
+
+function hasColumn(sqlite: Database.Database, table: string, column: string): boolean {
+  const cols = sqlite.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+  return cols.some((row) => row.name === column);
+}
+
+/** Existing preview DBs created before multi-grader columns. */
+function migrateColumns(sqlite: Database.Database): void {
+  if (!hasColumn(sqlite, "users", "default_grader")) {
+    sqlite.exec(`ALTER TABLE users ADD COLUMN default_grader TEXT NOT NULL DEFAULT 'PSA'`);
+  }
+  if (!hasColumn(sqlite, "scans", "grader")) {
+    sqlite.exec(`ALTER TABLE scans ADD COLUMN grader TEXT NOT NULL DEFAULT 'PSA'`);
+  }
 }
 
 let defaultHandles: DbHandles | null = null;

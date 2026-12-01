@@ -7,36 +7,87 @@
     "icon": "./assets/icon.png",
     "scheme": "tencheck",
     "userInterfaceStyle": "dark",
-    "splash": {
-      "image": "./assets/splash-icon.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#0c0d10"
-    },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.tencheck.app",
       "buildNumber": "1",
+      "deploymentTarget": "16.4",
       "infoPlist": {
         "NSCameraUsageDescription": "TenCheck uses the camera to photograph the front and back of a card.",
-        "NSPhotoLibraryUsageDescription": "TenCheck can use a photo from your library if the camera is not available.",
-        "ITSAppUsesNonExemptEncryption": false
+        "NSPhotoLibraryUsageDescription": "TenCheck uses your photo library so you can upload front and back photos of cards you already took.",
+        "ITSAppUsesNonExemptEncryption": false,
+        "UIBackgroundModes": ["processing"],
+        "BGTaskSchedulerPermittedIdentifiers": ["com.expo.modules.backgroundtask.processing"]
       }
     },
     "android": {
       "package": "app.tencheck.preview",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#0c0d10"
+        "backgroundColor": "#070B18"
       },
       "permissions": ["CAMERA"]
     },
     "plugins": [
       "expo-router",
       "expo-camera",
-      "expo-image-picker"
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "TenCheck uses your photo library so you can upload front and back photos of cards you already took.",
+          "cameraPermission": "TenCheck uses the camera to photograph the front and back of a card."
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#070B18",
+          "image": "./assets/splash.png",
+          "resizeMode": "cover",
+          "enableFullScreenImage_legacy": true
+        }
+      ],
+      [
+        "expo-font",
+        {
+          "fonts": [
+            "./assets/fonts/Geist-Regular.ttf",
+            "./assets/fonts/Geist-Medium.ttf",
+            "./assets/fonts/Geist-SemiBold.ttf",
+            "./assets/fonts/GeistMono-Medium.ttf"
+          ]
+        }
+      ],
+      "expo-sqlite",
+      "expo-background-task",
+      "expo-secure-store",
+      "expo-sharing",
+      "expo-status-bar",
+      [
+        "expo-build-properties",
+        {
+          "ios": {
+            "deploymentTarget": "16.4"
+          }
+        }
+      ],
+      "./plugins/withIosMinDeploymentTarget"
     ],
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "favicon": "./assets/icon.png"
+    },
     "extra": {
-      "apiBaseUrl": "http://localhost:3000"
+      "brandAssets": {
+        "name": "Slab Ten",
+        "icon": "./assets/icon.png",
+        "adaptiveForeground": "./assets/adaptive-icon.png",
+        "mark": "./assets/brand/mark.png",
+        "vector": "./assets/brand/slab-ten.svg",
+        "lockup": "./assets/brand/lockup.png",
+        "splash": "./assets/splash.png"
+      }
     }
   }
 }
