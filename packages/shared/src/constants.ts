@@ -33,6 +33,9 @@ export const ANNUAL_SAVINGS_PERCENT = Math.round(
 
 export const STUB_MODEL_VERSION = "tencheck-stub-v0";
 export const VISION_MODEL_VERSION = "tencheck-vision-v0";
+export const HYBRID_MODEL_VERSION = "tencheck-hybrid-v1";
+/** Verified 2026-12-01 from https://ai.google.dev/gemini-api/docs/models — Gemini 3.8 Flash. */
+export const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
 export const GRADE_SCHEMA_VERSION = "tencheck-grade-v0" as const;
 
 export const LEGAL_GRADE_STEPS = [

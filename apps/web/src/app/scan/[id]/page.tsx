@@ -1,6 +1,6 @@
 "use client";
 
-import { DISCLAIMER, SAMPLE_PRICES_LABEL, displayValuesFor, type GraderId } from "@tencheck/shared";
+import { DISCLAIMER, PREVIEW_GRADE_LABEL, SAMPLE_PRICES_LABEL, STUB_MODEL_VERSION, displayValuesFor, type GraderId } from "@tencheck/shared";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -13,10 +13,32 @@ type ScanPayload = {
   photo_quality: string[];
   model_version: string;
   cost_usd: number;
+  company_predictions?: Record<
+    string,
+    {
+      grader: string;
+      engine_status?: "graded" | "retake" | "cannot_grade";
+      low?: number;
+      high?: number;
+      confidence?: number;
+      limiting_factors: string[];
+    }
+  >;
   estimate: {
     reshoot_required: boolean;
     subgrades: Record<string, { score: number; evidence: string }>;
     photo_quality: { capture_guidance?: string[]; summary: string };
+    company_predictions?: Record<
+      string,
+      {
+        grader: string;
+        engine_status?: "graded" | "retake" | "cannot_grade";
+        low?: number;
+        high?: number;
+        confidence?: number;
+        limiting_factors: string[];
+      }
+    >;
   };
   grader?: GraderId;
   card: {
@@ -109,6 +131,9 @@ export default function ResultPage() {
       <p className="kicker">{data.card.year} · {data.card.set}</p>
       <h1>{data.card.cardName}</h1>
       <p className="banner">{SAMPLE_PRICES_LABEL}</p>
+      {data.model_version.startsWith(STUB_MODEL_VERSION) ? (
+        <p className="banner">{PREVIEW_GRADE_LABEL}</p>
+      ) : null}
       <p className="tiny">{DISCLAIMER}</p>
 
       <section className="card" style={{ marginTop: 24 }}>
@@ -123,6 +148,22 @@ export default function ResultPage() {
         ) : null}
         {data.photo_quality.length ? (
           <p className="tiny">Photo flags: {data.photo_quality.join(", ")}</p>
+        ) : null}
+        {(data.company_predictions ?? data.estimate.company_predictions) ? (
+          <div className="math" style={{ marginTop: 16 }}>
+            {Object.values(data.company_predictions ?? data.estimate.company_predictions ?? {}).map((p) => (
+              <div key={p.grader}>
+                <span>{p.grader}</span>
+                <span>
+                  {p.engine_status === "cannot_grade"
+                    ? "cannot grade"
+                    : p.engine_status === "retake" || p.low == null || p.high == null
+                      ? "retake"
+                      : `${p.low}–${p.high} (${Math.round((p.confidence ?? 0) * 100)}%)`}
+                </span>
+              </div>
+            ))}
+          </div>
         ) : null}
       </section>
 

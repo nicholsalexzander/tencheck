@@ -1,0 +1,126 @@
+"""Findings schema, retake rules and algorithm description (all TenCheck design assumptions)."""
+from rules_common import SEV, D1, TENCHECK, prov
+
+DIAMOND = ["none", "very_slight", "slight", "moderate", "extremely_noticeable", "near_miscut", "miscut"]
+
+FINDINGS = {
+    "severity_scale": {
+        "order": SEV,
+        "definitions": {
+            "none": "Nothing visible in the zoomed evidence crop.",
+            "slight": "Visible only in the zoomed crop / under magnification; invisible at arm's length ('slightest', 'under magnification', 'close scrutiny').",
+            "minor": "Small but visible to the naked eye on a close look ('touch of wear', 'fuzzy', 'slight fraying', 'light scratch').",
+            "moderate": "Clearly visible at normal viewing ('dinged', 'very minor rounding', 'chipping', 'noticeable').",
+            "heavy": "Obvious and widespread ('rounded', 'heavy', 'heavier staining').",
+            "severe": "Extreme or destructive ('extreme rounding', edge-to-edge crease, missing stock).",
+        },
+        **prov("assumption", TENCHECK, D1, None, "TenCheck vocabulary the vision model reports; tune when labeled slabs exist."),
+    },
+    "centering": {
+        "fields": ["front_lr", "front_tb", "back_lr", "back_tb"],
+        "value": "number 50-100: larger-border share in percent (60 means 60/40)",
+        "face_value": "max(lr, tb) per face (PSA: 'the percent of difference at the most off-center part of the card')",
+        "per_axis": {"confidence": "0-1 border/frame detection confidence", "uncertainty_points": "number >= 0 (+/- measurement error)"},
+        "producer": "opencv only; the language model never measures centering",
+        "design_borderless": {"type": "bool", "confidence": "0-1",
+                              "rule": "if true with confidence >= 0.90 the centering cap is skipped and a note is emitted (open question for Alex)"},
+    },
+    "corners": {
+        "count": 4, "positions": ["top_left", "top_right", "bottom_left", "bottom_right"],
+        "item": {"position": "enum", "severity": "severity_scale", "type": "enum", "confidence": "0-1", "evidence_crop": "uri", "face_worst": "front|back"},
+        "types": ["none", "whitening", "fraying", "fuzzy", "ding", "rounding", "bend", "missing_piece"],
+        "note": "One item per corner = worst of front and back.",
+    },
+    "edges": {
+        "count": 4, "positions": ["top", "bottom", "left", "right"],
+        "item": {"position": "enum", "severity": "severity_scale", "type": "enum", "confidence": "0-1", "evidence_crop": "uri", "face_worst": "front|back"},
+        "types": ["none", "whitening", "roughness", "chipping", "notching", "ding", "tear"],
+    },
+    "surface": {
+        "item": {"type": "enum", "face": "front|back", "severity": "severity_scale", "count": "int >= 1", "confidence": "0-1", "evidence_crop": "uri"},
+        "types": ["print_spot", "print_line", "scratch", "scuff", "gloss_loss", "stain", "wax_stain", "crease", "dent", "writing",
+                  "focus_registration", "border_discoloration", "pitting", "missing_surface", "surface_break", "staple_hole", "tear", "warping"],
+        "crease_severity": {"minor": "light crease", "moderate": "moderate crease", "heavy": "heavy crease, not edge to edge",
+                            "severe": "edge-to-edge crease (if it breaks the surface ALSO report surface_break)"},
+        "scan_confidence": "surface_scan_confidence (0-1) per face is REQUIRED; an empty list means 'looked and saw nothing'.",
+    },
+    "cut": {"diamond_cut": DIAMOND, "confidence": "0-1"},
+    "flags": {"alteration_suspected": "{value: bool, confidence: 0-1} (trim, recolor, restoration, cleaning, pressed crease)",
+              "holder_present": "bool", "multiple_cards_or_slab": "bool", "card_category": "sports|non_sports|tcg"},
+    "photo_quality": {"per_image": ["face", "card_long_side_px", "native_px_per_mm", "blur_laplacian_var", "corner_blur_laplacian_var_min",
+                                    "glare_fraction", "glare_in_corner_or_border", "quad_detected", "quad_fit_residual_px",
+                                    "max_corner_angle_dev_deg", "rectified_aspect_error_pct", "frame_margin_pct", "occlusion"]},
+}
+
+_R = [
+    ("missing_face", "front or back image missing", None, "Back centering and reverse stains are graded by all three companies."),
+    ("holder", "flags.holder_present == true", True, "Sleeve/toploader hides edge wear and adds false scratches."),
+    ("multi", "flags.multiple_cards_or_slab == true", True, "One raw card per photo; slabs are out of domain."),
+    ("resolution", "card_long_side_px < threshold", 1600, "About 18 px/mm on an 88.9 mm card; below this corner fraying is not resolvable (rubric v0 section 6)."),
+    ("native_density", "native_px_per_mm < threshold in any corner/edge crop (no upscaling)", 18, "Zoomed crops must be native pixels."),
+    ("blur_global", "blur_laplacian_var < threshold (gray, rectified card resized to 1600 px long side)", 100, "Common OpenCV sharpness cutoff; tune on labeled photos."),
+    ("blur_corner", "corner_blur_laplacian_var_min < threshold", 60, "Every corner crop must be sharp."),
+    ("glare_global", "glare_fraction > threshold (pixels with HSV V>=250 and S<=25 inside the card quad)", 0.01, "Glare hides scratches and print lines."),
+    ("glare_critical", "glare_in_corner_or_border == true", True, "Glare on a corner or the border band makes corners or centering unmeasurable."),
+    ("quad", "quad_detected == false OR quad_fit_residual_px > threshold", 2.0, "Card outline must be found to rectify and measure."),
+    ("skew", "max_corner_angle_dev_deg > threshold (before rectification)", 8.0, "Strong keystone biases centering even after homography."),
+    ("aspect", "rectified_aspect_error_pct > threshold vs 63.5x88.9 mm", 1.5, "Bad rectification means bad centering."),
+    ("framing", "frame_margin_pct < threshold on any side", 2.0, "Edge chipping needs background visible around the card."),
+    ("occlusion", "occlusion == true", True, "Fingers or objects over the card."),
+    ("centering_confidence", "any centering axis confidence < threshold", 0.80, "Inner frame not reliably found."),
+    ("centering_uncertainty", "any centering axis uncertainty_points > threshold", 1.5, "Published lines are 5 points apart; more than 1.5 points of error makes the cap unreliable."),
+    ("finding_confidence", "any corner/edge/surface/cut/alteration finding confidence < threshold, or any surface_scan_confidence < threshold", 0.80,
+     "Engineer placeholder 0.80 CONFIRMED as the hard floor. Findings 0.80-0.89 are accepted but widen the range one severity each way."),
+    ("missing_finding", "fewer than 4 corners or 4 edges, any centering axis null, or surface_scan_confidence missing", None, "Never fill a gap with a guess."),
+    ("range_too_wide", "for the chosen grader, high - low > threshold", 1.0, "If uncertainty still spans more than one whole grade, ask for a better photo instead of reporting a guess."),
+]
+RETAKE = []
+for rid, cond, thr, reason in _R:
+    r = {"id": rid, "condition": cond, "threshold": thr, "reason": reason}
+    r.update(prov("assumption", TENCHECK, D1, None, "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."))
+    RETAKE.append(r)
+
+ALGORITHM = {
+    "summary": "Deterministic. The model reports findings only; this engine computes every grade. Same input => same output.",
+    "steps": [
+        "1. Run retake_rules (except range_too_wide). Any hit => {status:'retake', reasons:[...]}; no grade.",
+        "2. flags.alteration_suspected.value with confidence >= 0.80 => {status:'cannot_grade'}; no numeric grade, no N-code/AA asserted.",
+        "3. Face centering = max(lr, tb) per face.",
+        "4. Per attribute (centering, corners, edges, surface, cut), cap = the highest step in list order whose block passes (step 1 always passes as the floor).",
+        "5. Base = the highest step whose grade <= min(attribute caps) and that passes ALL attributes (weakest-attribute cap). "
+        "Where two steps share grade 10, the first in list order is the special label (Pristine / 10 PRI), else the second (Gem Mint / 10 GM).",
+        "6. Qualifiers (PSA MK, MC) attach; a qualified card never gets a half-point.",
+        "7. Half-points where half_grades.mode=='rule': base+0.5 iff unqualified, base in eligible_base_grades, centering beats the base step's "
+        "front_max (and back_max if not null) by >= centering_margin_points, and exactly one non-centering attribute fails base+1 while the rest pass base+1.",
+        "8. Range: point from findings as reported; high from optimistic findings; low from pessimistic findings. Then apply retake rule range_too_wide.",
+    ],
+    "block_pass": {
+        "centering": "face value <= front_max / back_max (null = no limit). card_category=='tcg' uses centering.tcg when present. "
+                     "Limits of 50 get + measurement_tolerance_points.",
+        "corners_edges": "every item severity <= max_severity; for each key k in max_counts, #items with severity >= k <= max_counts[k]; "
+                         "no item type in the step's forbidden_corner_types / forbidden_edge_types.",
+        "surface": "each item uses rule 'type@face' if present, else 'type', else 'default'; checked like corners with item.count as weight. "
+                   "groups[]: over items whose key is listed and severity >= min_severity: sum(count) <= max_items and #distinct keys <= max_types. "
+                   "Types in ignore_surface_types are skipped (they become qualifiers).",
+        "cut": "index(diamond_cut) <= index(cut.max) on diamond_cut_order (only when the step has a cut block).",
+    },
+    "range": {
+        "certain_confidence": 0.90,
+        "optimistic": "centering minus uncertainty_points, and minus approx_tolerance_points on steps with approximately:true; "
+                      "each finding with confidence < certain_confidence moved one severity lower.",
+        "pessimistic": "centering plus uncertainty_points; each finding with confidence < certain_confidence moved one severity higher.",
+        "approx_tolerance_points": 2.0,
+        "measurement_tolerance_points": 0.5,
+        **prov("assumption", TENCHECK, D1),
+    },
+    "confidence": {
+        "value": "min(all finding + centering confidences), x0.85 if low != high, x0.90 if any binding block is an assumption",
+        "labels": {"high": ">= 0.85", "medium": ">= 0.70", "low": "< 0.70"},
+        "unvalidated_cap": "While a grader has n < 30 official labels scored, the label is capped at 'medium' and validated:false is output.",
+        **prov("assumption", TENCHECK, D1),
+    },
+    "output": {"status": "graded|retake|cannot_grade", "grader": "psa|sgc|cgc", "grade": "number", "label": "string",
+               "range": {"low": "number", "high": "number", "confidence": "0-1", "confidence_label": "high|medium|low"},
+               "caps": "per-attribute cap grade with the step's source_url and status", "qualifiers": "list", "validated": False,
+               "disclaimer": "Not a PSA, CGC or SGC grade. Not affiliated with PSA/Collectors, CGC or SGC."},
+}

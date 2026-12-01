@@ -12,19 +12,19 @@ export type GradeOutput = {
   estimate: GradeEstimate;
   modelVersion: string;
   costUsd: number;
+  promptTokens?: number;
+  completionTokens?: number;
 };
 
 export interface GradingProvider {
-  readonly id: "stub" | "vision";
+  readonly id: "stub" | "hybrid";
   grade(input: GradeInput): Promise<GradeOutput>;
 }
 
-export function selectGradingProvider(): "stub" | "vision" {
+export function selectGradingProvider(): "stub" | "hybrid" {
   const explicit = process.env.GRADING_PROVIDER?.trim().toLowerCase();
-  if (explicit === "vision") return "vision";
+  if (explicit === "hybrid") return "hybrid";
   if (explicit === "stub") return "stub";
-  if (process.env.TENCHECK_VISION_API_KEY || process.env.OPENAI_API_KEY) {
-    return "vision";
-  }
+  if (process.env.GEMINI_API_KEY?.trim()) return "hybrid";
   return "stub";
 }

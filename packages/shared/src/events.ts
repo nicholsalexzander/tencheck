@@ -28,6 +28,8 @@ export type ScanCompletedProps = {
   confidence: number;
   reshoot_required: boolean;
   grader?: string;
+  prompt_tokens?: number;
+  completion_tokens?: number;
 };
 
 /** Extra props required on sandbox_purchase_completed. */

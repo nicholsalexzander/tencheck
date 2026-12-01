@@ -1,0 +1,295 @@
+/**
+ * Port of grading-eval/rules/test_grade_rules.py golden cases.
+ * The Python file remains the Grading Lead's source of truth and runs in CI.
+ */
+import { describe, expect, it } from "vitest";
+import { GRADE_RULES, parseGradeRules } from "./grade-rules";
+import { defaultFindings, passingPhoto, type GradeFindings } from "./findings";
+import { RULES_ENGINE, evaluateFindings } from "./engine";
+import bundled from "./grade-rules.json";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+function clean(front = 50.3, back = 50.4, conf = 0.95): GradeFindings {
+  const ax = (v: number) => ({ value: v, confidence: 0.95, uncertainty_points: 0.3 });
+  return defaultFindings({
+    centering: {
+      front_lr: ax(front),
+      front_tb: ax(50.1),
+      back_lr: ax(back),
+      back_tb: ax(50.2),
+    },
+    corners: (["top_left", "top_right", "bottom_left", "bottom_right"] as const).map((position) => ({
+      position,
+      severity: "none",
+      type: "none",
+      confidence: conf,
+    })),
+    edges: (["top", "bottom", "left", "right"] as const).map((position) => ({
+      position,
+      severity: "none",
+      type: "none",
+      confidence: conf,
+    })),
+    surface: [],
+    surface_scan_confidence: { front: conf, back: conf },
+    cut: { diamond_cut: "none", confidence: conf },
+  });
+}
+
+function G(grader: "psa" | "cgc" | "sgc", f: GradeFindings) {
+  return RULES_ENGINE.grade(grader, f);
+}
+
+describe("grade-rules.json 1.0.0", () => {
+  it("validates at load and matches the Grading Lead drop path", () => {
+    const parsed = parseGradeRules(bundled);
+    expect(parsed.schema_version).toBe("grade-rules/1.0.0");
+    const here = dirname(fileURLToPath(import.meta.url));
+    const leadPath = join(here, "../../../../grading-eval/rules/grade-rules.json");
+    const lead = JSON.parse(readFileSync(leadPath, "utf8")) as typeof bundled;
+    expect(bundled).toEqual(lead);
+  });
+
+  it("has the Lead top-level keys", () => {
+    for (const k of [
+      "schema_version",
+      "generated_date",
+      "binding_rule",
+      "status_semantics",
+      "severity_order",
+      "diamond_cut_order",
+      "findings_schema",
+      "retake_rules",
+      "graders",
+      "algorithm",
+      "disclaimer",
+    ]) {
+      expect(k in GRADE_RULES).toBe(true);
+    }
+    expect(GRADE_RULES.disclaimer).toMatch(/Not affiliated with PSA\/Collectors, CGC or SGC/);
+    expect(GRADE_RULES.retake_rules.find((r) => r.id === "finding_confidence")?.threshold).toBe(0.8);
+  });
+
+  it("never uses Gold Label and keeps Perfect 10 unassignable", () => {
+    for (const g of Object.values(GRADE_RULES.graders)) {
+      for (const s of g.steps) {
+        expect(s.label).not.toMatch(/Gold/);
+        expect(s.label).not.toMatch(/Perfect/);
+      }
+    }
+    expect(GRADE_RULES.graders.psa.numeric_steps).not.toContain(9.5);
+    expect(GRADE_RULES.graders.psa.half_grades.no_9_5).toBe(true);
+  });
+
+  it("keeps published centering values", () => {
+    const psa = Object.fromEntries(GRADE_RULES.graders.psa.steps.map((s) => [s.grade, s.centering]));
+    expect([psa[10]?.front_max, psa[10]?.back_max]).toEqual([55, 75]);
+    expect([psa[9]?.front_max, psa[9]?.back_max]).toEqual([60, 90]);
+    const cgc = Object.fromEntries(GRADE_RULES.graders.cgc.steps.map((s) => [s.label, s.centering]));
+    expect([cgc["Gem Mint 10"]?.front_max, cgc["Gem Mint 10"]?.back_max]).toEqual([55, 75]);
+    expect(cgc["Mint 9"]?.status).toBe("published");
+    const sgc = Object.fromEntries(
+      GRADE_RULES.graders.sgc.steps.filter((s) => s.grade !== 10).map((s) => [s.grade, s.centering.front_max]),
+    );
+    expect([9, 8, 7, 6, 5, 4, 3, 2, 1.5].map((g) => sgc[g])).toEqual([60, 65, 70, 75, 80, 85, 90, 90, 90]);
+  });
+
+  it("marks SGC centering as interpretation/front-only except 10 PRI", () => {
+    for (const s of GRADE_RULES.graders.sgc.steps) {
+      expect(s.centering.interpretation).toBe(true);
+      if (!s.label.startsWith("10 PRI")) expect(s.centering.back_max).toBeNull();
+    }
+  });
+});
+
+describe("golden findings (port of test_grade_rules.py)", () => {
+  function assertGrade(f: GradeFindings, expectMap: Record<string, [number, string]>) {
+    for (const [grader, [grade, labelStart]] of Object.entries(expectMap)) {
+      const out = G(grader as "psa" | "cgc" | "sgc", f);
+      expect(out.status, JSON.stringify(out)).toBe("graded");
+      expect(out.grade, JSON.stringify(out)).toBe(grade);
+      expect(out.label?.startsWith(labelStart), `${out.label} vs ${labelStart}`).toBe(true);
+      expect(out.range!.low).toBeLessThanOrEqual(out.grade!);
+      expect(out.range!.high).toBeGreaterThanOrEqual(out.grade!);
+      expect(out.validated).toBe(false);
+    }
+  }
+
+  it("flawless 50/50", () => {
+    assertGrade(clean(), {
+      psa: [10, "GEM-MT 10"],
+      cgc: [10, "Pristine 10"],
+      sgc: [10, "10 PRI"],
+    });
+  });
+
+  it("54/46 clean is gem not pristine", () => {
+    assertGrade(clean(54, 70), {
+      psa: [10, "GEM-MT 10"],
+      cgc: [10, "Gem Mint 10"],
+      sgc: [10, "10 GM"],
+    });
+  });
+
+  it("back 80/20", () => {
+    assertGrade(clean(52, 80), {
+      psa: [9, "MINT 9"],
+      cgc: [9, "Mint 9"],
+      sgc: [10, "10 GM"],
+    });
+  });
+
+  it("front 58", () => {
+    assertGrade(clean(58, 60), {
+      psa: [9, "MINT 9"],
+      cgc: [9, "Mint 9"],
+      sgc: [9, "9 Mint"],
+    });
+  });
+
+  it("two slight corners", () => {
+    const f = clean(52, 55);
+    f.corners[0]!.severity = "slight";
+    f.corners[0]!.type = "whitening";
+    f.corners[1]!.severity = "slight";
+    f.corners[1]!.type = "whitening";
+    assertGrade(f, {
+      psa: [8.5, "NM-MT 8"],
+      cgc: [10, "Gem Mint 10"],
+      sgc: [9.5, "9.5"],
+    });
+  });
+
+  it("light crease", () => {
+    const f = clean(52, 55);
+    f.surface.push({ type: "crease", face: "front", severity: "minor", count: 1, confidence: 0.93 });
+    assertGrade(f, {
+      psa: [4.5, "VG-EX 4"],
+      cgc: [4.5, "VG/Ex+"],
+      sgc: [4.5, "4 VG/EX"],
+    });
+  });
+
+  it("PSA MK qualifier, no half", () => {
+    const f = clean(52, 55);
+    f.surface.push({ type: "writing", face: "back", severity: "minor", count: 1, confidence: 0.93 });
+    const out = G("psa", f);
+    expect([out.grade, out.qualifiers]).toEqual([10, ["MK"]]);
+    expect(G("cgc", f).grade).toBe(2.5);
+  });
+
+  it("off-center front 72", () => {
+    assertGrade(clean(72, 60), {
+      psa: [6, "EX-MT 6"],
+      cgc: [6.5, "Ex/NM+ 6.5"],
+      sgc: [6, "6 EX/NM"],
+    });
+  });
+
+  it("missing corner piece is poor", () => {
+    const f = clean();
+    f.corners[0]!.severity = "severe";
+    f.corners[0]!.type = "missing_piece";
+    assertGrade(f, {
+      psa: [1, "PR 1"],
+      cgc: [1, "Poor 1"],
+      sgc: [1, "1 Poor"],
+    });
+  });
+
+  it("centering uncertainty widens range", () => {
+    const f = clean(59.5, 60);
+    f.centering.front_lr.uncertainty_points = 0.8;
+    const out = G("psa", f);
+    expect([out.grade, out.range?.low, out.range?.high]).toEqual([9, 8, 9]);
+    expect(out.range?.confidence_label).not.toBe("high");
+  });
+
+  it("uncertain corner on a PSA 10 asks for a retake", () => {
+    const f = clean(54, 70);
+    f.corners[0]!.confidence = 0.85;
+    const out = G("psa", f);
+    expect([out.status, out.reasons]).toEqual(["retake", ["range_too_wide"]]);
+    expect(G("cgc", f).grade).toBe(10);
+  });
+
+  it("retake rules fire without emitting a grade", () => {
+    const cases: Record<string, (f: GradeFindings) => void> = {
+      finding_confidence: (f) => {
+        f.corners[2]!.confidence = 0.79;
+      },
+      blur_corner: (f) => {
+        f.photo_quality[0]!.corner_blur_laplacian_var_min = 20;
+      },
+      holder: (f) => {
+        f.flags.holder_present = true;
+      },
+      glare_critical: (f) => {
+        f.photo_quality[1]!.glare_in_corner_or_border = true;
+      },
+      skew: (f) => {
+        f.photo_quality[0]!.max_corner_angle_dev_deg = 12;
+      },
+      centering_uncertainty: (f) => {
+        f.centering.front_lr.uncertainty_points = 3;
+      },
+      missing_face: (f) => {
+        f.photo_quality.pop();
+      },
+      missing_finding: (f) => {
+        f.edges.pop();
+      },
+    };
+    for (const [reason, mut] of Object.entries(cases)) {
+      for (const grader of ["psa", "cgc", "sgc"] as const) {
+        const f = clean();
+        mut(f);
+        const out = G(grader, f);
+        expect(out.status, `${reason} ${grader}`).toBe("retake");
+        expect(out.reasons, `${reason} ${grader}`).toContain(reason);
+        expect(out).not.toHaveProperty("grade");
+      }
+    }
+  });
+
+  it("alteration returns cannot_grade", () => {
+    const f = clean();
+    f.flags.alteration_suspected = { value: true, confidence: 0.9 };
+    expect(G("psa", f).status).toBe("cannot_grade");
+  });
+
+  it("TCG uses CGC tcg centering", () => {
+    const f = clean(62, 60);
+    f.flags.card_category = "tcg";
+    expect(G("cgc", f).grade).toBe(8.5);
+  });
+
+  it("is deterministic", () => {
+    const f = clean(57, 72);
+    f.surface.push({ type: "print_spot", face: "front", severity: "slight", count: 2, confidence: 0.88 });
+    const outs = new Set(
+      Array.from({ length: 5 }, () => JSON.stringify(G("psa", structuredClone(f)))),
+    );
+    expect(outs.size).toBe(1);
+  });
+
+  it("evaluateFindings exposes {low,high,confidence} per company plus limiting factors", () => {
+    const result = evaluateFindings(clean(58, 60));
+    expect(result.predictions.PSA.engine_status).toBe("graded");
+    expect(result.predictions.PSA).toMatchObject({ low: 9, high: 9 });
+    expect(result.predictions.PSA.limiting_factors.length).toBeGreaterThan(0);
+    expect(result.predictions.PSA.confidence).toBeLessThan(1);
+  });
+});
+
+describe("passingPhoto helper", () => {
+  it("meets the published retake floors", () => {
+    const p = passingPhoto("front");
+    expect(p.card_long_side_px).toBeGreaterThanOrEqual(1600);
+    expect(p.blur_laplacian_var).toBeGreaterThanOrEqual(100);
+    expect(p.corner_blur_laplacian_var_min).toBeGreaterThanOrEqual(60);
+    expect(p.glare_fraction).toBeLessThanOrEqual(0.01);
+  });
+});

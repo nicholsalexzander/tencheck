@@ -135,6 +135,35 @@ export const gradeEstimateSchema = z
       .optional(),
     reshoot_required: z.boolean(),
     evidence_summary: z.string().optional(),
+    retake_reasons: z.array(z.string()).optional(),
+    limiting_factors: z.array(z.string()).optional(),
+    company_predictions: z
+      .record(
+        z.string(),
+        z.object({
+          grader: z.enum(["PSA", "CGC", "SGC"]),
+          engine_status: z.enum(["graded", "retake", "cannot_grade"]),
+          low: z.number().optional(),
+          high: z.number().optional(),
+          confidence: z.number().min(0).max(0.99).optional(),
+          confidence_label: z.enum(["high", "medium", "low"]).optional(),
+          label: z.string().optional(),
+          label_low: z.string().optional(),
+          label_high: z.string().optional(),
+          point_grade: z.number().optional(),
+          tier_low: z.enum(["standard", "pristine"]).optional(),
+          tier_high: z.enum(["standard", "pristine"]).optional(),
+          limiting_attribute: limitingAttributeSchema,
+          limiting_factors: z.array(z.string()),
+          status: z.enum(["published", "assumption", "mixed"]),
+          reasons: z.array(z.string()).optional(),
+          qualifiers: z.array(z.string()).optional(),
+          caps: z.record(z.string(), z.number()).optional(),
+          binding: z.array(z.string()).optional(),
+          validated: z.boolean().optional(),
+        }),
+      )
+      .optional(),
   })
   .strict()
   .superRefine((value, ctx) => {
@@ -207,12 +236,19 @@ export function photoQualityFlags(estimate: GradeEstimate): PhotoQualityFlag[] {
   return flags;
 }
 
-/** Product UI grade object derived from the rubric estimate. */
-export function uiGrade(estimate: GradeEstimate): {
+/** Product UI grade object derived from the rubric estimate (or the selected company's prediction). */
+export function uiGrade(
+  estimate: GradeEstimate,
+  grader?: string,
+): {
   low: number;
   high: number;
   confidence: number;
 } {
+  const pred = grader ? estimate.company_predictions?.[grader] : undefined;
+  if (pred?.engine_status === "graded" && pred.low != null && pred.high != null && pred.confidence != null) {
+    return { low: pred.low, high: pred.high, confidence: pred.confidence };
+  }
   return {
     low: estimate.grade_range.low,
     high: estimate.grade_range.high,

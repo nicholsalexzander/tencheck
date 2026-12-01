@@ -1,0 +1,254 @@
+#!/usr/bin/env python3
+"""Validator + golden tests for grade-rules.json.  Run: python3 test_grade_rules.py -v"""
+import copy, json, os, re, unittest
+from rules_engine import Engine, load
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+RULES = load()
+E = Engine(RULES)
+DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def provenance_objects(rules):
+    """Yield (path, obj) for every object that is a threshold and must carry provenance."""
+    yield "findings_schema.severity_scale", rules["findings_schema"]["severity_scale"]
+    for r in rules["retake_rules"]:
+        yield f"retake_rules.{r['id']}", r
+    yield "algorithm.range", rules["algorithm"]["range"]
+    yield "algorithm.confidence", rules["algorithm"]["confidence"]
+    for gk, g in rules["graders"].items():
+        yield f"{gk}.half_grades", g["half_grades"]
+        for q in g["qualifiers"]:
+            yield f"{gk}.qualifier.{q['code']}", q
+        for sg in g["special_grades"]:
+            yield f"{gk}.special.{sg['key']}", sg
+        for s in g["steps"]:
+            for attr in ("centering", "corners", "edges", "surface", "cut"):
+                if attr in s:
+                    yield f"{gk}.{s['label']}.{attr}", s[attr]
+            if "tcg" in s["centering"]:
+                yield f"{gk}.{s['label']}.centering.tcg", s["centering"]["tcg"]
+
+
+class Validate(unittest.TestCase):
+    def test_top_level(self):
+        for k in ("schema_version", "generated_date", "findings_schema", "retake_rules", "graders", "algorithm", "severity_order", "diamond_cut_order"):
+            self.assertIn(k, RULES)
+        self.assertEqual(set(RULES["graders"]), {"psa", "cgc", "sgc"})
+        self.assertIn("Not affiliated with PSA/Collectors, CGC or SGC", RULES["disclaimer"])
+
+    def test_every_threshold_has_provenance(self):
+        n = 0
+        for path, o in provenance_objects(RULES):
+            n += 1
+            with self.subTest(path=path):
+                self.assertIn(o.get("status"), ("published", "assumption"))
+                self.assertIs(o.get("interpretation"), o["status"] == "assumption")
+                self.assertTrue(o.get("source_url"))
+                self.assertRegex(o.get("checked_date", ""), DATE)
+        self.assertGreater(n, 200)
+
+    def test_enums_and_numbers(self):
+        sev = RULES["severity_order"]; cuts = RULES["diamond_cut_order"]
+        fs = RULES["findings_schema"]
+        stypes = set(fs["surface"]["types"])
+        def lim(l, where):
+            self.assertIn(l["max_severity"], sev, where)
+            for k, v in l["max_counts"].items():
+                self.assertIn(k, sev, where); self.assertIsInstance(v, int, where)
+        for gk, g in RULES["graders"].items():
+            for s in g["steps"]:
+                w = f"{gk}:{s['label']}"
+                self.assertIn(s["grade"], g["numeric_steps"], w)
+                c = s["centering"]
+                for f in ("front_max", "back_max"):
+                    self.assertTrue(c[f] is None or (isinstance(c[f], (int, float)) and 50 <= c[f] <= 100), w)
+                lim(s["corners"], w); lim(s["edges"], w); lim(s["surface"]["default"], w)
+                for key, l in s["surface"]["rules"].items():
+                    self.assertIn(key.split("@")[0], stypes, w); lim(l, w)
+                    if "@" in key: self.assertIn(key.split("@")[1], ("front", "back"), w)
+                for grp in s["surface"]["groups"]:
+                    for t in grp["types"]:
+                        self.assertIn(t.split("@")[0], stypes, w)
+                if "cut" in s:
+                    self.assertIn(s["cut"]["max"], cuts, w)
+                for t in s.get("forbidden_corner_types", []):
+                    self.assertIn(t, fs["corners"]["types"])
+
+    def test_sgc_centering_front_only_interpretation(self):
+        for s in RULES["graders"]["sgc"]["steps"]:
+            c = s["centering"]
+            self.assertIs(c["interpretation"], True, s["label"])
+            if s["label"].startswith("10 PRI"):
+                continue
+            self.assertIsNone(c["back_max"], s["label"])
+
+    def test_published_centering_values(self):
+        psa = {s["grade"]: s["centering"] for s in RULES["graders"]["psa"]["steps"]}
+        self.assertEqual((psa[10]["front_max"], psa[10]["back_max"]), (55, 75))
+        self.assertEqual((psa[9]["front_max"], psa[9]["back_max"]), (60, 90))
+        self.assertEqual((psa[6]["front_max"], psa[5]["front_max"], psa[3]["front_max"]), (80, 85, 90))
+        cgc = {s["label"]: s["centering"] for s in RULES["graders"]["cgc"]["steps"]}
+        self.assertEqual((cgc["Gem Mint 10"]["front_max"], cgc["Gem Mint 10"]["back_max"]), (55, 75))
+        self.assertEqual((cgc["Mint 9"]["front_max"], cgc["Mint 9"]["back_max"], cgc["Mint 9"]["status"]), (60, 90, "published"))
+        sgc = {s["grade"]: s["centering"]["front_max"] for s in RULES["graders"]["sgc"]["steps"] if s["grade"] != 10}
+        self.assertEqual([sgc[g] for g in (9, 8, 7, 6, 5, 4, 3, 2, 1.5)], [60, 65, 70, 75, 80, 85, 90, 90, 90])
+
+    def test_no_forbidden_labels(self):
+        for g in RULES["graders"].values():
+            for s in g["steps"]:
+                self.assertNotIn("Gold", s["label"]); self.assertNotIn("Perfect", s["label"])
+        self.assertNotIn(9.5, RULES["graders"]["psa"]["numeric_steps"])
+        self.assertTrue(RULES["graders"]["psa"]["half_grades"]["no_9_5"])
+
+    def test_retake_floor(self):
+        r = {x["id"]: x["threshold"] for x in RULES["retake_rules"]}
+        self.assertEqual(r["finding_confidence"], 0.80)
+
+
+# ---------------- golden findings ----------------
+def photo(face):
+    return {"face": face, "card_long_side_px": 2400, "native_px_per_mm": 27, "blur_laplacian_var": 220, "corner_blur_laplacian_var_min": 150,
+            "glare_fraction": 0.002, "glare_in_corner_or_border": False, "quad_detected": True, "quad_fit_residual_px": 0.8,
+            "max_corner_angle_dev_deg": 2.0, "rectified_aspect_error_pct": 0.4, "frame_margin_pct": 5.0, "occlusion": False}
+
+
+def clean(front=50.3, back=50.4, conf=0.95):
+    ax = lambda v: {"value": v, "confidence": 0.95, "uncertainty_points": 0.3}
+    return {
+        "centering": {"front_lr": ax(front), "front_tb": ax(50.1), "back_lr": ax(back), "back_tb": ax(50.2)},
+        "corners": [{"position": p, "severity": "none", "type": "none", "confidence": conf} for p in ("top_left", "top_right", "bottom_left", "bottom_right")],
+        "edges": [{"position": p, "severity": "none", "type": "none", "confidence": conf} for p in ("top", "bottom", "left", "right")],
+        "surface": [], "surface_scan_confidence": {"front": conf, "back": conf},
+        "cut": {"diamond_cut": "none", "confidence": conf},
+        "flags": {"holder_present": False, "multiple_cards_or_slab": False, "card_category": "sports",
+                  "alteration_suspected": {"value": False, "confidence": 0.95}},
+        "photo_quality": [photo("front"), photo("back")],
+    }
+
+
+def G(grader, f):
+    return E.grade(grader, f)
+
+
+class Golden(unittest.TestCase):
+    def assertGrade(self, f, expect):
+        for grader, (grade, label_start) in expect.items():
+            out = G(grader, f)
+            with self.subTest(grader=grader):
+                self.assertEqual(out["status"], "graded", out)
+                self.assertEqual(out["grade"], grade, out)
+                self.assertTrue(out["label"].startswith(label_start), out)
+                self.assertLessEqual(out["range"]["low"], out["grade"]); self.assertGreaterEqual(out["range"]["high"], out["grade"])
+                self.assertFalse(out["validated"])
+
+    def test_flawless_50_50(self):
+        self.assertGrade(clean(), {"psa": (10, "GEM-MT 10"), "cgc": (10, "Pristine 10"), "sgc": (10, "10 PRI")})
+
+    def test_54_46_clean_is_gem_not_pristine(self):
+        self.assertGrade(clean(front=54, back=70), {"psa": (10, "GEM-MT 10"), "cgc": (10, "Gem Mint 10"), "sgc": (10, "10 GM")})
+
+    def test_back_80_20(self):
+        # PSA/CGC enforce a 75/25 back for 10; CGC 9.5 inherits 75/25 (assumption) -> 9; SGC enforces front only (interpretation) -> 10 GM
+        f = clean(front=52, back=80)
+        self.assertGrade(f, {"psa": (9, "MINT 9"), "cgc": (9, "Mint 9"), "sgc": (10, "10 GM")})
+
+    def test_front_58(self):
+        self.assertGrade(clean(front=58, back=60), {"psa": (9, "MINT 9"), "cgc": (9, "Mint 9"), "sgc": (9, "9 Mint")})
+
+    def test_two_slight_corners(self):
+        f = clean(front=52, back=55)
+        for i in (0, 1):
+            f["corners"][i].update(severity="slight", type="whitening")
+        self.assertGrade(f, {"psa": (8.5, "NM-MT 8"), "cgc": (10, "Gem Mint 10"), "sgc": (9.5, "9.5")})
+
+    def test_light_crease(self):
+        f = clean(front=52, back=55)
+        f["surface"].append({"type": "crease", "face": "front", "severity": "minor", "count": 1, "confidence": 0.93})
+        self.assertGrade(f, {"psa": (4.5, "VG-EX 4"), "cgc": (4.5, "VG/Ex+"), "sgc": (4.5, "4 VG/EX")})
+
+    def test_psa_mk_qualifier_no_half(self):
+        f = clean(front=52, back=55)
+        f["surface"].append({"type": "writing", "face": "back", "severity": "minor", "count": 1, "confidence": 0.93})
+        out = G("psa", f)
+        self.assertEqual((out["grade"], out["qualifiers"]), (10, ["MK"]))
+        self.assertEqual(G("cgc", f)["grade"], 2.5)
+
+    def test_off_center_front_72(self):
+        # CGC 6.5 has no published ratio and inherits 6's 75/25 (assumption) -> 6.5
+        self.assertGrade(clean(front=72, back=60), {"psa": (6, "EX-MT 6"), "cgc": (6.5, "Ex/NM+ 6.5"), "sgc": (6, "6 EX/NM")})
+
+    def test_missing_corner_piece_is_poor(self):
+        f = clean()
+        f["corners"][0].update(severity="severe", type="missing_piece")
+        self.assertGrade(f, {"psa": (1, "PR 1"), "cgc": (1, "Poor 1"), "sgc": (1, "1 Poor")})
+
+    def test_centering_uncertainty_widens_range(self):
+        f = clean(front=59.5, back=60)
+        f["centering"]["front_lr"]["uncertainty_points"] = 0.8
+        out = G("psa", f)
+        self.assertEqual((out["grade"], out["range"]["low"], out["range"]["high"]), (9, 8, 9))
+        self.assertNotEqual(out["range"]["confidence_label"], "high")
+
+    def test_uncertain_corner_on_a_psa_10_asks_for_retake(self):
+        # conf 0.85 (< certain 0.90) -> pessimistic 'slight' -> PSA 8; range 8-10 spans > 1 grade -> retake, never a guess
+        f = clean(front=54, back=70)
+        f["corners"][0].update(confidence=0.85)
+        out = G("psa", f)
+        self.assertEqual((out["status"], out["reasons"]), ("retake", ["range_too_wide"]))
+        self.assertEqual(G("cgc", f)["grade"], 10)   # CGC Gem Mint tolerates slight corners under 10x
+
+    def test_retakes(self):
+        cases = {
+            "finding_confidence": lambda f: f["corners"][2].update(confidence=0.79),
+            "blur_corner": lambda f: f["photo_quality"][0].update(corner_blur_laplacian_var_min=20),
+            "holder": lambda f: f["flags"].update(holder_present=True),
+            "glare_critical": lambda f: f["photo_quality"][1].update(glare_in_corner_or_border=True),
+            "skew": lambda f: f["photo_quality"][0].update(max_corner_angle_dev_deg=12),
+            "centering_uncertainty": lambda f: f["centering"]["front_lr"].update(uncertainty_points=3),
+            "missing_face": lambda f: f["photo_quality"].pop(),
+            "missing_finding": lambda f: f["edges"].pop(),
+        }
+        for reason, mut in cases.items():
+            f = clean(); mut(f)
+            for grader in ("psa", "cgc", "sgc"):
+                with self.subTest(reason=reason, grader=grader):
+                    out = G(grader, f)
+                    self.assertEqual(out["status"], "retake", out)
+                    self.assertIn(reason, out["reasons"])
+                    self.assertNotIn("grade", out)
+
+    def test_alteration_cannot_grade(self):
+        f = clean(); f["flags"]["alteration_suspected"] = {"value": True, "confidence": 0.9}
+        self.assertEqual(G("psa", f)["status"], "cannot_grade")
+
+    def test_tcg_uses_cgc_tcg_centering(self):
+        f = clean(front=62, back=60); f["flags"]["card_category"] = "tcg"
+        self.assertEqual(G("cgc", f)["grade"], 8.5)
+
+    def test_deterministic(self):
+        f = clean(front=57, back=72); f["surface"].append({"type": "print_spot", "face": "front", "severity": "slight", "count": 2, "confidence": 0.88})
+        outs = {json.dumps(G(g, copy.deepcopy(f)), sort_keys=True) for g in ("psa",) for _ in range(5)}
+        self.assertEqual(len(outs), 1)
+
+
+def monotonic_warnings():
+    """Report steps where a lower grade is stricter than a higher one on some key (not an error: the engine takes the highest passing step)."""
+    sev = RULES["severity_order"]; w = []
+    for gk, g in RULES["graders"].items():
+        st = g["steps"]
+        for a, b in zip(st, st[1:]):
+            for attr in ("corners", "edges"):
+                if sev.index(b[attr]["max_severity"]) < sev.index(a[attr]["max_severity"]):
+                    w.append(f"{gk} {b['label']} {attr} stricter than {a['label']}")
+            for f in ("front_max", "back_max"):
+                x, y = a["centering"][f], b["centering"][f]
+                if x is not None and y is not None and y < x:
+                    w.append(f"{gk} {b['label']} centering {f} stricter than {a['label']}")
+    return w
+
+
+if __name__ == "__main__":
+    for line in monotonic_warnings():
+        print("WARN monotonic:", line)
+    unittest.main()

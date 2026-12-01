@@ -12,4 +12,5 @@ export * from "./conversion";
 export * from "./api-url";
 export * from "./network-error";
 export * from "./stub-grader";
+export * from "./grading";
 export * from "./vault";

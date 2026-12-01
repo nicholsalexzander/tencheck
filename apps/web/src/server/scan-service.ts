@@ -64,6 +64,7 @@ export type ScanResult = {
   validation: "validated" | "unvalidated";
   official_graded_sample_count: number;
   entitlement: ReturnType<typeof computeEntitlement>;
+  company_predictions?: GradeEstimate["company_predictions"];
 };
 
 async function getOrCreateUser(handles: DbHandles, deviceId: string) {
@@ -110,7 +111,7 @@ function toResult(
     grader,
     card,
     estimate,
-    grade: uiGrade(estimate),
+    grade: uiGrade(estimate, grader),
     grade_labels: verdict.gradeLabels ?? { low: mapped.low.label, high: mapped.high.label },
     limiting_factor: estimate.limiting_attribute,
     photo_quality: photoQualityFlags(estimate),
@@ -123,6 +124,7 @@ function toResult(
     validation: validation.validation,
     official_graded_sample_count: validation.officialGradedSampleCount,
     entitlement,
+    company_predictions: estimate.company_predictions,
   };
 }
 
@@ -260,6 +262,8 @@ export async function createScan(
       confidence: graded.estimate.confidence,
       reshoot_required: graded.estimate.reshoot_required,
       grader,
+      prompt_tokens: graded.promptTokens,
+      completion_tokens: graded.completionTokens,
     },
   });
   await recordEvent(handles.db, {
