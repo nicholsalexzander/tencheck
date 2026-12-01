@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { HYBRID_MODEL_VERSION, STUB_MODEL_VERSION } from "@tencheck/shared";
+import { GRADING_UNAVAILABLE_MESSAGE, HYBRID_MODEL_VERSION, STUB_MODEL_VERSION } from "@tencheck/shared";
 import { HybridGradingProvider } from "./hybrid";
-import { selectGradingProvider } from "./provider";
+import { GradingUnavailableError, isDemoStubAllowed, selectGradingProvider } from "./provider";
 import { syntheticCardPng } from "./cv/synthetic";
 import { EXPECTED_CROP_IDS, type GeminiTransport } from "./gemini";
 
@@ -44,6 +44,12 @@ function cleanPayload(
     flags,
     cut: { diamond_cut: "none" as const, confidence: 0.93 },
   };
+}
+
+const ENV = process.env as Record<string, string | undefined>;
+function setNodeEnv(value: string | undefined) {
+  if (value === undefined) delete ENV.NODE_ENV;
+  else ENV.NODE_ENV = value;
 }
 
 function transportWith(payload: unknown, prompt = 4200, completion = 900): GeminiTransport {
@@ -113,6 +119,33 @@ describe("HybridGradingProvider", () => {
     expect(out.costUsd).toBeGreaterThan(0);
   });
 
+  it("walks a Pokemon TCG 58/42 card and applies the CGC TCG assumption (confidence ~0.837)", async () => {
+    const front = syntheticCardPng({ ...LARGE, left: 58, right: 42, top: 52, bottom: 48 });
+    const back = syntheticCardPng({
+      ...LARGE,
+      face: "back",
+      left: 60,
+      right: 40,
+      top: 52,
+      bottom: 48,
+    });
+    const provider = new HybridGradingProvider({
+      apiKey: "test-key",
+      transport: transportWith(cleanPayload()),
+    });
+    const out = await provider.grade({
+      front,
+      back,
+      cardCategory: "pokemon",
+      cardName: "Pokemon TCG walkthrough 58/42",
+      grader: "CGC",
+    });
+    expect(out.estimate.reshoot_required).toBe(false);
+    expect(out.estimate.company_predictions?.CGC.engine_status).toBe("graded");
+    expect(out.estimate.company_predictions?.CGC.high).toBe(9);
+    expect(out.estimate.company_predictions?.CGC.confidence).toBeCloseTo(0.837, 3);
+  });
+
   it("retakes when Gemini emits a grade instead of findings", async () => {
     const provider = new HybridGradingProvider({
       apiKey: "test-key",
@@ -127,6 +160,8 @@ describe("HybridGradingProvider", () => {
     expect(out.estimate.reshoot_required).toBe(true);
     expect(out.estimate.grade_range).toBeUndefined();
     expect(out.estimate.most_likely).toBeUndefined();
+    expect(out.estimate.subgrades).toBeUndefined();
+    expect(out.estimate.confidence).toBeUndefined();
     expect(out.estimate.retake_reasons?.join(" ") ?? out.estimate.photo_quality.summary).toMatch(
       /model_output_invalid|grade/i,
     );
@@ -214,6 +249,9 @@ describe("HybridGradingProvider", () => {
     expect(out.estimate.ungradable_risk?.flagged).toBe(true);
     expect(out.estimate.grade_range).toBeUndefined();
     expect(out.estimate.most_likely).toBeUndefined();
+    expect(out.estimate.subgrades).toBeUndefined();
+    expect(out.estimate.confidence).toBeUndefined();
+    expect(out.estimate.photo_quality.summary).toMatch(/suspected alteration/i);
     expect(out.estimate.company_predictions?.PSA.engine_status).toBe("cannot_grade");
   });
 
@@ -253,6 +291,15 @@ describe("HybridGradingProvider", () => {
     expect(out.estimate.most_likely).toBeUndefined();
   });
 
+  it("gates the demo stub by env without inventing a production grade", () => {
+    expect(isDemoStubAllowed({ NODE_ENV: "production" })).toBe(false);
+    expect(isDemoStubAllowed({ VERCEL_ENV: "production" })).toBe(false);
+    expect(isDemoStubAllowed({ NODE_ENV: "production", VERCEL_ENV: "preview" })).toBe(true);
+    expect(isDemoStubAllowed({ NODE_ENV: "production", TENCHECK_DEMO_STUB: "1" })).toBe(true);
+    expect(isDemoStubAllowed({ NODE_ENV: "test" })).toBe(true);
+    expect(isDemoStubAllowed({ NODE_ENV: "development" })).toBe(true);
+  });
+
   it("selects hybrid only when GEMINI_API_KEY is set", () => {
     const prev = process.env.GEMINI_API_KEY;
     const prevProv = process.env.GRADING_PROVIDER;
@@ -267,5 +314,150 @@ describe("HybridGradingProvider", () => {
     else delete process.env.GEMINI_API_KEY;
     if (prevProv) process.env.GRADING_PROVIDER = prevProv;
     else delete process.env.GRADING_PROVIDER;
+  });
+
+  it("applies multiple defects on one crop so surface group limits can fire", async () => {
+    const payload = cleanPayload(EXPECTED_CROP_IDS, (id) =>
+      id === "front_surface" ? { type: "scratch", severity: "slight" } : { type: "none", severity: "none" },
+    );
+    payload.defects = [
+      ...payload.defects.filter((d) => d.evidence_crop_id !== "front_surface"),
+      {
+        region: "front_surface",
+        type: "scratch",
+        severity: "slight",
+        location: "front_surface",
+        evidence_crop_id: "front_surface",
+        confidence: 0.93,
+      },
+      {
+        region: "front_surface",
+        type: "scuff",
+        severity: "slight",
+        location: "front_surface",
+        evidence_crop_id: "front_surface",
+        confidence: 0.93,
+      },
+    ];
+    const oneScratch = cleanPayload(EXPECTED_CROP_IDS, (id) =>
+      id === "front_surface" ? { type: "scratch", severity: "slight" } : { type: "none", severity: "none" },
+    );
+    const pairProvider = new HybridGradingProvider({
+      apiKey: "test-key",
+      transport: transportWith(payload),
+    });
+    const oneProvider = new HybridGradingProvider({
+      apiKey: "test-key",
+      transport: transportWith(oneScratch),
+    });
+    const input = {
+      front: syntheticCardPng({ ...LARGE, left: 50, right: 50, top: 50, bottom: 50 }),
+      back: syntheticCardPng({ ...LARGE, face: "back", left: 50, right: 50, top: 50, bottom: 50 }),
+      cardCategory: "sports" as const,
+      cardName: "Multi defect",
+      grader: "CGC" as const,
+    };
+    const pair = await pairProvider.grade(input);
+    const one = await oneProvider.grade(input);
+    expect(pair.estimate.reshoot_required).toBe(false);
+    expect(pair.estimate.company_predictions?.CGC.engine_status).toBe("graded");
+    expect(pair.estimate.company_predictions?.CGC.point_grade).toBeLessThan(
+      one.estimate.company_predictions?.CGC.point_grade ?? 10,
+    );
+  });
+
+  it("fails closed in production with no key and no grade", async () => {
+    const prev = {
+      key: process.env.GEMINI_API_KEY,
+      node: process.env.NODE_ENV,
+      vercel: process.env.VERCEL_ENV,
+      demo: process.env.TENCHECK_DEMO_STUB,
+      prov: process.env.GRADING_PROVIDER,
+    };
+    delete process.env.GEMINI_API_KEY;
+    delete process.env.GRADING_PROVIDER;
+    delete process.env.TENCHECK_DEMO_STUB;
+    delete process.env.VERCEL_ENV;
+    setNodeEnv("production");
+    try {
+      expect(isDemoStubAllowed()).toBe(false);
+      expect(selectGradingProvider()).toBe("hybrid");
+      const provider = new HybridGradingProvider();
+      await expect(
+        provider.grade({
+          front: syntheticCardPng(),
+          back: syntheticCardPng({ face: "back" }),
+          cardCategory: "sports",
+          cardName: "Prod no key",
+        }),
+      ).rejects.toBeInstanceOf(GradingUnavailableError);
+      await expect(
+        provider.grade({
+          front: syntheticCardPng(),
+          back: syntheticCardPng({ face: "back" }),
+          cardCategory: "sports",
+          cardName: "Prod no key",
+        }),
+      ).rejects.toThrow(GRADING_UNAVAILABLE_MESSAGE);
+    } finally {
+      if (prev.key) process.env.GEMINI_API_KEY = prev.key;
+      else delete process.env.GEMINI_API_KEY;
+      setNodeEnv(prev.node ?? "test");
+      if (prev.vercel) process.env.VERCEL_ENV = prev.vercel;
+      else delete process.env.VERCEL_ENV;
+      if (prev.demo) process.env.TENCHECK_DEMO_STUB = prev.demo;
+      else delete process.env.TENCHECK_DEMO_STUB;
+      if (prev.prov) process.env.GRADING_PROVIDER = prev.prov;
+      else delete process.env.GRADING_PROVIDER;
+    }
+  });
+
+  it("keeps the stub + banner in Vercel preview and when TENCHECK_DEMO_STUB=1", async () => {
+    const prev = {
+      key: process.env.GEMINI_API_KEY,
+      node: process.env.NODE_ENV,
+      vercel: process.env.VERCEL_ENV,
+      demo: process.env.TENCHECK_DEMO_STUB,
+      prov: process.env.GRADING_PROVIDER,
+    };
+    delete process.env.GEMINI_API_KEY;
+    delete process.env.GRADING_PROVIDER;
+    try {
+      setNodeEnv("production");
+      process.env.VERCEL_ENV = "preview";
+      delete process.env.TENCHECK_DEMO_STUB;
+      expect(isDemoStubAllowed()).toBe(true);
+      expect(selectGradingProvider()).toBe("stub");
+      const preview = await new HybridGradingProvider().grade({
+        front: syntheticCardPng(),
+        back: syntheticCardPng({ face: "back" }),
+        cardCategory: "sports",
+        cardName: "Preview stub",
+      });
+      expect(preview.modelVersion).toBe(STUB_MODEL_VERSION);
+
+      delete process.env.VERCEL_ENV;
+      setNodeEnv("production");
+      process.env.TENCHECK_DEMO_STUB = "1";
+      expect(isDemoStubAllowed()).toBe(true);
+      expect(selectGradingProvider()).toBe("stub");
+      const demo = await new HybridGradingProvider().grade({
+        front: syntheticCardPng(),
+        back: syntheticCardPng({ face: "back" }),
+        cardCategory: "sports",
+        cardName: "Demo stub",
+      });
+      expect(demo.modelVersion).toBe(STUB_MODEL_VERSION);
+    } finally {
+      if (prev.key) process.env.GEMINI_API_KEY = prev.key;
+      else delete process.env.GEMINI_API_KEY;
+      setNodeEnv(prev.node ?? "test");
+      if (prev.vercel) process.env.VERCEL_ENV = prev.vercel;
+      else delete process.env.VERCEL_ENV;
+      if (prev.demo) process.env.TENCHECK_DEMO_STUB = prev.demo;
+      else delete process.env.TENCHECK_DEMO_STUB;
+      if (prev.prov) process.env.GRADING_PROVIDER = prev.prov;
+      else delete process.env.GRADING_PROVIDER;
+    }
   });
 });

@@ -38,7 +38,7 @@ describe("scan API integration", () => {
     expect(result.grade.low!).toBeLessThanOrEqual(result.grade.high!);
     expect(result.grade.confidence).toBeLessThan(1);
     expect(result.estimate.schema_version).toBe("tencheck-grade-v0");
-    expect(result.estimate.subgrades.centering.evidence.length).toBeGreaterThan(0);
+    expect(result.estimate.subgrades?.centering.evidence.length).toBeGreaterThan(0);
     expect(result.model_version).toBe(STUB_MODEL_VERSION);
     expect(result.cost_usd).toBe(0);
     expect(result.verdict.shipping.label).toMatch(/estimate, not verified/i);
@@ -88,6 +88,8 @@ describe("scan API integration", () => {
     expect(result.estimate.photo_quality.missing_back).toBe(true);
     expect(result.estimate.reshoot_required).toBe(true);
     expect(result.verdict.kind).toBe("reshoot");
+    expect(result.verdict.valueAtLowUsd).toBeNull();
+    expect(result.verdict.expectedNetUsd).toBeNull();
   });
 
   it("blocks the 4th free scan and unlocks after a mock purchase", async () => {

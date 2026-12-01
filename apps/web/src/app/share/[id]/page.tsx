@@ -12,22 +12,30 @@ export default async function SharePage({ params }: { params: Promise<{ id: stri
   if (!row) notFound();
   const estimate = JSON.parse(row.estimateJson) as {
     grade_range?: { low: number; high: number };
-    confidence: number;
+    confidence?: number;
     reshoot_required?: boolean;
+    ungradable_risk?: { flagged?: boolean };
   };
-  const verdict = JSON.parse(row.verdictJson) as { label: string };
+  const verdict = JSON.parse(row.verdictJson) as { label: string; kind?: string };
+  const cannotGrade = verdict.kind === "cannot_grade" || estimate.ungradable_risk?.flagged === true;
   const range =
     estimate.grade_range == null
-      ? estimate.reshoot_required
-        ? "Retake — no grade"
-        : "Cannot grade"
+      ? cannotGrade
+        ? "Cannot grade"
+        : "Retake — no grade"
       : `${estimate.grade_range.low}–${estimate.grade_range.high}`;
+  const confidenceLine =
+    estimate.grade_range == null || estimate.confidence == null
+      ? cannotGrade
+        ? "Cannot grade — no confidence"
+        : "Retake — no confidence"
+      : `${Math.round(estimate.confidence * 100)}% confidence`;
 
   return (
     <main className="hero">
       <p className="kicker">Share card</p>
       <h1>{range}</h1>
-      <p className="muted">{Math.round(estimate.confidence * 100)}% confidence · {verdict.label}</p>
+      <p className="muted">{confidenceLine} · {verdict.label}</p>
       <p className="banner">{SAMPLE_PRICES_LABEL}</p>
       <p className="tiny">{DISCLAIMER}</p>
       <img className="share-img" src={`/api/share/${id}/image`} alt="TenCheck share card" />

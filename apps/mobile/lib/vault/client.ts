@@ -46,7 +46,7 @@ export async function refreshVaultIfStale(now = new Date()) {
 export function vaultItemFromScan(scan: ScanPayload): NewVaultItemInput {
   const grader: GraderId = scan.grader ?? "PSA";
   const predicted = scan.estimate?.most_likely ?? scan.grade.high ?? 1;
-  const mapped = mapInternalGrade(predicted, grader, scan.grade.confidence);
+  const mapped = mapInternalGrade(predicted, grader, scan.grade.confidence ?? 0);
   return {
     scanId: scan.id,
     card: {
@@ -64,7 +64,7 @@ export function vaultItemFromScan(scan: ScanPayload): NewVaultItemInput {
       high: scan.grade.high ?? 1,
       predicted,
       label: mapped.shortLabel,
-      confidence: scan.grade.confidence,
+      confidence: scan.grade.confidence ?? 0,
       tier: mapped.tier,
     },
     photos: { frontUri: scan.front_uri, backUri: scan.back_uri },

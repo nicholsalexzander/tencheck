@@ -96,6 +96,30 @@ describe("computeVerdict", () => {
     expect(v.grader).toBe("PSA");
     expect(v.shipping.label).toMatch(/estimate, not verified/i);
     expect(v.samplePrices).toBe(true);
+    expect(v.valueAtLowUsd).toBeNull();
+    expect(v.valueAtHighUsd).toBeNull();
+    expect(v.expectedNetUsd).toBeNull();
+    expect(v.fee.declaredUsd).toBeNull();
+    expect(v.reason).toMatch(/Photo quality/i);
+    expect(v.reason).not.toMatch(/alteration/i);
+  });
+
+  it("uses distinct cannot_grade copy and no dollar figures", () => {
+    const v = computeVerdict({
+      estimate: {
+        reshoot_required: false,
+        ungradable_risk: { flagged: true, suspected: ["unknown"], evidence: "alteration" },
+      },
+      values: griffin,
+    });
+    expect(v.kind).toBe("cannot_grade");
+    expect(v.label).toBe("Cannot grade");
+    expect(v.reason).toMatch(/suspected alteration/i);
+    expect(v.reason).not.toMatch(/Recapture using the on-screen guides/i);
+    expect(v.valueAtLowUsd).toBeNull();
+    expect(v.expectedGradedUsd).toBeNull();
+    expect(v.netAtLowUsd).toBeNull();
+    expect(v.gradeLabels).toEqual({ low: "—", high: "—" });
   });
 
   it("says Don't submit when even the high end cannot cover fees", () => {

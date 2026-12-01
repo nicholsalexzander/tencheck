@@ -3,7 +3,7 @@
  * test_grade_rules.py (Python) and engine.test.ts (this file).
  * The language model never chooses a grade; this function does, deterministically.
  */
-import { GRADE_SCHEMA_VERSION, RUBRIC_DISCLAIMER } from "../constants";
+import { CANNOT_GRADE_USER_MESSAGE, GRADE_SCHEMA_VERSION, RUBRIC_DISCLAIMER } from "../constants";
 import type { GraderId } from "../graders/ids";
 import { companyGrade, type CompanyGradeTier } from "../graders/scales";
 import {
@@ -84,7 +84,10 @@ export type EngineResult = {
     measurable: boolean;
     notes: string;
   };
-  attributeCaps: Record<GraderId, Record<"centering" | "corners" | "edges" | "surface", number>>;
+  attributeCaps: Record<
+    GraderId,
+    Record<"centering" | "corners" | "edges" | "surface", number | undefined>
+  >;
 };
 
 type Limit = { max_severity: string; max_counts: Record<string, number> };
@@ -225,7 +228,8 @@ export class RulesEngine {
   }
 
   cutOk(step: GradeStep, cut: string | null): boolean {
-    if (!("cut" in step) || step.cut == null || cut == null) return true;
+    if (!("cut" in step) || step.cut == null) return true;
+    if (cut == null) return false;
     return this.cutOrder.indexOf(cut) <= this.cutOrder.indexOf(step.cut.max);
   }
 
@@ -344,10 +348,14 @@ export class RulesEngine {
   normalize(findings: GradeFindings): Normalized {
     const c = findings.centering;
     const borderless = c.design_borderless;
+    const axisVal = (value: number | null, name: string): number => {
+      if (value == null) throw new Error(`unmeasured ${name}`);
+      return value;
+    };
     return {
       centering: {
-        front: Math.max(c.front_lr.value, c.front_tb.value),
-        back: Math.max(c.back_lr.value, c.back_tb.value),
+        front: Math.max(axisVal(c.front_lr.value, "front_lr"), axisVal(c.front_tb.value, "front_tb")),
+        back: Math.max(axisVal(c.back_lr.value, "back_lr"), axisVal(c.back_tb.value, "back_tb")),
       },
       centering_uncertainty: Math.max(
         c.front_lr.uncertainty_points,
@@ -479,12 +487,24 @@ function toCompany(id: RulesGraderId): GraderId {
   return "SGC";
 }
 
-function ratio(value: number | undefined): string | null {
+function ratio(value: number | null | undefined): string | null {
   if (value == null) return null;
   const larger = Math.round(value * 10) / 10;
   const smaller = Math.round((100 - larger) * 10) / 10;
   const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
   return `${fmt(larger)}/${fmt(smaller)}`;
+}
+
+function axisMeasured(axis?: { value: number | null } | null): boolean {
+  return axis?.value != null;
+}
+
+function worseAxis(
+  a?: { value: number | null } | null,
+  b?: { value: number | null } | null,
+): number | null {
+  if (a?.value == null || b?.value == null) return null;
+  return Math.max(a.value, b.value);
 }
 
 function stepForCap(raw: EngineGradeResult, attr: string, rules: GradeRulesFile): GradeStep | undefined {
@@ -562,7 +582,9 @@ function toPrediction(raw: EngineGradeResult, rules: GradeRulesFile): CompanyPre
     engine_status: "graded",
     low,
     high,
-    confidence: Math.min(0.99, raw.range.confidence ?? 0.5),
+    ...(raw.range.confidence != null
+      ? { confidence: Math.min(0.99, raw.range.confidence) }
+      : {}),
     confidence_label: (raw.range.confidence_label as CompanyPrediction["confidence_label"]) ?? "medium",
     label: raw.label,
     label_low: lowCompany.label,
@@ -618,26 +640,44 @@ export function evaluateFindings(
     ...new Set([...photoReasons, ...extraRetakeReasons, ...(raw[selectedKey].reasons ?? [])]),
   ];
   const c = findings.centering;
+  const frontMeasured = axisMeasured(c?.front_lr) && axisMeasured(c?.front_tb);
+  const backMeasured = axisMeasured(c?.back_lr) && axisMeasured(c?.back_tb);
   const attributeCaps = {
     PSA: {
-      centering: raw.psa.caps?.centering ?? 1,
-      corners: raw.psa.caps?.corners ?? 1,
-      edges: raw.psa.caps?.edges ?? 1,
-      surface: raw.psa.caps?.surface ?? 1,
+      centering: raw.psa.caps?.centering,
+      corners: raw.psa.caps?.corners,
+      edges: raw.psa.caps?.edges,
+      surface: raw.psa.caps?.surface,
     },
     CGC: {
-      centering: raw.cgc.caps?.centering ?? 1,
-      corners: raw.cgc.caps?.corners ?? 1,
-      edges: raw.cgc.caps?.edges ?? 1,
-      surface: raw.cgc.caps?.surface ?? 1,
+      centering: raw.cgc.caps?.centering,
+      corners: raw.cgc.caps?.corners,
+      edges: raw.cgc.caps?.edges,
+      surface: raw.cgc.caps?.surface,
     },
     SGC: {
-      centering: raw.sgc.caps?.centering ?? 1,
-      corners: raw.sgc.caps?.corners ?? 1,
-      edges: raw.sgc.caps?.edges ?? 1,
-      surface: raw.sgc.caps?.surface ?? 1,
+      centering: raw.sgc.caps?.centering,
+      corners: raw.sgc.caps?.corners,
+      edges: raw.sgc.caps?.edges,
+      surface: raw.sgc.caps?.surface,
     },
   };
+  const unmeasured = [
+    frontMeasured ? null : "Front not measured",
+    backMeasured ? null : "Back not measured",
+  ].filter((s): s is string => Boolean(s));
+  const centeringNotes = anyRetake
+    ? [`Retake: ${reasons.join("; ")}`, ...unmeasured].join(". ") + (unmeasured.length ? "." : "")
+    : cannot
+      ? CANNOT_GRADE_USER_MESSAGE
+      : [
+          frontMeasured
+            ? `Front worse-axis ${ratio(worseAxis(c.front_lr, c.front_tb))}`
+            : "Front not measured",
+          backMeasured
+            ? `back worse-axis ${ratio(worseAxis(c.back_lr, c.back_tb))}`
+            : "back not measured",
+        ].join("; ") + ".";
   return {
     retake: { required: anyRetake, reasons },
     cannot_grade: cannot,
@@ -647,30 +687,33 @@ export function evaluateFindings(
     centering: {
       front_lr: ratio(c?.front_lr?.value),
       front_tb: ratio(c?.front_tb?.value),
-      front_worse: ratio(c ? Math.max(c.front_lr.value, c.front_tb.value) : undefined),
+      front_worse: ratio(worseAxis(c?.front_lr, c?.front_tb)),
       back_lr: ratio(c?.back_lr?.value),
       back_tb: ratio(c?.back_tb?.value),
-      back_worse: ratio(c ? Math.max(c.back_lr.value, c.back_tb.value) : undefined),
-      measurable: Boolean(c?.front_lr && c.back_lr),
-      notes: anyRetake
-        ? `Retake: ${reasons.join("; ")}`
-        : `Front worse-axis ${ratio(c ? Math.max(c.front_lr.value, c.front_tb.value) : undefined)}; back worse-axis ${ratio(c ? Math.max(c.back_lr.value, c.back_tb.value) : undefined)}.`,
+      back_worse: ratio(worseAxis(c?.back_lr, c?.back_tb)),
+      measurable: frontMeasured && backMeasured,
+      notes: centeringNotes,
     },
   };
 }
 
-function minConf(values: number[]): number {
-  if (!values.length) return 0.5;
+function minConf(values: number[]): number | undefined {
+  if (!values.length) return undefined;
   return Math.min(...values, 0.99);
 }
 
-function companySubgrade(score: number, evidence: string, confidence: number): {
+function companySubgrade(
+  score: number | undefined,
+  evidence: string,
+  confidence: number | undefined,
+): {
   score: number;
   low: number;
   high: number;
   confidence: number;
   evidence: string;
-} {
+} | undefined {
+  if (score == null || confidence == null) return undefined;
   const snapped = Math.min(10, Math.max(1, Math.round(score * 2) / 2));
   return {
     score: snapped,
@@ -731,37 +774,41 @@ export function estimateFromEngine(input: {
     !withholdNumbers && pred.engine_status === "graded" && pred.low != null && pred.high != null
       ? { low: pred.low, high: pred.high }
       : undefined;
-  const conf = Math.min(
-    0.99,
-    pred.confidence ?? (withholdNumbers ? 0.45 : GRADE_RULES.algorithm.range.certain_confidence * 0.5),
-  );
+  const conf =
+    withholdNumbers || pred.confidence == null ? undefined : Math.min(0.99, pred.confidence);
 
-  const subgrades = {
-    centering: companySubgrade(
-      caps.centering,
-      result.centering.notes,
-      findings.centering.front_lr.confidence,
-    ),
-    corners: companySubgrade(
-      caps.corners,
-      pred.limiting_factors.find((r) => /corner/i.test(r)) ?? "Corners mapped through grade-rules.json.",
-      minConf(findings.corners.map((c) => c.confidence)),
-    ),
-    edges: companySubgrade(
-      caps.edges,
-      pred.limiting_factors.find((r) => /edge/i.test(r)) ?? "Edges mapped through grade-rules.json.",
-      minConf(findings.edges.map((e) => e.confidence)),
-    ),
-    surface: companySubgrade(
-      caps.surface,
-      pred.limiting_factors.find((r) => /surface/i.test(r)) ?? "Surface mapped through grade-rules.json.",
-      minConf([
-        ...findings.surface.map((s) => s.confidence),
-        findings.surface_scan_confidence.front,
-        findings.surface_scan_confidence.back,
-      ]),
-    ),
-  };
+  const centeringSub = withholdNumbers
+    ? undefined
+    : companySubgrade(caps.centering, result.centering.notes, findings.centering.front_lr.confidence);
+  const cornersSub = withholdNumbers
+    ? undefined
+    : companySubgrade(
+        caps.corners,
+        pred.limiting_factors.find((r) => /corner/i.test(r)) ?? "Corners mapped through grade-rules.json.",
+        minConf(findings.corners.map((c) => c.confidence)),
+      );
+  const edgesSub = withholdNumbers
+    ? undefined
+    : companySubgrade(
+        caps.edges,
+        pred.limiting_factors.find((r) => /edge/i.test(r)) ?? "Edges mapped through grade-rules.json.",
+        minConf(findings.edges.map((e) => e.confidence)),
+      );
+  const surfaceSub = withholdNumbers
+    ? undefined
+    : companySubgrade(
+        caps.surface,
+        pred.limiting_factors.find((r) => /surface/i.test(r)) ?? "Surface mapped through grade-rules.json.",
+        minConf([
+          ...findings.surface.map((s) => s.confidence),
+          findings.surface_scan_confidence.front,
+          findings.surface_scan_confidence.back,
+        ]),
+      );
+  const subgrades =
+    centeringSub && cornersSub && edgesSub && surfaceSub
+      ? { centering: centeringSub, corners: cornersSub, edges: edgesSub, surface: surfaceSub }
+      : undefined;
 
   return parseGradeEstimate({
     schema_version: GRADE_SCHEMA_VERSION,
@@ -775,7 +822,7 @@ export function estimateFromEngine(input: {
       summary: reshoot
         ? `Retake required. ${result.retake.reasons.join(" ")}`.trim()
         : cannot
-          ? "Cannot grade: suspected alteration."
+          ? CANNOT_GRADE_USER_MESSAGE
           : `Measured findings mapped through grade-rules.json (${GRADE_RULES.schema_version}). Weakest attribute: ${pred.limiting_attribute}.`,
       holder_present: findings.flags.holder_present,
       missing_back: missingBack,
@@ -792,7 +839,7 @@ export function estimateFromEngine(input: {
         : [],
     },
     centering_measurements: result.centering,
-    subgrades,
+    ...(subgrades ? { subgrades } : {}),
     limiting_attribute: pred.limiting_attribute,
     ...(selectedRange
       ? {
@@ -800,7 +847,7 @@ export function estimateFromEngine(input: {
           most_likely: pred.point_grade ?? selectedRange.high,
         }
       : {}),
-    confidence: conf,
+    ...(conf != null ? { confidence: conf } : {}),
     possible_qualifiers: (raw.qualifiers ?? []).flatMap((code) =>
       code === "MK" || code === "MC" || code === "OC" || code === "ST" || code === "PD" || code === "OF"
         ? [{ code, likelihood: "likely" as const, evidence: `${code} from rules engine` }]

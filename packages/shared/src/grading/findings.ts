@@ -2,7 +2,7 @@ import { z } from "zod";
 import { GRADE_RULES, type GradeRulesFile } from "./grade-rules";
 
 const axisSchema = z.object({
-  value: z.number().min(50).max(100),
+  value: z.number().min(50).max(100).nullable(),
   confidence: z.number().min(0).max(1),
   uncertainty_points: z.number().min(0),
 });

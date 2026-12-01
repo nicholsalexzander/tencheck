@@ -7,7 +7,6 @@ import {
   SAMPLE_PRICES_LABEL,
   SGC_SUBGRADES_OFFERED,
   compareGraders,
-  companyGrade,
   computeVerdict,
   displayValuesFor,
   mapPredictedRange,
@@ -23,8 +22,11 @@ import {
 
 export type ScanLike = {
   grader: GraderId;
-  grade: { low: number | null; high: number | null; confidence: number };
-  estimate: Pick<GradeEstimate, "grade_range" | "reshoot_required" | "confidence" | "subgrades" | "limiting_attribute">;
+  grade: { low: number | null; high: number | null; confidence: number | null };
+  estimate: Pick<
+    GradeEstimate,
+    "grade_range" | "reshoot_required" | "confidence" | "subgrades" | "limiting_attribute" | "ungradable_risk"
+  >;
   card: SampleValues;
   verdict: VerdictMath;
   validation?: "validated" | "unvalidated";
@@ -44,7 +46,7 @@ export function gradeTone(low: number | null, high: number | null): GradeTone {
 
 export function verdictTone(kind: VerdictKind): GradeTone {
   if (kind === "submit") return "mint";
-  if (kind === "dont_submit" || kind === "reshoot") return "coral";
+  if (kind === "dont_submit" || kind === "reshoot" || kind === "cannot_grade") return "coral";
   return "violet";
 }
 
@@ -88,9 +90,9 @@ export type ResultView = {
   displayName: string;
   range: string;
   rangeCaption: string;
-  low: CompanyGrade;
-  high: CompanyGrade;
-  confidence: number;
+  low: CompanyGrade | null;
+  high: CompanyGrade | null;
+  confidence: number | null;
   showAttributeTiles: boolean;
   scaleNotes: string[];
   unvalidated: boolean;
@@ -104,6 +106,7 @@ export type ResultView = {
 };
 
 function feeLine(verdict: VerdictMath): string {
+  if (verdict.kind === "reshoot" || verdict.kind === "cannot_grade") return "";
   const tier = verdict.fee.tier;
   if (verdict.feeStatus !== "ok" || !tier) {
     return `${verdict.grader} fees not yet verified`;
@@ -113,9 +116,12 @@ function feeLine(verdict: VerdictMath): string {
 
 export function viewForScan(scan: ScanLike, graderOverride?: GraderId): ResultView {
   const grader = graderOverride ?? scan.grader;
-  const mapped = scan.estimate.grade_range
-    ? mapPredictedRange(scan.estimate.grade_range, grader, scan.estimate.confidence)
-    : null;
+  const cannotGrade =
+    scan.verdict.kind === "cannot_grade" || scan.estimate.ungradable_risk?.flagged === true;
+  const mapped =
+    scan.estimate.grade_range && !scan.estimate.reshoot_required && !cannotGrade
+      ? mapPredictedRange(scan.estimate.grade_range, grader, scan.estimate.confidence ?? 0)
+      : null;
   const verdict =
     grader === scan.verdict.grader
       ? scan.verdict
@@ -125,11 +131,15 @@ export function viewForScan(scan: ScanLike, graderOverride?: GraderId): ResultVi
   return {
     grader,
     displayName: GRADER_META[grader].displayName,
-    range: mapped ? rangeDisplay(mapped.low, mapped.high) : "Retake — no grade",
-    rangeCaption: mapped ? mapped.high.label : "No grade",
-    low: mapped?.low ?? companyGrade(grader, 1),
-    high: mapped?.high ?? companyGrade(grader, 1),
-    confidence: scan.grade.confidence,
+    range: mapped
+      ? rangeDisplay(mapped.low, mapped.high)
+      : cannotGrade
+        ? "Cannot grade"
+        : "Retake — no grade",
+    rangeCaption: mapped ? mapped.high.label : cannotGrade ? "Cannot grade — suspected alteration" : "No grade",
+    low: mapped?.low ?? null,
+    high: mapped?.high ?? null,
+    confidence: mapped ? (scan.grade.confidence ?? null) : null,
     showAttributeTiles: showAttributeTiles(grader),
     scaleNotes: scaleNotes(grader),
     unvalidated,

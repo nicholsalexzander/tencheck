@@ -90,4 +90,34 @@ describe("card vision", () => {
       Number(retakeThreshold(GRADE_RULES, "aspect")),
     );
   });
+
+  it("fits residual to straight edges so a clean rounded card passes and an occluded edge fails", () => {
+    const cardH = 1760;
+    const cardW = Math.round((cardH * 63.5) / 88.9);
+    const margin = 80;
+    const large = { width: cardW + margin * 2, height: cardH + margin * 2, margin };
+    const rounded = inspectCardImage(
+      syntheticCardPng({ ...large, left: 55, right: 45, cornerRadiusMm: 3.175 }),
+      "front",
+    );
+    expect(rounded.ok).toBe(true);
+    if (!rounded.ok) return;
+    expect(rounded.photo.quad_fit_residual_px).toBeLessThanOrEqual(2);
+    expect(rounded.photo.occlusion).toBe(false);
+
+    const occluded = inspectCardImage(
+      syntheticCardPng({
+        ...large,
+        left: 55,
+        right: 45,
+        cornerRadiusMm: 3.175,
+        occlude: { edge: "right", depthPx: 36, spanFrac: 0.4 },
+      }),
+      "front",
+    );
+    expect(occluded.ok).toBe(true);
+    if (!occluded.ok) return;
+    expect(occluded.photo.quad_fit_residual_px).toBeGreaterThan(2);
+    expect(occluded.photo.occlusion).toBe(true);
+  });
 });

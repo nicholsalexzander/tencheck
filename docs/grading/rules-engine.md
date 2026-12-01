@@ -12,7 +12,13 @@ The hybrid grader is three stages. **The model never emits a grade.**
 2. **Gemini 3.8 Flash** sees those crops and returns **findings only** (defect type + severity + confidence + evidence crop ids). A payload with a grade key, company label, `grade_range`, or `most_likely` is treated as a **retake**, not a grade.
 3. **Rules engine** (`packages/shared/src/grading/engine.ts`) is a line-faithful port of [`grading-eval/rules/rules_engine.py`](../../grading-eval/rules/rules_engine.py). Golden cases live in [`grading-eval/rules/test_grade_rules.py`](../../grading-eval/rules/test_grade_rules.py) (CI Python eval job) and `packages/shared/src/grading/engine.test.ts`. Output is `{ low, high, confidence }` per company plus limiting-factor reasons. Weakest attribute caps the grade.
 
-When `GEMINI_API_KEY` is unset, the existing deterministic stub (`tencheck-stub-v0`) runs and the preview banner stays up. No OpenAI path remains.
+When `GEMINI_API_KEY` is unset:
+
+- **Development, test, and Vercel preview** (`VERCEL_ENV=preview`): the deterministic stub (`tencheck-stub-v0`) runs and the preview banner stays up.
+- **Production** (`VERCEL_ENV=production`, or `NODE_ENV=production` without `VERCEL_ENV=preview`): grading fails closed with `Grading unavailable: GEMINI_API_KEY is not set.` No grade is invented from image bytes.
+- **Anywhere**, including production, `TENCHECK_DEMO_STUB=1` re-enables the stub + preview banner.
+
+No OpenAI path remains.
 
 The engine loads the JSON through a Zod schema (`packages/shared/src/grading/grade-rules.ts`) at import time. Top-level keys: `schema_version`, `generated_date`, `binding_rule`, `status_semantics`, `severity_order`, `diamond_cut_order`, `findings_schema`, `retake_rules`, `graders`, `algorithm`, `disclaimer`. **No PSA / SGC / CGC numeric ceilings are hardcoded in TypeScript.** Replace the Lead-generated JSON (and keep the bundled copy in sync) rather than editing engine numbers.
 
@@ -107,6 +113,10 @@ Actual `prompt_tokens`, `completion_tokens`, and `cost_usd` are stored on the sc
 OpenCV algorithms (variance of Laplacian, AABB + covariance skew, homography warp, border walk for centering, saturated-blob glare with HSV V≥250 and S≤25) are implemented in TypeScript under `apps/web/src/server/grading/cv/`. `@techstark/opencv-js` was not used: the wasm build is ~8MB, needs a DOM/canvas shim in Node, and fights the Next.js bundler. Names and pipeline match OpenCV so a later swap is localized to that folder.
 
 **Every photo threshold is read from `retake_rules` by id.** Canonical warp long side is `resolution` (1600). CV does not early-return a retake for blur/glare/skew; it records `photo_quality` metrics and the engine decides.
+
+Quad residual is measured against the detected card's **straight edge segments**, excluding a standard 1/8" (3.175 mm) rounded-corner arc at each corner. Fitting to the axis-aligned bounding box would score a clean rounded card at ~5.7 px RMS at 1600 px long side and trip the 2 px `quad` / occlusion retake on every real photo.
+
+Centering-axis confidence is `min(border-contrast jumps) / 80`, clamped to 0–1. **The `/80` contrast scale is an uncalibrated assumption** (not a published PSA/CGC/SGC constant). It is not folded into the outline residual; residual is a separate retake rule (`quad` 2.0 px). Tune `/80` against labeled photos before treating centering confidence as calibrated.
 
 ## Grading Lead review list (assumptions)
 

@@ -54,6 +54,12 @@ export type CardVisionResult = CardVisionOk | CardVisionRetake;
 
 /** Standard trading-card millimetres, cited in retake rule `aspect`. */
 const CARD_MM = { w: 63.5, h: 88.9 };
+/** Standard 1/8" trading-card corner radius. Residual sampling skips these arcs. */
+export const STANDARD_CORNER_RADIUS_MM = 3.175;
+
+export function cornerRadiusPx(longSidePx: number): number {
+  return (STANDARD_CORNER_RADIUS_MM / CARD_MM.h) * Math.max(longSidePx, 1);
+}
 /** Foreground/background luma split — image processing, not a grade threshold. */
 const SEGMENT_LUMA_DELTA = 22;
 
@@ -422,16 +428,28 @@ export function measureCentering(warped: Raster): { lr: AxisMeasurement; tb: Axi
   };
 }
 
-/** RMS inset from the AABB edges to the first foreground pixel — measured, not hardcoded. */
+/**
+ * RMS inset from the AABB's straight edge segments to the first foreground pixel.
+ * Corner-radius arcs (standard 1/8" / 3.175 mm) are excluded so a clean rounded
+ * card is not treated as occluded.
+ */
 export function quadFitResidualPx(
   raster: Raster,
   box: { minX: number; minY: number; maxX: number; maxY: number },
   bg: number,
   delta: number,
+  longSidePx?: number,
 ): number {
   const samples: number[] = [];
   const step = 3;
-  for (let x = box.minX; x <= box.maxX; x += step) {
+  const long = longSidePx ?? Math.max(box.maxX - box.minX + 1, box.maxY - box.minY + 1);
+  const r = cornerRadiusPx(long);
+  const x0 = Math.ceil(box.minX + r);
+  const x1 = Math.floor(box.maxX - r);
+  const y0 = Math.ceil(box.minY + r);
+  const y1 = Math.floor(box.maxY - r);
+  if (x1 < x0 || y1 < y0) return 99;
+  for (let x = x0; x <= x1; x += step) {
     let d = 0;
     for (let y = box.minY; y <= box.maxY; y++) {
       if (Math.abs(lumaAt(raster, x, y) - bg) > delta) break;
@@ -445,7 +463,7 @@ export function quadFitResidualPx(
     }
     samples.push(d);
   }
-  for (let y = box.minY; y <= box.maxY; y += step) {
+  for (let y = y0; y <= y1; y += step) {
     let d = 0;
     for (let x = box.minX; x <= box.maxX; x++) {
       if (Math.abs(lumaAt(raster, x, y) - bg) > delta) break;
@@ -571,7 +589,7 @@ export function inspectCardImage(buf: Buffer, face: "front" | "back" = "front"):
   const longSide = Math.max(cardW, cardH);
   const marginPct = Math.min(box.minX, box.minY, raster.width - 1 - box.maxX, raster.height - 1 - box.maxY);
   const frameMarginPct = (marginPct / Math.min(raster.width, raster.height)) * 100;
-  const residual = quadFitResidualPx(raster, box, bg, SEGMENT_LUMA_DELTA);
+  const residual = quadFitResidualPx(raster, box, bg, SEGMENT_LUMA_DELTA, longSide);
   const aspectErr = aspectErrorPct(cardW, cardH);
   // A bite out of an otherwise-untilted rectangle, not "print luma near the background".
   const occlusion = residual > 3 && skewDegrees < 4;

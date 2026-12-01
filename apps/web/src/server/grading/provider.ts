@@ -1,4 +1,4 @@
-import type { GradeEstimate, GraderId } from "@tencheck/shared";
+import { GRADING_UNAVAILABLE_MESSAGE, type GradeEstimate, type GraderId } from "@tencheck/shared";
 
 export type GradeInput = {
   front: Buffer;
@@ -21,10 +21,39 @@ export interface GradingProvider {
   grade(input: GradeInput): Promise<GradeOutput>;
 }
 
+export class GradingUnavailableError extends Error {
+  readonly code = "grading_unavailable" as const;
+  constructor(message = GRADING_UNAVAILABLE_MESSAGE) {
+    super(message);
+    this.name = "GradingUnavailableError";
+  }
+}
+
+/**
+ * Demo stub is allowed in local/dev, Vercel preview, or when TENCHECK_DEMO_STUB=1.
+ * Production (VERCEL_ENV=production, or NODE_ENV=production without VERCEL_ENV=preview)
+ * fails closed with no key.
+ */
+export type StubGateEnv = {
+  TENCHECK_DEMO_STUB?: string;
+  VERCEL_ENV?: string;
+  NODE_ENV?: string;
+};
+
+export function isDemoStubAllowed(env: StubGateEnv = process.env): boolean {
+  if (env.TENCHECK_DEMO_STUB === "1") return true;
+  if (env.VERCEL_ENV === "preview") return true;
+  if (env.VERCEL_ENV === "production") return false;
+  if (env.NODE_ENV === "production") return false;
+  return true;
+}
+
 export function selectGradingProvider(): "stub" | "hybrid" {
   const explicit = process.env.GRADING_PROVIDER?.trim().toLowerCase();
   if (explicit === "hybrid") return "hybrid";
-  if (explicit === "stub") return "stub";
+  if (explicit === "stub") {
+    return isDemoStubAllowed() ? "stub" : "hybrid";
+  }
   if (process.env.GEMINI_API_KEY?.trim()) return "hybrid";
-  return "stub";
+  return isDemoStubAllowed() ? "stub" : "hybrid";
 }

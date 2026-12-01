@@ -43,7 +43,7 @@ export const GEMINI_FINDINGS_PROMPT = `You are TenCheck's card-condition observe
 
 You are NOT a grader. You do NOT output, pick, suggest, estimate, or imply a PSA, SGC, CGC, BGS, or numeric grade. You do NOT output grade, grade_range, most_likely, subgrade, score, or company labels.
 
-For each crop, emit exactly one defects entry (type, severity, location, evidence_crop_id, confidence). Cover every crop id you were given — no extras, no missing ids.
+For each crop, emit one or more defects entries (type, severity, location, evidence_crop_id, confidence). Cover every crop id you were given — no extras, no missing ids. A type of "none" is allowed only as that crop's sole entry. If a crop shows more than one defect (for example a scratch and a stain), report each as its own entry.
 
 Also report, with your own 0-1 confidence:
 - flags.holder_present (card is in a holder, slab, or sleeve)
@@ -75,12 +75,10 @@ export const geminiFindingsResponseSchema = z
       multiple_cards_or_slab: flagFindingSchema,
       alteration_suspected: flagFindingSchema,
     }),
-    cut: z
-      .object({
-        diamond_cut: z.string(),
-        confidence: z.number().min(0).max(1),
-      })
-      .optional(),
+    cut: z.object({
+      diamond_cut: z.string(),
+      confidence: z.number().min(0).max(1),
+    }),
   })
   .strict();
 
@@ -206,7 +204,9 @@ export function parseGeminiFindingsPayload(raw: unknown, cropIds: readonly strin
   const parsed = geminiFindingsResponseSchema.safeParse(raw);
   if (!parsed.success) {
     return invalid(
-      `Malformed Gemini findings JSON: ${parsed.error.issues.map((i) => i.message).join("; ")}`,
+      `Malformed Gemini findings JSON: ${parsed.error.issues
+        .map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`)
+        .join("; ")}`,
       model,
     );
   }
@@ -221,21 +221,31 @@ export function parseGeminiFindingsPayload(raw: unknown, cropIds: readonly strin
       return invalid(`Gemini returned unknown severity '${defect.severity}' on ${defect.region}`, model);
     }
   }
-  if (parsed.data.cut && !cuts.has(parsed.data.cut.diamond_cut)) {
+  if (!cuts.has(parsed.data.cut.diamond_cut)) {
     return invalid(`Gemini returned unknown diamond_cut '${parsed.data.cut.diamond_cut}'`, model);
   }
   if (cropIds.length) {
-    const counts = new Map<string, number>();
+    const byCrop = new Map<string, typeof parsed.data.defects>();
     for (const defect of parsed.data.defects) {
       const id = defect.evidence_crop_id || defect.region;
-      counts.set(id, (counts.get(id) ?? 0) + 1);
+      const list = byCrop.get(id) ?? [];
+      list.push(defect);
+      byCrop.set(id, list);
     }
     for (const id of cropIds) {
-      if (counts.get(id) !== 1) {
-        return invalid(`model_output_invalid: expected exactly one findings entry for crop '${id}'`, model);
+      const entries = byCrop.get(id) ?? [];
+      if (entries.length < 1) {
+        return invalid(`model_output_invalid: expected at least one findings entry for crop '${id}'`, model);
+      }
+      const noneCount = entries.filter((e) => e.type === "none").length;
+      if (noneCount > 0 && entries.length !== 1) {
+        return invalid(
+          `model_output_invalid: 'none' must be the sole entry for crop '${id}'`,
+          model,
+        );
       }
     }
-    if (counts.size !== cropIds.length) {
+    if (byCrop.size !== cropIds.length) {
       return invalid("model_output_invalid: extra crop ids in Gemini findings", model);
     }
   }
@@ -397,9 +407,7 @@ export function applyGeminiToFindings(
       front: scan.front ?? 0,
       back: scan.back ?? 0,
     },
-    cut: gemini.cut
-      ? { diamond_cut: gemini.cut.diamond_cut, confidence: gemini.cut.confidence }
-      : undefined,
+    cut: { diamond_cut: gemini.cut.diamond_cut, confidence: gemini.cut.confidence },
     flags: {
       holder_present: gemini.flags.holder_present.value,
       multiple_cards_or_slab: gemini.flags.multiple_cards_or_slab.value,

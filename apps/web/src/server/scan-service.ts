@@ -51,7 +51,7 @@ export type ScanResult = {
   grader: GraderId;
   card: ReturnType<typeof sampleValuesFor>;
   estimate: GradeEstimate;
-  grade: { low: number | null; high: number | null; confidence: number };
+  grade: { low: number | null; high: number | null; confidence: number | null };
   grade_labels: { low: string; high: string };
   limiting_factor: GradeEstimate["limiting_attribute"];
   photo_quality: ReturnType<typeof photoQualityFlags>;
@@ -261,7 +261,7 @@ export async function createScan(
       cost_usd: graded.costUsd,
       grade_low: graded.estimate.grade_range?.low ?? null,
       grade_high: graded.estimate.grade_range?.high ?? null,
-      confidence: graded.estimate.confidence,
+      confidence: graded.estimate.confidence ?? null,
       reshoot_required: graded.estimate.reshoot_required,
       grader,
       prompt_tokens: graded.promptTokens,

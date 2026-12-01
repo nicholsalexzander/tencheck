@@ -179,7 +179,7 @@ export async function createPreviewScan(input: ScanDraft): Promise<ScanPayload> 
     cost_usd: graded.costUsd,
     grade_low: graded.estimate.grade_range?.low ?? null,
     grade_high: graded.estimate.grade_range?.high ?? null,
-    confidence: graded.estimate.confidence,
+    confidence: graded.estimate.confidence ?? null,
     reshoot_required: graded.estimate.reshoot_required,
     preview: true,
     grader,

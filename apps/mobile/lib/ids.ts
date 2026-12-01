@@ -23,8 +23,13 @@ export function formatMoneyParts(n: number): { whole: string; cents: string } {
 }
 
 /** Numeric range only. Company name lives on the grader chip, not in the hero. */
-export function formatGradeRange(low: number | null, high: number | null, _grader?: GraderId): string {
-  if (low == null || high == null) return "Retake";
+export function formatGradeRange(
+  low: number | null,
+  high: number | null,
+  _grader?: GraderId,
+  kind?: "retake" | "cannot_grade",
+): string {
+  if (low == null || high == null) return kind === "cannot_grade" ? "Cannot grade" : "Retake";
   return low === high ? String(low) : `${low}–${high}`;
 }
 

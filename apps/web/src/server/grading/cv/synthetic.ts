@@ -14,6 +14,10 @@ export type SyntheticCardOpts = {
   glare?: { x: number; y: number; r: number };
   empty?: boolean;
   face?: "front" | "back";
+  /** Physical corner radius in millimetres (standard sports/TCG is 1/8" = 3.175). */
+  cornerRadiusMm?: number;
+  /** Bite a straight edge so residual/occlusion can fire. */
+  occlude?: { edge: "left" | "right" | "top" | "bottom"; depthPx: number; spanFrac?: number };
 };
 
 function setPx(data: Uint8Array, w: number, x: number, y: number, r: number, g: number, b: number): void {
@@ -40,6 +44,37 @@ function fillRect(
   for (let y = y0; y < y1; y++) {
     for (let x = x0; x < x1; x++) setPx(data, w, x, y, r, g, b);
   }
+}
+
+function insideRoundedRect(lx: number, ly: number, w: number, h: number, r: number): boolean {
+  if (lx < 0 || ly < 0 || lx >= w || ly >= h) return false;
+  if (r <= 0) return true;
+  const inX = lx >= r && lx < w - r;
+  const inY = ly >= r && ly < h - r;
+  if (inX || inY) return true;
+  const cx = lx < r ? r : w - r;
+  const cy = ly < r ? r : h - r;
+  const dx = lx - cx;
+  const dy = ly - cy;
+  return dx * dx + dy * dy <= r * r;
+}
+
+function occludedLocal(
+  lx: number,
+  ly: number,
+  w: number,
+  h: number,
+  spec: NonNullable<SyntheticCardOpts["occlude"]>,
+): boolean {
+  const along = spec.edge === "left" || spec.edge === "right" ? ly : lx;
+  const length = spec.edge === "left" || spec.edge === "right" ? h : w;
+  const span = (spec.spanFrac ?? 0.35) * length;
+  const mid = length / 2;
+  if (along < mid - span / 2 || along > mid + span / 2) return false;
+  if (spec.edge === "right") return lx >= w - spec.depthPx;
+  if (spec.edge === "left") return lx < spec.depthPx;
+  if (spec.edge === "top") return ly < spec.depthPx;
+  return ly >= h - spec.depthPx;
 }
 
 function boxBlur(data: Uint8Array, w: number, h: number, radius: number): void {
@@ -98,6 +133,11 @@ export function syntheticCardPng(opts: SyntheticCardOpts = {}): Buffer {
 
   const cream = opts.face === "back" ? [214, 204, 184] : [236, 228, 210];
   const print = opts.face === "back" ? [28, 48, 92] : [18, 42, 110];
+  const longMm = 88.9;
+  const radiusPx =
+    opts.cornerRadiusMm && opts.cornerRadiusMm > 0
+      ? (opts.cornerRadiusMm / longMm) * Math.max(cardW, cardH)
+      : 0;
 
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
@@ -107,7 +147,8 @@ export function syntheticCardPng(opts: SyntheticCardOpts = {}): Buffer {
       const ry = dx * Math.sin(-rotate) + dy * Math.cos(-rotate);
       const lx = rx + cardW / 2;
       const ly = ry + cardH / 2;
-      if (lx < 0 || ly < 0 || lx >= cardW || ly >= cardH) continue;
+      if (!insideRoundedRect(lx, ly, cardW, cardH, radiusPx)) continue;
+      if (opts.occlude && occludedLocal(lx, ly, cardW, cardH, opts.occlude)) continue;
       const onPrint = lx >= left && lx < cardW - right && ly >= top && ly < cardH - bottom;
       if (onPrint) {
         const hatch = Math.floor(lx) % 9 === 0 || Math.floor(ly) % 6 === 0;

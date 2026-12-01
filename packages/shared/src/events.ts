@@ -25,7 +25,7 @@ export type ScanCompletedProps = {
   cost_usd: number;
   grade_low: number | null;
   grade_high: number | null;
-  confidence: number;
+  confidence: number | null;
   reshoot_required: boolean;
   grader?: string;
   prompt_tokens?: number;

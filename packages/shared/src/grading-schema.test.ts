@@ -50,8 +50,8 @@ describe("grade estimate schema (rubric v0)", () => {
     expect(parsed.disclaimer).toBe(RUBRIC_DISCLAIMER);
     expect(parsed.grade_range).toEqual({ low: 8, high: 9 });
     expect(parsed.confidence).toBe(0.78);
-    expect(parsed.subgrades.corners.score).toBe(8);
-    expect(parsed.subgrades.corners.evidence.length).toBeGreaterThan(0);
+    expect(parsed.subgrades?.corners.score).toBe(8);
+    expect(parsed.subgrades?.corners.evidence.length).toBeGreaterThan(0);
     expect(parsed.limiting_attribute).toBe("corners");
     expect(parsed.reshoot_required).toBe(false);
     expect(uiGrade(parsed)).toEqual({ low: 8, high: 9, confidence: 0.78 });
@@ -76,6 +76,18 @@ describe("grade estimate schema (rubric v0)", () => {
       reshoot_required: true,
     });
     expect(gradeEstimateSchema.safeParse({ ...rest, reshoot_required: true }).success).toBe(true);
+  });
+
+  it("allows omitting subgrades and confidence on a retake", () => {
+    const { grade_range: _g, most_likely: _m, subgrades: _s, confidence: _c, ...rest } = validEstimate({
+      reshoot_required: true,
+    });
+    const parsed = gradeEstimateSchema.safeParse({ ...rest, reshoot_required: true });
+    expect(parsed.success).toBe(true);
+    if (!parsed.success) return;
+    expect(parsed.data.subgrades).toBeUndefined();
+    expect(parsed.data.confidence).toBeUndefined();
+    expect(uiGrade(parsed.data)).toEqual({ low: null, high: null, confidence: null });
   });
 
   it("rejects a 10 when the back photo is missing", () => {

@@ -14,7 +14,13 @@ export function VerdictBanner({ verdict, compact }: { verdict: VerdictMath; comp
         : { bg: "rgba(143,124,255,0.16)", fg: "#C9BFFF" };
   const expected = verdict.expectedNetUsd;
   const expectedLabel =
-    Math.abs(expected) < 5 ? "≈ break-even" : `≈ ${expected >= 0 ? "+" : ""}${formatMoney(expected)} expected`;
+    expected == null
+      ? verdict.kind === "cannot_grade"
+        ? "No grade"
+        : "Retake"
+      : Math.abs(expected) < 5
+        ? "≈ break-even"
+        : `≈ ${expected >= 0 ? "+" : ""}${formatMoney(expected)} expected`;
 
   return (
     <View style={styles.wrap}>

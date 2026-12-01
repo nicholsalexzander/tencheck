@@ -53,6 +53,14 @@ export const subgradeSchema = z.object({
 });
 export type Subgrade = z.infer<typeof subgradeSchema>;
 
+export const subgradesSchema = z.object({
+  centering: subgradeSchema,
+  corners: subgradeSchema,
+  edges: subgradeSchema,
+  surface: subgradeSchema,
+});
+export type Subgrades = z.infer<typeof subgradesSchema>;
+
 export const photoQualityCheckNameSchema = z.enum([
   "blur",
   "glare",
@@ -109,12 +117,7 @@ export const gradeEstimateSchema = z
         notes: z.string(),
       })
       .optional(),
-    subgrades: z.object({
-      centering: subgradeSchema,
-      corners: subgradeSchema,
-      edges: subgradeSchema,
-      surface: subgradeSchema,
-    }),
+    subgrades: subgradesSchema.optional(),
     limiting_attribute: limitingAttributeSchema,
     grade_range: z
       .object({
@@ -123,7 +126,7 @@ export const gradeEstimateSchema = z
       })
       .optional(),
     most_likely: companyGradeStepSchema.optional(),
-    confidence: z.number().min(0).max(0.99),
+    confidence: z.number().min(0).max(0.99).optional(),
     possible_qualifiers: z
       .array(
         z.object({
@@ -256,22 +259,22 @@ export function uiGrade(
 ): {
   low: number | null;
   high: number | null;
-  confidence: number;
+  confidence: number | null;
 } {
   if (estimate.reshoot_required || estimate.ungradable_risk?.flagged) {
-    return { low: null, high: null, confidence: estimate.confidence };
+    return { low: null, high: null, confidence: null };
   }
   const pred = grader ? estimate.company_predictions?.[grader] : undefined;
-  if (pred?.engine_status === "graded" && pred.low != null && pred.high != null && pred.confidence != null) {
-    return { low: pred.low, high: pred.high, confidence: pred.confidence };
+  if (pred?.engine_status === "graded" && pred.low != null && pred.high != null) {
+    return { low: pred.low, high: pred.high, confidence: pred.confidence ?? null };
   }
   if (!estimate.grade_range) {
-    return { low: null, high: null, confidence: estimate.confidence };
+    return { low: null, high: null, confidence: null };
   }
   return {
     low: estimate.grade_range.low,
     high: estimate.grade_range.high,
-    confidence: estimate.confidence,
+    confidence: estimate.confidence ?? null,
   };
 }
 

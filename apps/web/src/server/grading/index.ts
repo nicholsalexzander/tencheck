@@ -3,7 +3,11 @@ import { HybridGradingProvider } from "./hybrid";
 import { selectGradingProvider, type GradingProvider } from "./provider";
 
 export type { GradeInput, GradeOutput, GradingProvider } from "./provider";
-export { selectGradingProvider } from "./provider";
+export {
+  selectGradingProvider,
+  isDemoStubAllowed,
+  GradingUnavailableError,
+} from "./provider";
 export { StubGradingProvider } from "./stub";
 export { HybridGradingProvider } from "./hybrid";
 

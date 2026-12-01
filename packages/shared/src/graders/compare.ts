@@ -7,7 +7,7 @@ import { GRADER_IDS, GRADER_META, type GraderId } from "./ids";
 export type GraderComparison = {
   grader: GraderId;
   displayName: string;
-  expectedNetUsd: number;
+  expectedNetUsd: number | null;
   kind: VerdictKind;
   headline: string;
   verdict: VerdictMath;
@@ -20,7 +20,7 @@ export type GraderComparison = {
  */
 export function compareGraders(
   card: SampleValues,
-  prediction: Pick<GradeEstimate, "grade_range" | "reshoot_required" | "confidence">,
+  prediction: Pick<GradeEstimate, "grade_range" | "reshoot_required" | "confidence" | "ungradable_risk">,
 ): GraderComparison[] {
   const eligible = GRADER_IDS.filter((grader) => autoSelectableTiers(grader).length > 0);
   const rows: GraderComparison[] = eligible.map((grader) => {
@@ -35,7 +35,9 @@ export function compareGraders(
     };
   });
   return rows.sort((a, b) => {
-    if (b.expectedNetUsd !== a.expectedNetUsd) return b.expectedNetUsd - a.expectedNetUsd;
+    const bn = b.expectedNetUsd ?? Number.NEGATIVE_INFINITY;
+    const an = a.expectedNetUsd ?? Number.NEGATIVE_INFINITY;
+    if (bn !== an) return bn - an;
     return GRADER_IDS.indexOf(a.grader) - GRADER_IDS.indexOf(b.grader);
   });
 }

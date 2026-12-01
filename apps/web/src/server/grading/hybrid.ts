@@ -18,7 +18,13 @@ import {
   type GeminiTransport,
 } from "./gemini";
 import { StubGradingProvider } from "./stub";
-import type { GradeInput, GradeOutput, GradingProvider } from "./provider";
+import {
+  GradingUnavailableError,
+  isDemoStubAllowed,
+  type GradeInput,
+  type GradeOutput,
+  type GradingProvider,
+} from "./provider";
 
 export type HybridGradingOptions = {
   transport?: GeminiTransport;
@@ -42,7 +48,7 @@ export function findingsCategory(cat: string | null | undefined): "sports" | "no
 }
 
 function emptyAxis(): AxisFinding {
-  return { value: 50, confidence: 0, uncertainty_points: 99 };
+  return { value: null, confidence: 0, uncertainty_points: 99 };
 }
 
 /** CV-only findings. Corners/edges/surface/cut/flags wait for Gemini; nothing is seeded as clean. */
@@ -110,7 +116,8 @@ export class HybridGradingProvider implements GradingProvider {
   async grade(input: GradeInput): Promise<GradeOutput> {
     const key = this.opts.apiKey ?? process.env.GEMINI_API_KEY?.trim();
     if (!key) {
-      return this.stub.grade(input);
+      if (isDemoStubAllowed()) return this.stub.grade(input);
+      throw new GradingUnavailableError();
     }
 
     const front = inspectSafe(input.front, "front");

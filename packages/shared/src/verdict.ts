@@ -1,3 +1,4 @@
+import { CANNOT_GRADE_USER_MESSAGE, RETAKE_USER_MESSAGE } from "./constants";
 import { DEFAULT_GRADER, disclaimerFor, type GraderId } from "./graders/ids";
 import {
   feesUnverifiedCopy,
@@ -14,7 +15,7 @@ import {
 import type { GradeEstimate } from "./grading-schema";
 import type { SampleValues } from "./sample-prices";
 
-export type VerdictKind = "submit" | "dont_submit" | "borderline" | "reshoot";
+export type VerdictKind = "submit" | "dont_submit" | "borderline" | "reshoot" | "cannot_grade";
 
 export type FeeStatus = "ok" | "unverified";
 
@@ -29,25 +30,25 @@ export type VerdictMath = {
   grader: GraderId;
   gradeLabels: { low: string; high: string };
   rawUsd: number;
-  valueAtLowUsd: number;
-  valueAtHighUsd: number;
-  expectedGradedUsd: number;
-  expectedUpliftUsd: number;
+  valueAtLowUsd: number | null;
+  valueAtHighUsd: number | null;
+  expectedGradedUsd: number | null;
+  expectedUpliftUsd: number | null;
   feeStatus: FeeStatus;
   fee: {
     tier: FeeTier | null;
     exceedsPreviewCaps: boolean;
-    declaredUsd: number;
+    declaredUsd: number | null;
     feeStatus: FeeStatus;
   };
   shipping: {
     estimateUsd: number;
     label: string;
   };
-  totalCostUsd: number;
-  netAtLowUsd: number;
-  netAtHighUsd: number;
-  expectedNetUsd: number;
+  totalCostUsd: number | null;
+  netAtLowUsd: number | null;
+  netAtHighUsd: number | null;
+  expectedNetUsd: number | null;
   samplePrices: true;
   samplePricesLabel: string;
   disclaimer: string;
@@ -164,8 +165,58 @@ export function expectedGradedValue(input: {
   return roundMoney(input.confidence * midUsd + (1 - input.confidence) * input.rawUsd);
 }
 
+function withheldMoney(
+  grader: GraderId,
+  values: SampleValues,
+  shipping: ShippingConfig,
+): Pick<
+  VerdictMath,
+  | "grader"
+  | "gradeLabels"
+  | "rawUsd"
+  | "valueAtLowUsd"
+  | "valueAtHighUsd"
+  | "expectedGradedUsd"
+  | "expectedUpliftUsd"
+  | "feeStatus"
+  | "fee"
+  | "shipping"
+  | "totalCostUsd"
+  | "netAtLowUsd"
+  | "netAtHighUsd"
+  | "expectedNetUsd"
+  | "samplePrices"
+  | "samplePricesLabel"
+  | "disclaimer"
+> {
+  return {
+    grader,
+    gradeLabels: { low: "—", high: "—" },
+    rawUsd: values.raw,
+    valueAtLowUsd: null,
+    valueAtHighUsd: null,
+    expectedGradedUsd: null,
+    expectedUpliftUsd: null,
+    feeStatus: "unverified",
+    fee: {
+      tier: null,
+      exceedsPreviewCaps: false,
+      declaredUsd: null,
+      feeStatus: "unverified",
+    },
+    shipping: { estimateUsd: shipping.estimateUsd, label: shipping.label },
+    totalCostUsd: null,
+    netAtLowUsd: null,
+    netAtHighUsd: null,
+    expectedNetUsd: null,
+    samplePrices: true,
+    samplePricesLabel: values.label,
+    disclaimer: disclaimerFor(grader),
+  };
+}
+
 export function computeVerdict(input: {
-  estimate: Pick<GradeEstimate, "grade_range" | "reshoot_required" | "confidence">;
+  estimate: Pick<GradeEstimate, "grade_range" | "reshoot_required" | "confidence" | "ungradable_risk">;
   values: SampleValues;
   shipping?: ShippingConfig;
   grader?: GraderId;
@@ -175,8 +226,30 @@ export function computeVerdict(input: {
   const grader = input.grader ?? DEFAULT_GRADER;
   const shipping = input.shipping ?? shippingFor(grader);
   const range = input.estimate.grade_range;
-  const low = range?.low ?? 1;
-  const high = range?.high ?? 1;
+  const cannotGrade = input.estimate.ungradable_risk?.flagged === true;
+  if (cannotGrade || input.estimate.reshoot_required || !range || input.estimate.confidence == null) {
+    const withheld = withheldMoney(grader, input.values, shipping);
+    if (cannotGrade) {
+      return {
+        kind: "cannot_grade",
+        label: "Cannot grade",
+        reason: CANNOT_GRADE_USER_MESSAGE,
+        headline: "Cannot grade",
+        rangeNote: "",
+        ...withheld,
+      };
+    }
+    return {
+      kind: "reshoot",
+      label: "Reshoot",
+      reason: RETAKE_USER_MESSAGE,
+      headline: "Reshoot the photos",
+      rangeNote: "",
+      ...withheld,
+    };
+  }
+  const low = range.low;
+  const high = range.high;
   const confidence = input.estimate.confidence;
   const mappedLow = mapInternalGrade(low, grader, confidence, input.centering);
   const mappedHigh = mapInternalGrade(high, grader, confidence, input.centering);
@@ -236,19 +309,6 @@ export function computeVerdict(input: {
     samplePricesLabel: input.values.label,
     disclaimer: disclaimerFor(grader),
   };
-
-  if (input.estimate.reshoot_required || !range) {
-    return {
-      kind: "reshoot",
-      label: "Reshoot",
-      reason:
-        "Photo quality is not good enough for a submit-or-don't call. Recapture using the on-screen guides, then run the verdict again.",
-      headline: feeStatus === "ok" ? "Reshoot the photos" : feesUnverifiedCopy(grader),
-      rangeNote: "",
-      ...base,
-      gradeLabels: range ? base.gradeLabels : { low: "—", high: "—" },
-    };
-  }
 
   if (feeStatus !== "ok") {
     return {

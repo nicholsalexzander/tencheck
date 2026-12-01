@@ -19,6 +19,17 @@ export const MOCK_PAYMENTS_LABEL = "Preview mode, no real charge";
 /** Shown whenever the on-device stub grader runs instead of a live API. */
 export const PREVIEW_GRADE_LABEL = "Preview mode: sample grade, not a real AI grade";
 
+/** Photo-quality retake — not a grade. Distinct from cannot_grade copy. */
+export const RETAKE_USER_MESSAGE =
+  "Photo quality is not good enough for a grade. Recapture using the on-screen guides, then run it again.";
+
+/** Suspected alteration — not a photo-quality retake, and not a grade. */
+export const CANNOT_GRADE_USER_MESSAGE =
+  "Cannot grade: suspected alteration. This is not a photo-quality issue — no grade will be issued.";
+
+/** Production fail-closed when GEMINI_API_KEY is unset. */
+export const GRADING_UNAVAILABLE_MESSAGE = "Grading unavailable: GEMINI_API_KEY is not set.";
+
 export const FREE_SCAN_LIMIT = 3;
 
 export const PLANS = {

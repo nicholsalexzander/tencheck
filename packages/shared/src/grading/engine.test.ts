@@ -375,6 +375,67 @@ describe("estimateFromEngine product envelope", () => {
     expect(est.reshoot_required).toBe(true);
     expect(est.grade_range).toBeUndefined();
     expect(est.most_likely).toBeUndefined();
+    expect(est.subgrades).toBeUndefined();
+    expect(est.confidence).toBeUndefined();
+  });
+
+  it("omits subgrades, confidence, and numbers on cannot_grade", () => {
+    const f = clean();
+    f.flags.alteration_suspected = { value: true, confidence: 0.95 };
+    const result = evaluateFindings(f);
+    const est = estimateFromEngine({
+      findings: f,
+      result,
+      grader: "PSA",
+      cardName: "Trimmed",
+      cardCategory: "sports",
+    });
+    expect(result.cannot_grade).toBe(true);
+    expect(est.ungradable_risk?.flagged).toBe(true);
+    expect(est.grade_range).toBeUndefined();
+    expect(est.most_likely).toBeUndefined();
+    expect(est.subgrades).toBeUndefined();
+    expect(est.confidence).toBeUndefined();
+    expect(est.photo_quality.summary).toMatch(/suspected alteration/i);
+    expect(est.photo_quality.summary).not.toMatch(/Recapture using the on-screen guides/i);
+  });
+
+  it("displays an unmeasured face as not measured, not 50/50", () => {
+    const f = clean();
+    f.centering.back_lr = { value: null, confidence: 0, uncertainty_points: 99 };
+    f.centering.back_tb = { value: null, confidence: 0, uncertainty_points: 99 };
+    const result = evaluateFindings(f);
+    expect(result.centering.back_lr).toBeNull();
+    expect(result.centering.back_tb).toBeNull();
+    expect(result.centering.back_worse).toBeNull();
+    expect(result.centering.measurable).toBe(false);
+    expect(result.centering.notes).toMatch(/not measured/i);
+    expect(result.centering.notes).not.toMatch(/50\/50/);
+  });
+
+  it("does not let CGC cut pass when cut data is missing", () => {
+    const f = clean();
+    f.cut = undefined;
+    const cgc = G("cgc", f);
+    expect(cgc.status).toBe("graded");
+    expect(cgc.grade).toBeLessThan(10);
+    const ten = GRADE_RULES.graders.cgc.steps.find((s) => s.grade === 10 && s.cut);
+    expect(ten).toBeTruthy();
+    expect(RULES_ENGINE.cutOk(ten!, null)).toBe(false);
+  });
+
+  it("fires a surface multi-defect group limit for scratch+scuff on one face", () => {
+    const one = clean();
+    one.surface = [
+      { type: "scratch", face: "front", severity: "slight", count: 1, confidence: 0.95 },
+    ];
+    const two = clean();
+    two.surface = [
+      { type: "scratch", face: "front", severity: "slight", count: 1, confidence: 0.95 },
+      { type: "scuff", face: "front", severity: "slight", count: 1, confidence: 0.95 },
+    ];
+    expect(G("cgc", two).grade!).toBeLessThan(G("cgc", one).grade!);
+    expect(G("cgc", one).grade).toBeGreaterThanOrEqual(9);
   });
 
   it("sets reshoot_required when the selected grader retakes even if others grade", () => {
@@ -449,5 +510,11 @@ describe("passingPhoto helper", () => {
     expect(p.blur_laplacian_var).toBeGreaterThanOrEqual(100);
     expect(p.corner_blur_laplacian_var_min).toBeGreaterThanOrEqual(60);
     expect(p.glare_fraction).toBeLessThanOrEqual(0.01);
+    expect(p.max_corner_angle_dev_deg).toBeLessThanOrEqual(8);
+    expect(p.rectified_aspect_error_pct).toBeLessThanOrEqual(1.5);
+    expect(p.frame_margin_pct).toBeGreaterThanOrEqual(2);
+    expect(p.native_px_per_mm).toBeGreaterThanOrEqual(18);
+    expect(p.quad_fit_residual_px).toBeLessThanOrEqual(2);
+    expect(p.occlusion).toBe(false);
   });
 });

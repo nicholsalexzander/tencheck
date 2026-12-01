@@ -156,7 +156,7 @@ function payload(input: {
     grade: {
       low: estimate.grade_range!.low,
       high: estimate.grade_range!.high,
-      confidence: estimate.confidence,
+      confidence: estimate.confidence ?? null,
     },
     grade_labels: { low: mapped.low.label, high: mapped.high.label },
     limiting_factor: estimate.limiting_attribute,

@@ -82,6 +82,55 @@ describe("Gemini findings parser", () => {
     expect(parsed.ok).toBe(false);
   });
 
+  it("retakes when cut is missing", () => {
+    const parsed = parseGeminiFindingsPayload(
+      {
+        defects: EXPECTED_CROP_IDS.map((id) => defect(id)),
+        flags: CLEAN_FLAGS,
+      },
+      EXPECTED_CROP_IDS,
+    );
+    expect(parsed.ok).toBe(false);
+    if (parsed.ok) return;
+    expect(parsed.reason).toMatch(/cut/i);
+  });
+
+  it("allows one or more defects per crop and rejects none mixed with damage", () => {
+    const extra = [
+      ...EXPECTED_CROP_IDS.filter((id) => id !== "front_surface").map((id) => defect(id)),
+      defect("front_surface", "scratch", "slight"),
+      defect("front_surface", "stain", "slight"),
+    ];
+    const parsed = parseGeminiFindingsPayload(
+      { defects: extra, flags: CLEAN_FLAGS, cut: { diamond_cut: "none", confidence: 0.93 } },
+      EXPECTED_CROP_IDS,
+    );
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    const applied = applyGeminiToFindings(
+      defaultFindings({ corners: [], edges: [], surface: [] }),
+      parsed.findings,
+    );
+    expect(applied.surface).toHaveLength(2);
+    expect(applied.surface.map((s) => s.type).sort()).toEqual(["scratch", "stain"]);
+
+    const mixed = parseGeminiFindingsPayload(
+      {
+        defects: [
+          ...EXPECTED_CROP_IDS.filter((id) => id !== "front_surface").map((id) => defect(id)),
+          defect("front_surface", "none", "none"),
+          defect("front_surface", "scratch", "slight"),
+        ],
+        flags: CLEAN_FLAGS,
+        cut: { diamond_cut: "none", confidence: 0.93 },
+      },
+      EXPECTED_CROP_IDS,
+    );
+    expect(mixed.ok).toBe(false);
+    if (mixed.ok) return;
+    expect(mixed.reason).toMatch(/none/i);
+  });
+
   it("applyGeminiToFindings does not seed none@0.95 defaults", () => {
     const applied = applyGeminiToFindings(defaultFindings({ corners: [], edges: [] }), {
       defects: [],

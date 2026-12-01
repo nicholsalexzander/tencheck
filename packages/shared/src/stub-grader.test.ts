@@ -90,7 +90,7 @@ describe("gradeWithStub", () => {
     expect(values.sample).toBe(true);
     expect(verdict.samplePrices).toBe(true);
     expect(verdict.fee.tier?.feeUsd).toBeGreaterThan(0);
-    expect(["submit", "dont_submit", "borderline", "reshoot"]).toContain(verdict.kind);
+    expect(["submit", "dont_submit", "borderline", "reshoot", "cannot_grade"]).toContain(verdict.kind);
   });
 });
 

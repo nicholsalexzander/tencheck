@@ -148,7 +148,7 @@ export default function ResultScreen() {
                   <Text style={styles.range}>{shown.range}</Text>
                 </Reveal>
                 <Text style={styles.rangeCaption}>{shown.rangeCaption}</Text>
-                <ConfidenceMeter value={shown.confidence} />
+                {shown.confidence != null ? <ConfidenceMeter value={shown.confidence} /> : null}
               </View>
             </View>
           </Glass>
@@ -160,7 +160,7 @@ export default function ResultScreen() {
             </View>
           ) : null}
 
-          {shown.showAttributeTiles ? (
+          {shown.showAttributeTiles && sub ? (
             <View style={styles.subGrid}>
               {ATTRS.map((name) => (
                 <Glass key={name} style={styles.tile} padded={false}>
@@ -168,6 +168,16 @@ export default function ResultScreen() {
                 </Glass>
               ))}
             </View>
+          ) : shown.showAttributeTiles ? (
+            <Glass padded={false} style={styles.scaleBox}>
+              <View style={styles.scaleNotes}>
+                <Text style={styles.scaleNote}>
+                  {shown.verdict.kind === "cannot_grade"
+                    ? "Cannot grade — no subgrades."
+                    : "Retake — no subgrades."}
+                </Text>
+              </View>
+            </Glass>
           ) : (
             <Glass padded={false} style={styles.scaleBox}>
               <View style={styles.scaleNotes}>
@@ -187,7 +197,9 @@ export default function ResultScreen() {
             <View style={styles.statDiv} />
             <Stat label={shown.displayValues.tenLabel} value={formatMoney(shown.displayValues.ten)} />
           </Glass>
-          <Text style={styles.sample}>{SAMPLE_PRICES_LABEL} · {shown.feeLine}</Text>
+          <Text style={styles.sample}>
+            {shown.feeLine ? `${SAMPLE_PRICES_LABEL} · ${shown.feeLine}` : SAMPLE_PRICES_LABEL}
+          </Text>
 
           <View style={{ marginTop: 8 }}>
             <VerdictBanner verdict={shown.verdict} compact />

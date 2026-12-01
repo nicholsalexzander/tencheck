@@ -87,7 +87,7 @@ export default function CompareScreen() {
                 </View>
                 <Text style={styles.fee}>{view.feeLine}</Text>
                 <Text style={styles.net}>
-                  Expected net {formatMoney(row.expectedNetUsd)}
+                  Expected net {row.expectedNetUsd == null ? "—" : formatMoney(row.expectedNetUsd)}
                 </Text>
                 <Text style={styles.headline}>{row.headline}</Text>
               </View>
