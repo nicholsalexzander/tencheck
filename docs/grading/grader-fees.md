@@ -4,7 +4,7 @@ Checked: **2026-11-28** (America/Detroit). Official sources only: [psacard.com](
 
 Machine-readable companion: [`grader-fees.json`](grader-fees.json). Prices are listed service fees only. Shipping, insurance, supplies, upcharges, and membership discounts are called out in notes and are not baked into `price_usd` unless the official page states otherwise.
 
-Recheck vs [`../price-sources.md`](../price-sources.md) (filed 2026-11-27): PSA **Value**, **Standard**, and **Priority** prices, maximum insured values, and turnaround windows on the official pricing page were unchanged on 2026-11-28. Higher-tier **names** and some max values / turnarounds were still not visible in the extracted official pricing-page text, same as the 11/27 memo.
+Recheck vs [`price-sources.md`](./price-sources.md) (filed 2026-11-27): PSA **Value**, **Standard**, and **Priority** prices, maximum insured values, and turnaround windows on the official pricing page were unchanged on 2026-11-28. Higher-tier **names** and some max values / turnarounds were still not visible in the extracted official pricing-page text, same as the 11/27 memo.
 
 SGC fees and the official scale were verified later the same day from a live browser capture of gosgc.com (~10:15 AM America/Detroit). Curl/WebFetch of those pages still received Cloudflare 403s; the live capture is the source of the verified SGC numbers. Residual SGC gaps are listed in the SGC section and in [`sgc-research.md`](sgc-research.md).
 
