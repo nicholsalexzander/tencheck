@@ -1,0 +1,130 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  
+  <defs>
+    <radialGradient id="mintOrb" cx="16%" cy="110%" r="70%">
+      <stop offset="0%" stop-color="#3DF5B5" stop-opacity="0.46"/>
+      <stop offset="42%" stop-color="#3DF5B5" stop-opacity="0.129"/>
+      <stop offset="100%" stop-color="#3DF5B5" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="violetOrb" cx="94%" cy="-6%" r="64%">
+      <stop offset="0%" stop-color="#8F7CFF" stop-opacity="0.26"/>
+      <stop offset="48%" stop-color="#8F7CFF" stop-opacity="0.073"/>
+      <stop offset="100%" stop-color="#8F7CFF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="lift" cx="50%" cy="40%" r="52%">
+      <stop offset="0%" stop-color="#141C38" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#141C38" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="slabBody" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#243056"/>
+      <stop offset="42%" stop-color="#151C36"/>
+      <stop offset="100%" stop-color="#0A1022"/>
+    </linearGradient>
+    <linearGradient id="slabEdge" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#A6FFE0"/>
+      <stop offset="48%" stop-color="#3DF5B5"/>
+      <stop offset="100%" stop-color="#8F7CFF"/>
+    </linearGradient>
+    <linearGradient id="slabSheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.16"/>
+      <stop offset="18%" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="mintBar" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#7CFFD4"/>
+      <stop offset="100%" stop-color="#2EE3A5"/>
+    </linearGradient>
+    <linearGradient id="cardHolo" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1B1640"/>
+      <stop offset="38%" stop-color="#12203A"/>
+      <stop offset="62%" stop-color="#16382E"/>
+      <stop offset="100%" stop-color="#101828"/>
+    </linearGradient>
+    <linearGradient id="tFill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#8CFFD9"/>
+      <stop offset="55%" stop-color="#3DF5B5"/>
+      <stop offset="100%" stop-color="#21C992"/>
+    </linearGradient>
+    <linearGradient id="tSheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.28"/>
+      <stop offset="40%" stop-color="#FFFFFF" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="bladeFill" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#9BFFDC"/>
+      <stop offset="45%" stop-color="#3DF5B5"/>
+      <stop offset="100%" stop-color="#1DB98A"/>
+    </linearGradient>
+    <linearGradient id="cardFace" x1="0.15" y1="0" x2="0.9" y2="1">
+      <stop offset="0%" stop-color="#2A1E4A"/>
+      <stop offset="35%" stop-color="#C45A32"/>
+      <stop offset="55%" stop-color="#1A1433"/>
+      <stop offset="100%" stop-color="#0C1224"/>
+    </linearGradient>
+    <radialGradient id="lensGlass" cx="38%" cy="32%" r="70%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.16"/>
+      <stop offset="42%" stop-color="#8F7CFF" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#070B18" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="glowMint" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="14" result="b"/>
+      <feMerge>
+        <feMergeNode in="b"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <filter id="softBlur" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="28"/>
+    </filter>
+    <filter id="tinyBlur" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="8"/>
+    </filter>
+    <clipPath id="slabWindow">
+      <rect x="268" y="210" width="488" height="640" rx="28"/>
+    </clipPath>
+    <clipPath id="hexAperture">
+      <path d="M 512 342 L 638.44 415 L 638.44 561 L 512 634 L 385.56 561 L 385.56 415 Z"/>
+    </clipPath>
+    <clipPath id="lensDisk">
+      <circle cx="512" cy="488" r="392"/>
+    </clipPath>
+    <mask id="outsideLens">
+      <rect width="1024" height="1024" fill="white"/>
+      <circle cx="512" cy="488" r="396" fill="black"/>
+    </mask>
+  </defs>
+  
+  <rect width="1024" height="1024" fill="#070B18"/>
+  <rect width="1024" height="1024" fill="url(#violetOrb)"/>
+  <rect width="1024" height="1024" fill="url(#mintOrb)"/>
+  <rect width="1024" height="1024" fill="url(#lift)"/>
+  
+  <g id="mark">
+    <ellipse cx="512" cy="540" rx="300" ry="360" fill="#3DF5B5" opacity="0.10" filter="url(#softBlur)"/>
+    <!-- outer case -->
+    <rect x="214" y="118" width="596" height="788" rx="58" fill="url(#slabBody)" stroke="url(#slabEdge)" stroke-width="6"/>
+    <rect x="214" y="118" width="596" height="788" rx="58" fill="url(#slabSheen)"/>
+    <!-- plastic lip -->
+    <rect x="238" y="142" width="548" height="740" rx="44" fill="#070B18" opacity="0.28"/>
+    <!-- card window -->
+    <rect x="268" y="210" width="488" height="640" rx="28" fill="url(#cardHolo)"/>
+    <rect x="268" y="210" width="488" height="640" rx="28" fill="none" stroke="#3DF5B5" stroke-opacity="0.32" stroke-width="3.5"/>
+    <g clip-path="url(#slabWindow)">
+      <path d="M 268 210 L 756 210 L 268 400 Z" fill="#FFFFFF" opacity="0.055"/>
+      <circle cx="640" cy="360" r="190" fill="#8F7CFF" opacity="0.12"/>
+      <circle cx="330" cy="720" r="170" fill="#3DF5B5" opacity="0.12"/>
+      <rect x="292" y="234" width="440" height="592" rx="18" fill="none" stroke="#F3F6FF" stroke-opacity="0.16" stroke-width="3"/>
+    </g>
+    <!-- grade stamp — a plaque, not a calendar header -->
+    <g transform="translate(512 168)">
+      <rect x="-72" y="-28" width="144" height="56" rx="12" fill="url(#mintBar)"/>
+      <rect x="-72" y="-28" width="144" height="26" rx="12" fill="#FFFFFF" opacity="0.16"/>
+      <path d="M -18 2 L -6 14 L 22 -12" fill="none" stroke="#03140D" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <!-- hero 10 -->
+    <ellipse cx="512" cy="548" rx="220" ry="160" fill="#3DF5B5" opacity="0.18" filter="url(#tinyBlur)"/>
+    <text x="506" y="568" text-anchor="middle" dominant-baseline="middle"
+      font-family="Geist" font-weight="600" font-size="360" letter-spacing="-12"
+      fill="#3DF5B5" filter="url(#glowMint)">10</text>
+  </g>
+</svg>

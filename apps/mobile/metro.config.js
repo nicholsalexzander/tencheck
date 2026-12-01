@@ -10,6 +10,7 @@ config.resolver.nodeModulesPaths = [
   path.resolve(projectRoot, "node_modules"),
   path.resolve(workspaceRoot, "node_modules"),
 ];
+// pnpm workspace: do not walk parent node_modules (expo-doctor flags this; required here).
 config.resolver.disableHierarchicalLookup = true;
 
 module.exports = config;

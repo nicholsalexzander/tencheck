@@ -1,6 +1,4 @@
 import {
-  MemoryVaultRepository,
-  SqliteVaultRepository,
   VaultService,
   createPriceProvider,
   mapInternalGrade,
@@ -11,9 +9,7 @@ import {
 import Constants from "expo-constants";
 import type { ScanPayload } from "../types";
 import { DocumentPhotoStore } from "./photos";
-import { createExpoSqliteDriver } from "./sqlite";
-
-const DB_NAME = "tencheck-vault.db";
+import { openVaultRepo } from "./open-db";
 
 let servicePromise: Promise<VaultService> | null = null;
 
@@ -33,15 +29,8 @@ function providerId(): string {
 async function openService(): Promise<VaultService> {
   const provider = createPriceProvider(providerId());
   const photos = new DocumentPhotoStore();
-  try {
-    const SQLite = await import("expo-sqlite");
-    const db = await SQLite.openDatabaseAsync(DB_NAME);
-    const repo = new SqliteVaultRepository(createExpoSqliteDriver(db));
-    await repo.migrate();
-    return new VaultService(repo, provider, photos);
-  } catch {
-    return new VaultService(new MemoryVaultRepository(), provider, photos);
-  }
+  const repo = await openVaultRepo();
+  return new VaultService(repo, provider, photos);
 }
 
 export function getVaultService(): Promise<VaultService> {

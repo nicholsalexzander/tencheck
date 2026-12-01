@@ -1,0 +1,93 @@
+import { describe, expect, it } from "vitest";
+import { demoScan } from "./demo-scans";
+import {
+  ALL_GRADERS,
+  compareView,
+  companySubgradesOffered,
+  rangeDisplay,
+  scaleNotes,
+  showAttributeTiles,
+  viewForScan,
+} from "./result-view";
+import { mapPredictedRange } from "@tencheck/shared";
+
+describe("per-company result view", () => {
+  it("PSA shows TenCheck attribute tiles and never a 9.5", () => {
+    const view = viewForScan(demoScan("PSA"));
+    expect(view.grader).toBe("PSA");
+    expect(view.showAttributeTiles).toBe(true);
+    expect(view.range).toBe("8–9");
+    expect(view.range.includes("9.5")).toBe(false);
+    expect(view.low.step).not.toBe(9.5);
+    expect(view.high.step).not.toBe(9.5);
+    expect(view.displayValues.nineLabel).toBe("PSA 9");
+    expect(view.displayValues.tenLabel).toBe("PSA 10");
+    expect(view.unvalidated).toBe(true);
+    expect(view.validationLabel).toBe("unvalidated");
+    expect(view.feeLine).toMatch(/PSA fee/);
+    expect(view.disclaimer).toMatch(/Not a PSA, CGC or SGC grade/);
+  });
+
+  it("CGC hides subgrades, never assigns Perfect 10, and labels Gem Mint", () => {
+    const view = viewForScan(demoScan("CGC"));
+    expect(view.grader).toBe("CGC");
+    expect(view.showAttributeTiles).toBe(false);
+    expect(companySubgradesOffered("CGC")).toBe(false);
+    expect(view.high.label).not.toMatch(/Perfect/i);
+    expect(view.scaleNotes.join(" ")).toMatch(/Perfect 10 is retired/);
+    expect(view.scaleNotes.join(" ")).toMatch(/subgrades/);
+    expect(view.displayValues.nineLabel).toBe("CGC 9");
+    expect(view.unvalidated).toBe(true);
+  });
+
+  it("SGC keeps 9.5 and splits 10 into Gem vs Pristine", () => {
+    const view = viewForScan(demoScan("SGC"));
+    expect(view.grader).toBe("SGC");
+    expect(view.showAttributeTiles).toBe(false);
+    expect(view.range).toMatch(/9\.5/);
+    expect(view.low.step).toBe(9.5);
+    expect(view.high.step).toBe(10);
+    expect(view.high.tier).toBe("standard");
+    expect(view.high.label).toMatch(/10 Gem/);
+    expect(view.pristine).toBe(false);
+    expect(view.scaleNotes.join(" ")).toMatch(/9\.5/);
+    expect(view.displayValues.nineLabel).toBe("SGC 9");
+  });
+
+  it("per-scan override remaps the same estimate onto another company", () => {
+    const psa = demoScan("PSA");
+    const asCgc = viewForScan(psa, "CGC");
+    expect(asCgc.grader).toBe("CGC");
+    expect(asCgc.showAttributeTiles).toBe(false);
+    expect(asCgc.verdict.grader).toBe("CGC");
+    expect(asCgc.displayValues.nineLabel).toBe("CGC 9");
+  });
+});
+
+describe("compareGraders panel", () => {
+  it("returns PSA, CGC and SGC rows with sample-price verdicts", () => {
+    const rows = compareView(demoScan("PSA"));
+    expect(rows.map((r) => r.grader).sort()).toEqual(["CGC", "PSA", "SGC"]);
+    expect(rows).toHaveLength(3);
+    for (const row of rows) {
+      expect(row.verdict.samplePrices).toBe(true);
+      expect(row.headline.length).toBeGreaterThan(4);
+    }
+  });
+});
+
+describe("scale helpers", () => {
+  it("labels SGC 10 Pristine in the hero range", () => {
+    const mapped = mapPredictedRange({ low: 10, high: 10 }, "SGC", 0.95, {
+      worseSidePercent: 50,
+    });
+    expect(rangeDisplay(mapped.low, mapped.high)).toBe("10");
+    expect(mapped.high.label).toMatch(/Pristine/);
+  });
+
+  it("exposes all three companies", () => {
+    expect(ALL_GRADERS).toEqual(["PSA", "CGC", "SGC"]);
+    expect(showAttributeTiles("PSA")).toBe(true);
+    expect(scaleNotes("PSA").join(" ")).toMatch(/no 9\.5/);
+  });
+});

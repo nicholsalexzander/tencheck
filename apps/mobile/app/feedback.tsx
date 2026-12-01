@@ -2,6 +2,7 @@ import { APP_VERSION, FEEDBACK_CATEGORIES } from "@tencheck/shared";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Aurora } from "../components/Aurora";
 import { BackRow, Banner, Button, ErrorCard, Screen } from "../components/ui";
 import { errorMessage } from "../lib/api";
 import { tapSuccess } from "../lib/haptics";
@@ -44,6 +45,7 @@ export default function FeedbackScreen() {
 
   return (
     <Screen>
+      <Aurora variant="home" />
       <BackRow title="Feedback" />
       <Text style={styles.title}>What should we know?</Text>
       <Text style={type.body}>Stored in our feedback table. No email, no outside support tool.</Text>
