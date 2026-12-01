@@ -133,7 +133,16 @@ class Engine:
         binding = [a for a in self.ATTRS if caps[a] == worst]
         return {"grade": grade, "label": label, "step_index": idx, "qualifiers": quals,
                 "caps": {a: steps[caps[a]]["grade"] for a in self.ATTRS}, "binding": binding,
-                "binding_status": sorted({steps[caps[a]][a if a != "cut" else "cut"]["status"] for a in binding if a in steps[caps[a]]})}
+                "binding_status": sorted({self._block_status(steps[caps[a]], a, F) for a in binding if a in steps[caps[a]]})}
+
+    @staticmethod
+    def _block_status(step, attr, F):
+        """Status of the block that actually decided the cap. For TCG cards the CGC centering.tcg
+        sub-object (an assumption) is what was applied, not the sports-card centering block."""
+        b = step[attr]
+        if attr == "centering" and F["card_category"] == "tcg" and b.get("tcg"):
+            return b["tcg"]["status"]
+        return b["status"]
 
     def _shift(self, F, direction):
         G = copy.deepcopy(F)

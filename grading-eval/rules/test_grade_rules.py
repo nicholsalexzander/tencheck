@@ -226,6 +226,15 @@ class Golden(unittest.TestCase):
         f = clean(front=62, back=60); f["flags"]["card_category"] = "tcg"
         self.assertEqual(G("cgc", f)["grade"], 8.5)
 
+    def test_tcg_centering_counts_as_assumption(self):
+        # CGC Mint 9 centering is published for sports; for TCG the borrowed centering.tcg (assumption) binds
+        f = clean(front=58, back=60)
+        sports = G("cgc", f)["range"]["confidence"]
+        f["flags"]["card_category"] = "tcg"
+        tcg = G("cgc", f)
+        self.assertEqual(tcg["grade"], 9)
+        self.assertAlmostEqual(tcg["range"]["confidence"], round(sports * 0.90, 3))
+
     def test_deterministic(self):
         f = clean(front=57, back=72); f["surface"].append({"type": "print_spot", "face": "front", "severity": "slight", "count": 2, "confidence": 0.88})
         outs = {json.dumps(G(g, copy.deepcopy(f)), sort_keys=True) for g in ("psa",) for _ in range(5)}

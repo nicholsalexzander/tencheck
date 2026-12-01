@@ -1,6 +1,6 @@
 # TenCheck grade rules v1.0.0: findings to PSA, CGC and SGC grades
 
-Generated 2026-12-01 (America/Detroit). Machine file: [`grade-rules.json`](grade-rules.json), built by `build_rules.py` from `rules_psa.py`, `rules_cgc.py`, `rules_sgc.py`, `rules_schema.py`. Reference engine: `rules_engine.py`. Validator and golden tests: `python3 test_grade_rules.py -v` (22 tests, all passing).
+Generated 2026-12-01 (America/Detroit). Machine file: [`grade-rules.json`](grade-rules.json), built by `build_rules.py` from `rules_psa.py`, `rules_cgc.py`, `rules_sgc.py`, `rules_schema.py`. Reference engine: `rules_engine.py`. Validator and golden tests: `python3 test_grade_rules.py -v` (23 tests, all passing).
 
 > **Binding rule (Alex):** "It cannot absolutely cannot make up a score on its own it must use the actual data laid over their parameters to give a score period."
 >
