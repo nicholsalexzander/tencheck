@@ -174,7 +174,9 @@ export function computeVerdict(input: {
 }): VerdictMath {
   const grader = input.grader ?? DEFAULT_GRADER;
   const shipping = input.shipping ?? shippingFor(grader);
-  const { low, high } = input.estimate.grade_range;
+  const range = input.estimate.grade_range;
+  const low = range?.low ?? 1;
+  const high = range?.high ?? 1;
   const confidence = input.estimate.confidence;
   const mappedLow = mapInternalGrade(low, grader, confidence, input.centering);
   const mappedHigh = mapInternalGrade(high, grader, confidence, input.centering);
@@ -235,7 +237,7 @@ export function computeVerdict(input: {
     disclaimer: disclaimerFor(grader),
   };
 
-  if (input.estimate.reshoot_required) {
+  if (input.estimate.reshoot_required || !range) {
     return {
       kind: "reshoot",
       label: "Reshoot",
@@ -244,6 +246,7 @@ export function computeVerdict(input: {
       headline: feeStatus === "ok" ? "Reshoot the photos" : feesUnverifiedCopy(grader),
       rangeNote: "",
       ...base,
+      gradeLabels: range ? base.gradeLabels : { low: "—", high: "—" },
     };
   }
 

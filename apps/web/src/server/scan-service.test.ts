@@ -35,7 +35,7 @@ describe("scan API integration", () => {
       back,
     });
 
-    expect(result.grade.low).toBeLessThanOrEqual(result.grade.high);
+    expect(result.grade.low!).toBeLessThanOrEqual(result.grade.high!);
     expect(result.grade.confidence).toBeLessThan(1);
     expect(result.estimate.schema_version).toBe("tencheck-grade-v0");
     expect(result.estimate.subgrades.centering.evidence.length).toBeGreaterThan(0);
@@ -77,9 +77,13 @@ describe("scan API integration", () => {
       front: tinyPng(80, 110, 200),
       back: null,
     });
-    expect(result.grade.high).toBeLessThanOrEqual(8);
-    expect(result.grade.low).not.toBe(10);
-    expect(result.grade.high).not.toBe(10);
+    expect(result.estimate.reshoot_required).toBe(true);
+    expect(result.grade.low).toBeNull();
+    expect(result.grade.high).toBeNull();
+    if (result.estimate.grade_range) {
+      expect(result.estimate.grade_range.high).toBeLessThanOrEqual(8);
+      expect(result.estimate.grade_range.low).toBeLessThan(10);
+    }
     expect(result.photo_quality).toContain("missing_back");
     expect(result.estimate.photo_quality.missing_back).toBe(true);
     expect(result.estimate.reshoot_required).toBe(true);

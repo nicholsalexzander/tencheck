@@ -10,13 +10,23 @@ export default async function SharePage({ params }: { params: Promise<{ id: stri
   const rows = await getDb().db.select().from(scans).where(eq(scans.id, id)).limit(1);
   const row = rows[0];
   if (!row) notFound();
-  const estimate = JSON.parse(row.estimateJson) as { grade_range: { low: number; high: number }; confidence: number };
+  const estimate = JSON.parse(row.estimateJson) as {
+    grade_range?: { low: number; high: number };
+    confidence: number;
+    reshoot_required?: boolean;
+  };
   const verdict = JSON.parse(row.verdictJson) as { label: string };
+  const range =
+    estimate.grade_range == null
+      ? estimate.reshoot_required
+        ? "Retake — no grade"
+        : "Cannot grade"
+      : `${estimate.grade_range.low}–${estimate.grade_range.high}`;
 
   return (
     <main className="hero">
       <p className="kicker">Share card</p>
-      <h1>{estimate.grade_range.low}–{estimate.grade_range.high}</h1>
+      <h1>{range}</h1>
       <p className="muted">{Math.round(estimate.confidence * 100)}% confidence · {verdict.label}</p>
       <p className="banner">{SAMPLE_PRICES_LABEL}</p>
       <p className="tiny">{DISCLAIMER}</p>

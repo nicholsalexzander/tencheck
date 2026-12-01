@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import bundled from "./grade-rules.json";
-import { GRADE_RULES, parseGradeRules } from "./grade-rules";
+import { GRADE_RULES, parseGradeRules, provenanceSchema } from "./grade-rules";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -19,7 +19,30 @@ describe("grade-rules.json 1.0.0", () => {
     expect(GRADE_RULES.algorithm.range.certain_confidence).toBe(0.9);
   });
 
-  it("agrees interpretation with status on every retake rule", () => {
+  it("requires provenance fields and matching interpretation", () => {
+    const ok = provenanceSchema.safeParse({
+      status: "assumption",
+      interpretation: true,
+      source_url: "tencheck:design-assumption",
+      checked_date: "2026-12-01",
+    });
+    expect(ok.success).toBe(true);
+    expect(
+      provenanceSchema.safeParse({
+        status: "published",
+        interpretation: true,
+        source_url: "https://example.com",
+        checked_date: "2026-12-01",
+      }).success,
+    ).toBe(false);
+    expect(
+      provenanceSchema.safeParse({
+        status: "published",
+        interpretation: false,
+        source_url: "https://example.com",
+        checked_date: "12/01/2026",
+      }).success,
+    ).toBe(false);
     for (const rule of GRADE_RULES.retake_rules) {
       expect(rule.interpretation).toBe(rule.status === "assumption");
     }

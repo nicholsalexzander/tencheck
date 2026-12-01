@@ -4,16 +4,27 @@ import rawRules from "./grade-rules.json";
 export const gradeRulesStatusSchema = z.enum(["published", "assumption"]);
 export type GradeRulesStatus = z.infer<typeof gradeRulesStatusSchema>;
 
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
 export const provenanceSchema = z
   .object({
     status: gradeRulesStatusSchema,
     interpretation: z.boolean(),
-    source_url: z.string(),
-    checked_date: z.string(),
+    source_url: z.string().min(1),
+    checked_date: z.string().regex(DATE, "checked_date must be YYYY-MM-DD"),
     notes: z.string().optional(),
     basis_quote: z.string().optional(),
   })
-  .passthrough();
+  .passthrough()
+  .superRefine((value, ctx) => {
+    if (value.interpretation !== (value.status === "assumption")) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "interpretation must be true iff status is assumption",
+        path: ["interpretation"],
+      });
+    }
+  });
 
 const limitSchema = z
   .object({
@@ -32,15 +43,12 @@ export const centeringBlockSchema = z
         front_max: z.number().nullable(),
         back_max: z.number().nullable(),
       })
-      .passthrough()
+      .and(provenanceSchema)
       .optional(),
   })
-  .merge(provenanceSchema.partial())
-  .passthrough();
+  .and(provenanceSchema);
 
-export const cornersEdgesBlockSchema = limitSchema
-  .merge(provenanceSchema.partial())
-  .passthrough();
+export const cornersEdgesBlockSchema = limitSchema.and(provenanceSchema);
 
 export const surfaceBlockSchema = z
   .object({
@@ -57,8 +65,7 @@ export const surfaceBlockSchema = z
         .passthrough(),
     ),
   })
-  .merge(provenanceSchema.partial())
-  .passthrough();
+  .and(provenanceSchema);
 
 export const gradeStepSchema = z
   .object({
@@ -70,8 +77,7 @@ export const gradeStepSchema = z
     surface: surfaceBlockSchema,
     cut: z
       .object({ max: z.string() })
-      .merge(provenanceSchema.partial())
-      .passthrough()
+      .and(provenanceSchema)
       .optional(),
     forbidden_corner_types: z.array(z.string()).optional(),
     forbidden_edge_types: z.array(z.string()).optional(),
@@ -89,12 +95,8 @@ export const retakeRuleSchema = z
     condition: z.string(),
     threshold: z.union([z.number(), z.boolean(), z.null()]),
     reason: z.string(),
-    status: gradeRulesStatusSchema,
-    interpretation: z.boolean(),
-    source_url: z.string(),
-    checked_date: z.string(),
   })
-  .passthrough();
+  .and(provenanceSchema);
 
 export type RetakeRule = z.infer<typeof retakeRuleSchema>;
 
@@ -115,8 +117,7 @@ const graderBlockSchema = z
           .passthrough()
           .optional(),
       })
-      .merge(provenanceSchema.partial())
-      .passthrough(),
+      .and(provenanceSchema),
     special_grades: z.array(z.unknown()).default([]),
     qualifiers: z
       .array(
@@ -147,7 +148,7 @@ export const gradeRulesFileSchema = z
     diamond_cut_order: z.array(z.string()).min(1),
     findings_schema: z
       .object({
-        severity_scale: provenanceSchema.passthrough(),
+        severity_scale: provenanceSchema,
         centering: z.unknown(),
         corners: z
           .object({
@@ -187,9 +188,8 @@ export const gradeRulesFileSchema = z
             approx_tolerance_points: z.number(),
             measurement_tolerance_points: z.number(),
           })
-          .merge(provenanceSchema.partial())
-          .passthrough(),
-        confidence: z.unknown(),
+          .and(provenanceSchema),
+        confidence: provenanceSchema,
         output: z.unknown(),
       })
       .passthrough(),
@@ -211,10 +211,12 @@ export function parseGradeRules(input: unknown): GradeRulesFile {
       throw new Error(`${key} scale must never use 'Gold Label' as a grade`);
     }
   }
-  if (parsed.graders.cgc.special_grades.some((sg) => {
-    const rec = sg as { key?: string; assignable?: boolean };
-    return rec.key === "perfect_10" && rec.assignable !== false;
-  })) {
+  if (
+    parsed.graders.cgc.special_grades.some((sg) => {
+      const rec = sg as { key?: string; assignable?: boolean };
+      return rec.key === "perfect_10" && rec.assignable !== false;
+    })
+  ) {
     throw new Error("CGC Perfect 10 must not be assignable");
   }
   return parsed;
@@ -228,4 +230,28 @@ export function retakeRule(rules: GradeRulesFile, id: string): RetakeRule | unde
 
 export function retakeThreshold(rules: GradeRulesFile, id: string): number | boolean | null {
   return retakeRule(rules, id)?.threshold ?? null;
+}
+
+export function* provenanceObjects(
+  rules: GradeRulesFile,
+): Generator<[string, { status?: string; interpretation?: boolean; source_url?: string; checked_date?: string }]> {
+  yield ["findings_schema.severity_scale", rules.findings_schema.severity_scale];
+  for (const r of rules.retake_rules) yield [`retake_rules.${r.id}`, r];
+  yield ["algorithm.range", rules.algorithm.range];
+  yield ["algorithm.confidence", rules.algorithm.confidence as { status?: string; interpretation?: boolean; source_url?: string; checked_date?: string }];
+  for (const gk of ["psa", "cgc", "sgc"] as const) {
+    const g = rules.graders[gk];
+    yield [`${gk}.half_grades`, g.half_grades];
+    for (const q of g.qualifiers) yield [`${gk}.qualifier.${q.code}`, q as { status?: string }];
+    for (const sg of g.special_grades) {
+      const rec = sg as { key?: string };
+      yield [`${gk}.special.${rec.key ?? "?"}`, sg as { status?: string }];
+    }
+    for (const s of g.steps) {
+      for (const attr of ["centering", "corners", "edges", "surface", "cut"] as const) {
+        if (attr in s && s[attr] != null) yield [`${gk}.${s.label}.${attr}`, s[attr] as { status?: string }];
+      }
+      if (s.centering.tcg) yield [`${gk}.${s.label}.centering.tcg`, s.centering.tcg];
+    }
+  }
 }

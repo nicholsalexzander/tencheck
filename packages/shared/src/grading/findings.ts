@@ -108,15 +108,22 @@ export function parseGradeFindings(input: unknown): GradeFindings {
   return gradeFindingsSchema.parse(input);
 }
 
-export function ratioFromLargerPercent(percent: number): string {
-  const larger = Math.round(percent);
-  return `${larger}/${100 - larger}`;
+function formatPercent(n: number): string {
+  const rounded = Math.round(n * 10) / 10;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
 }
 
+export function ratioFromLargerPercent(percent: number): string {
+  const larger = Math.round(percent * 10) / 10;
+  const smaller = Math.round((100 - larger) * 10) / 10;
+  return `${formatPercent(larger)}/${formatPercent(smaller)}`;
+}
+
+/** Larger-side share, kept to one decimal so 55.4 does not pass a 55 limit. */
 export function largerPercent(a: number, b: number): number {
   const total = a + b;
   if (!(total > 0)) return 50;
-  const rounded = Math.round((Math.max(a, b) / total) * 100);
+  const rounded = Math.round((Math.max(a, b) / total) * 1000) / 10;
   return Math.min(100, Math.max(50, rounded));
 }
 

@@ -23,8 +23,8 @@ export type AnalyticsEventBase = {
 export type ScanCompletedProps = {
   model_version: string;
   cost_usd: number;
-  grade_low: number;
-  grade_high: number;
+  grade_low: number | null;
+  grade_high: number | null;
   confidence: number;
   reshoot_required: boolean;
   grader?: string;

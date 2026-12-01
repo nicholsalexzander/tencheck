@@ -58,18 +58,24 @@ describe("grade estimate schema (rubric v0)", () => {
     expect(photoQualityFlags(parsed)).toEqual(["glare"]);
   });
 
-  it("rejects extra properties, 9.5, and confidence of 1.0", () => {
+  it("rejects extra properties and confidence of 1.0, and accepts CGC/SGC 9.5", () => {
     expect(
       gradeEstimateSchema.safeParse({ ...validEstimate(), model_version: "nope" }).success,
     ).toBe(false);
     expect(
-      gradeEstimateSchema.safeParse(
-        validEstimate({ grade_range: { low: 9, high: 9.5 as unknown as 10 } }),
-      ).success,
-    ).toBe(false);
+      gradeEstimateSchema.safeParse(validEstimate({ grade_range: { low: 9, high: 9.5 }, most_likely: 9.5 }))
+        .success,
+    ).toBe(true);
     expect(gradeEstimateSchema.safeParse(validEstimate({ confidence: 1 })).success).toBe(
       false,
     );
+  });
+
+  it("allows omitting grade_range on a retake", () => {
+    const { grade_range: _dropped, most_likely: _ml, ...rest } = validEstimate({
+      reshoot_required: true,
+    });
+    expect(gradeEstimateSchema.safeParse({ ...rest, reshoot_required: true }).success).toBe(true);
   });
 
   it("rejects a 10 when the back photo is missing", () => {

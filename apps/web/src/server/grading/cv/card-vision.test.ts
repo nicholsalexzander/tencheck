@@ -12,7 +12,7 @@ describe("card vision", () => {
     if (!result.ok) return;
     expect(result.centering.lr.larger_percent).toBeGreaterThanOrEqual(56);
     expect(result.centering.lr.larger_percent).toBeLessThanOrEqual(60);
-    expect(result.centering.lr.ratio).toMatch(/^\d+\/\d+$/);
+    expect(result.centering.lr.ratio).toMatch(/^\d+(\.\d)?\/\d+(\.\d)?$/);
     expect(result.crops).toHaveLength(9);
     expect(result.photo.quad_detected).toBe(true);
   });
@@ -65,5 +65,29 @@ describe("card vision", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.photo.max_corner_angle_dev_deg).toBeGreaterThan(Number(retakeThreshold(GRADE_RULES, "skew")));
+  });
+
+  it("measures aspect from the detected quad before the canonical warp", () => {
+    const cardH = 1760;
+    const cardW = Math.round((cardH * 63.5) / 88.9);
+    const margin = 80;
+    const standard = inspectCardImage(
+      syntheticCardPng({ width: cardW + margin * 2, height: cardH + margin * 2, margin }),
+      "front",
+    );
+    expect(standard.ok).toBe(true);
+    if (!standard.ok) return;
+    expect(standard.photo.rectified_aspect_error_pct).toBeLessThan(
+      Number(retakeThreshold(GRADE_RULES, "aspect")),
+    );
+    expect(standard.photo.quad_fit_residual_px).not.toBe(0.8);
+    expect(standard.centering.lr.confidence).not.toBe(0.9);
+
+    const squat = inspectCardImage(syntheticCardPng({ width: 1600, height: 900, margin: 40 }), "front");
+    expect(squat.ok).toBe(true);
+    if (!squat.ok) return;
+    expect(squat.photo.rectified_aspect_error_pct).toBeGreaterThan(
+      Number(retakeThreshold(GRADE_RULES, "aspect")),
+    );
   });
 });

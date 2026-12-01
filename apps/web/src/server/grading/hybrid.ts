@@ -2,7 +2,6 @@ import {
   DEFAULT_GEMINI_MODEL,
   GRADE_RULES,
   HYBRID_MODEL_VERSION,
-  defaultFindings,
   estimateFromEngine,
   evaluateFindings,
   retakeRule,
@@ -14,6 +13,7 @@ import { inspectCardImage, type CardVisionOk, type CardVisionResult, type Region
 import {
   applyGeminiToFindings,
   estimateGeminiCostUsd,
+  geminiFlagConfidences,
   requestGeminiFindings,
   type GeminiTransport,
 } from "./gemini";
@@ -30,7 +30,7 @@ function axisFinding(axis: { larger_percent: number; confidence: number }, longS
   return {
     value: axis.larger_percent,
     confidence: axis.confidence,
-    uncertainty_points: Math.max(0.3, 100 / Math.max(longSide, 1)),
+    uncertainty_points: Math.max(0.5, 100 / Math.max(longSide, 1)),
   };
 }
 
@@ -41,6 +41,11 @@ export function findingsCategory(cat: string | null | undefined): "sports" | "no
   return "sports";
 }
 
+function emptyAxis(): AxisFinding {
+  return { value: 50, confidence: 0, uncertainty_points: 99 };
+}
+
+/** CV-only findings. Corners/edges/surface/cut/flags wait for Gemini; nothing is seeded as clean. */
 export function findingsFromVision(
   front: CardVisionOk,
   back: CardVisionOk | null,
@@ -49,21 +54,25 @@ export function findingsFromVision(
   const long = Math.max(front.photo.card_long_side_px, back?.photo.card_long_side_px ?? 0);
   const photos: PhotoQualityImage[] = [front.photo];
   if (back) photos.push(back.photo);
-  return defaultFindings({
+  return {
     centering: {
       front_lr: axisFinding(front.centering.lr, long),
       front_tb: axisFinding(front.centering.tb, long),
-      back_lr: back ? axisFinding(back.centering.lr, long) : { value: 50, confidence: 0, uncertainty_points: 99 },
-      back_tb: back ? axisFinding(back.centering.tb, long) : { value: 50, confidence: 0, uncertainty_points: 99 },
+      back_lr: back ? axisFinding(back.centering.lr, long) : emptyAxis(),
+      back_tb: back ? axisFinding(back.centering.tb, long) : emptyAxis(),
     },
-    photo_quality: photos,
+    corners: [],
+    edges: [],
+    surface: [],
+    surface_scan_confidence: { front: 0, back: 0 },
     flags: {
       holder_present: false,
       multiple_cards_or_slab: false,
       card_category: findingsCategory(cardCategory),
-      alteration_suspected: { value: false, confidence: 0.95 },
+      alteration_suspected: { value: false, confidence: 0 },
     },
-  });
+    photo_quality: photos,
+  };
 }
 
 function inspectSafe(buf: Buffer, face: "front" | "back"): CardVisionResult {
@@ -110,19 +119,27 @@ export class HybridGradingProvider implements GradingProvider {
     if (back) photos.push(back.photo);
 
     if (!front.ok || !back || !back.ok) {
-      const flags = {
-        holder_present: false,
-        multiple_cards_or_slab: false,
-        card_category: findingsCategory(input.cardCategory),
-        alteration_suspected: { value: false, confidence: 0.95 },
-      } as const;
-      const findings = front.ok
-        ? {
-            ...findingsFromVision(front, back?.ok ? back : null, input.cardCategory),
+      const findings: GradeFindings = front.ok
+        ? { ...findingsFromVision(front, back?.ok ? back : null, input.cardCategory), photo_quality: photos }
+        : {
+            centering: {
+              front_lr: emptyAxis(),
+              front_tb: emptyAxis(),
+              back_lr: emptyAxis(),
+              back_tb: emptyAxis(),
+            },
+            corners: [],
+            edges: [],
+            surface: [],
+            surface_scan_confidence: { front: 0, back: 0 },
+            flags: {
+              holder_present: false,
+              multiple_cards_or_slab: false,
+              card_category: findingsCategory(input.cardCategory),
+              alteration_suspected: { value: false, confidence: 0 },
+            },
             photo_quality: photos,
-            flags,
-          }
-        : defaultFindings({ photo_quality: photos, flags });
+          };
       return this.finish(input, findings, 0, 0);
     }
 
@@ -148,8 +165,16 @@ export class HybridGradingProvider implements GradingProvider {
       );
     }
 
+    const extra: string[] = [];
+    const floor = Number(retakeRule(GRADE_RULES, "finding_confidence")?.threshold ?? 0.8);
+    if (geminiFlagConfidences(gemini.findings).some((c) => c < floor)) {
+      extra.push("finding_confidence");
+    }
     const findings = applyGeminiToFindings(base, gemini.findings);
-    return this.finish(input, findings, gemini.promptTokens, gemini.completionTokens, model);
+    if (findings.corners.length !== 4 || findings.edges.length !== 4) {
+      extra.push("model_output_invalid");
+    }
+    return this.finish(input, findings, gemini.promptTokens, gemini.completionTokens, model, extra);
   }
 
   private finish(
@@ -160,11 +185,12 @@ export class HybridGradingProvider implements GradingProvider {
     model = this.opts.model || process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL,
     extraRetakeReasons: string[] = [],
   ): GradeOutput {
-    const result = evaluateFindings(findings, GRADE_RULES, extraRetakeReasons);
+    const grader = input.grader ?? "PSA";
+    const result = evaluateFindings(findings, GRADE_RULES, extraRetakeReasons, grader);
     const estimate = estimateFromEngine({
       findings,
       result,
-      grader: input.grader ?? "PSA",
+      grader,
       cardName: input.cardName,
       cardCategory: input.cardCategory,
     });

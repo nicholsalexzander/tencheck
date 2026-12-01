@@ -7,7 +7,7 @@ export type ScanPayload = {
   front_uri: string | null;
   back_uri: string | null;
   grader: GraderId;
-  grade: { low: number; high: number; confidence: number };
+  grade: { low: number | null; high: number | null; confidence: number };
   grade_labels: { low: string; high: string };
   limiting_factor: GradeEstimate["limiting_attribute"];
   photo_quality: string[];

@@ -37,7 +37,7 @@ describe("gradeWithStub", () => {
     expect(a.estimate).toEqual(b.estimate);
     expect(a.modelVersion).toBe(STUB_MODEL_VERSION);
     expect(a.costUsd).toBe(0);
-    expect(a.estimate.grade_range.low).toBeLessThanOrEqual(a.estimate.grade_range.high);
+    expect(a.estimate.grade_range!.low).toBeLessThanOrEqual(a.estimate.grade_range!.high);
   });
 
   it("changes when either photo changes", () => {
@@ -71,9 +71,9 @@ describe("gradeWithStub", () => {
       cardCategory: "pokemon",
       cardName: "1999 Base Set Ember Drake",
     });
-    expect(result.estimate.grade_range.high).toBeLessThanOrEqual(8);
-    expect(result.estimate.grade_range.low).not.toBe(10);
-    expect(result.estimate.grade_range.high).not.toBe(10);
+    expect(result.estimate.grade_range!.high).toBeLessThanOrEqual(8);
+    expect(result.estimate.grade_range!.low).not.toBe(10);
+    expect(result.estimate.grade_range!.high).not.toBe(10);
     expect(result.estimate.photo_quality.missing_back).toBe(true);
     expect(result.estimate.reshoot_required).toBe(true);
   });

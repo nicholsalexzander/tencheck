@@ -344,6 +344,24 @@ function sampleBilinear(src: Raster, x: number, y: number, out: Uint8ClampedArra
   out[o + 3] = 255;
 }
 
+function stripJump(
+  gray: Float64Array,
+  width: number,
+  axis: "x" | "y",
+  pos: number,
+  inner: number,
+  outer: number,
+  edgeLuma: number,
+): number {
+  const diffs: number[] = [];
+  for (let c = inner; c < outer; c++) {
+    const idx = axis === "x" ? c * width + pos : pos * width + c;
+    diffs.push(Math.abs((gray[idx] ?? 0) - edgeLuma));
+  }
+  diffs.sort((a, b) => a - b);
+  return diffs.length ? diffs[Math.floor(diffs.length * 0.75)]! : 0;
+}
+
 function walkBorder(
   gray: Float64Array,
   width: number,
@@ -352,26 +370,32 @@ function walkBorder(
   fromStart: boolean,
   edgeLuma: number,
   delta: number,
-): number {
+): { width: number; jump: number } | null {
   const long = axis === "x" ? width : height;
   const cross = axis === "x" ? height : width;
   const maxWalk = Math.floor(long * 0.4);
   const step = fromStart ? 1 : -1;
   let pos = fromStart ? 0 : long - 1;
+  const inner = Math.floor(cross * 0.2);
+  const outer = cross - inner;
   for (let i = 0; i < maxWalk; i++) {
-    let diff = 0;
-    let n = 0;
-    const inner = Math.floor(cross * 0.2);
-    const outer = cross - inner;
-    for (let c = inner; c < outer; c++) {
-      const idx = axis === "x" ? c * width + pos : pos * width + c;
-      diff += Math.abs((gray[idx] ?? 0) - edgeLuma);
-      n += 1;
+    const jump = stripJump(gray, width, axis, pos, inner, outer, edgeLuma);
+    if (jump > delta) {
+      const inward = fromStart ? Math.min(long - 1, pos + 6) : Math.max(0, pos - 6);
+      return {
+        width: fromStart ? pos : long - 1 - pos,
+        jump: stripJump(gray, width, axis, inward, inner, outer, edgeLuma),
+      };
     }
-    if (n && diff / n > delta) return fromStart ? pos : long - 1 - pos;
     pos += step;
   }
-  return fromStart ? 0 : 0;
+  return null;
+}
+
+function axisConfidence(jumps: number[]): number {
+  if (!jumps.length) return 0;
+  const minJump = Math.min(...jumps);
+  return Math.max(0, Math.min(1, Math.round((minJump / 80) * 100) / 100));
 }
 
 export function measureCentering(warped: Raster): { lr: AxisMeasurement; tb: AxisMeasurement } {
@@ -386,15 +410,65 @@ export function measureCentering(warped: Raster): { lr: AxisMeasurement; tb: Axi
     gray[2] ?? 0,
     gray[w * 2 + 2] ?? 0,
   ]);
-  const left = Math.max(1, walkBorder(gray, w, h, "x", true, edgeLuma, SEGMENT_LUMA_DELTA));
-  const right = Math.max(1, walkBorder(gray, w, h, "x", false, edgeLuma, SEGMENT_LUMA_DELTA));
-  const top = Math.max(1, walkBorder(gray, w, h, "y", true, edgeLuma, SEGMENT_LUMA_DELTA));
-  const bottom = Math.max(1, walkBorder(gray, w, h, "y", false, edgeLuma, SEGMENT_LUMA_DELTA));
-  const floor = retakeNum("centering_confidence");
+  const left = walkBorder(gray, w, h, "x", true, edgeLuma, SEGMENT_LUMA_DELTA);
+  const right = walkBorder(gray, w, h, "x", false, edgeLuma, SEGMENT_LUMA_DELTA);
+  const top = walkBorder(gray, w, h, "y", true, edgeLuma, SEGMENT_LUMA_DELTA);
+  const bottom = walkBorder(gray, w, h, "y", false, edgeLuma, SEGMENT_LUMA_DELTA);
+  const lrConf = left && right ? axisConfidence([left.jump, right.jump]) : 0;
+  const tbConf = top && bottom ? axisConfidence([top.jump, bottom.jump]) : 0;
   return {
-    lr: axisFromBorders(left, right, Math.max(floor, 0.9)),
-    tb: axisFromBorders(top, bottom, Math.max(floor, 0.9)),
+    lr: axisFromBorders(Math.max(1, left?.width ?? 1), Math.max(1, right?.width ?? 1), lrConf),
+    tb: axisFromBorders(Math.max(1, top?.width ?? 1), Math.max(1, bottom?.width ?? 1), tbConf),
   };
+}
+
+/** RMS inset from the AABB edges to the first foreground pixel — measured, not hardcoded. */
+export function quadFitResidualPx(
+  raster: Raster,
+  box: { minX: number; minY: number; maxX: number; maxY: number },
+  bg: number,
+  delta: number,
+): number {
+  const samples: number[] = [];
+  const step = 3;
+  for (let x = box.minX; x <= box.maxX; x += step) {
+    let d = 0;
+    for (let y = box.minY; y <= box.maxY; y++) {
+      if (Math.abs(lumaAt(raster, x, y) - bg) > delta) break;
+      d += 1;
+    }
+    samples.push(d);
+    d = 0;
+    for (let y = box.maxY; y >= box.minY; y--) {
+      if (Math.abs(lumaAt(raster, x, y) - bg) > delta) break;
+      d += 1;
+    }
+    samples.push(d);
+  }
+  for (let y = box.minY; y <= box.maxY; y += step) {
+    let d = 0;
+    for (let x = box.minX; x <= box.maxX; x++) {
+      if (Math.abs(lumaAt(raster, x, y) - bg) > delta) break;
+      d += 1;
+    }
+    samples.push(d);
+    d = 0;
+    for (let x = box.maxX; x >= box.minX; x--) {
+      if (Math.abs(lumaAt(raster, x, y) - bg) > delta) break;
+      d += 1;
+    }
+    samples.push(d);
+  }
+  if (!samples.length) return 99;
+  const meanSq = samples.reduce((s, v) => s + v * v, 0) / samples.length;
+  return Math.round(Math.sqrt(meanSq) * 100) / 100;
+}
+
+/** Aspect error of the detected quad vs 63.5×88.9 mm, measured BEFORE the canonical warp. */
+export function aspectErrorPct(quadWidth: number, quadHeight: number): number {
+  const aspect = quadWidth / Math.max(quadHeight, 1);
+  const target = CARD_MM.w / CARD_MM.h;
+  return (Math.abs(aspect - target) / target) * 100;
 }
 
 function isGlarePixel(raster: Raster, x: number, y: number): boolean {
@@ -497,6 +571,10 @@ export function inspectCardImage(buf: Buffer, face: "front" | "back" = "front"):
   const longSide = Math.max(cardW, cardH);
   const marginPct = Math.min(box.minX, box.minY, raster.width - 1 - box.maxX, raster.height - 1 - box.maxY);
   const frameMarginPct = (marginPct / Math.min(raster.width, raster.height)) * 100;
+  const residual = quadFitResidualPx(raster, box, bg, SEGMENT_LUMA_DELTA);
+  const aspectErr = aspectErrorPct(cardW, cardH);
+  // A bite out of an otherwise-untilted rectangle, not "print luma near the background".
+  const occlusion = residual > 3 && skewDegrees < 4;
   const warped = warpPerspective(raster, quad.points, canonicalWidth, canonicalHeight);
   const gray = toGray(warped);
   const blur = laplacianVariance(gray, warped.width, warped.height);
@@ -509,9 +587,6 @@ export function inspectCardImage(buf: Buffer, face: "front" | "back" = "front"):
     }),
   );
   const glare = glareOnCornersOrEdges(warped);
-  const aspect = warped.width / warped.height;
-  const target = CARD_MM.w / CARD_MM.h;
-  const aspectErr = (Math.abs(aspect - target) / target) * 100;
   const photo: PhotoQualityImage = {
     face,
     card_long_side_px: longSide,
@@ -521,11 +596,11 @@ export function inspectCardImage(buf: Buffer, face: "front" | "back" = "front"):
     glare_fraction: glare.fraction,
     glare_in_corner_or_border: glare.onCornerOrBorder,
     quad_detected: true,
-    quad_fit_residual_px: 0.8,
+    quad_fit_residual_px: residual,
     max_corner_angle_dev_deg: skewDegrees,
     rectified_aspect_error_pct: aspectErr,
     frame_margin_pct: frameMarginPct,
-    occlusion: false,
+    occlusion,
   };
   const centering = measureCentering(warped);
   return {

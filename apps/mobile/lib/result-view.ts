@@ -7,6 +7,7 @@ import {
   SAMPLE_PRICES_LABEL,
   SGC_SUBGRADES_OFFERED,
   compareGraders,
+  companyGrade,
   computeVerdict,
   displayValuesFor,
   mapPredictedRange,
@@ -22,7 +23,7 @@ import {
 
 export type ScanLike = {
   grader: GraderId;
-  grade: { low: number; high: number; confidence: number };
+  grade: { low: number | null; high: number | null; confidence: number };
   estimate: Pick<GradeEstimate, "grade_range" | "reshoot_required" | "confidence" | "subgrades" | "limiting_attribute">;
   card: SampleValues;
   verdict: VerdictMath;
@@ -33,7 +34,8 @@ export type ScanLike = {
 
 export type GradeTone = "mint" | "violet" | "coral";
 
-export function gradeTone(low: number, high: number): GradeTone {
+export function gradeTone(low: number | null, high: number | null): GradeTone {
+  if (low == null || high == null) return "coral";
   const mid = (low + high) / 2;
   if (mid >= 9) return "mint";
   if (mid <= 7) return "coral";
@@ -111,7 +113,9 @@ function feeLine(verdict: VerdictMath): string {
 
 export function viewForScan(scan: ScanLike, graderOverride?: GraderId): ResultView {
   const grader = graderOverride ?? scan.grader;
-  const mapped = mapPredictedRange(scan.estimate.grade_range, grader, scan.estimate.confidence);
+  const mapped = scan.estimate.grade_range
+    ? mapPredictedRange(scan.estimate.grade_range, grader, scan.estimate.confidence)
+    : null;
   const verdict =
     grader === scan.verdict.grader
       ? scan.verdict
@@ -121,10 +125,10 @@ export function viewForScan(scan: ScanLike, graderOverride?: GraderId): ResultVi
   return {
     grader,
     displayName: GRADER_META[grader].displayName,
-    range: rangeDisplay(mapped.low, mapped.high),
-    rangeCaption: mapped.high.label,
-    low: mapped.low,
-    high: mapped.high,
+    range: mapped ? rangeDisplay(mapped.low, mapped.high) : "Retake — no grade",
+    rangeCaption: mapped ? mapped.high.label : "No grade",
+    low: mapped?.low ?? companyGrade(grader, 1),
+    high: mapped?.high ?? companyGrade(grader, 1),
     confidence: scan.grade.confidence,
     showAttributeTiles: showAttributeTiles(grader),
     scaleNotes: scaleNotes(grader),
@@ -135,7 +139,7 @@ export function viewForScan(scan: ScanLike, graderOverride?: GraderId): ResultVi
     feeLine: feeLine(verdict),
     samplePricesLabel: scan.sample_prices_label || SAMPLE_PRICES_LABEL,
     disclaimer: scan.disclaimer || DISCLAIMER,
-    pristine: mapped.high.tier === "pristine" || mapped.low.tier === "pristine",
+    pristine: mapped ? mapped.high.tier === "pristine" || mapped.low.tier === "pristine" : false,
   };
 }
 

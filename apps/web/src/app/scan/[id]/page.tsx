@@ -8,7 +8,7 @@ import { deviceHeaders } from "@/lib/device-id";
 
 type ScanPayload = {
   id: string;
-  grade: { low: number; high: number; confidence: number };
+  grade: { low: number | null; high: number | null; confidence: number };
   limiting_factor: string;
   photo_quality: string[];
   model_version: string;
@@ -103,7 +103,12 @@ export default function ResultPage() {
   if (error) return <main className="hero"><p className="banner">{error}</p></main>;
   if (!data) return <main className="hero"><p className="muted">Loading result…</p></main>;
 
-  const range = `${data.grade.low}–${data.grade.high}`;
+  const range =
+    data.grade.low == null || data.grade.high == null
+      ? data.estimate.reshoot_required
+        ? "Retake — no grade"
+        : "Cannot grade"
+      : `${data.grade.low}–${data.grade.high}`;
   const grader = data.verdict.grader ?? data.grader ?? "PSA";
   const display = displayValuesFor(
     {

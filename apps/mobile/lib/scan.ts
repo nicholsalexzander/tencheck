@@ -83,9 +83,9 @@ export async function recordEvent(
 function fromApiJson(json: Record<string, unknown>, preview: boolean, uris?: { front?: string | null; back?: string | null }): ScanPayload {
   const estimate = json.estimate as ScanPayload["estimate"];
   const grader = resolveGrader(json.grader, (json.verdict as ScanPayload["verdict"] | undefined)?.grader);
-  const mapped = estimate
+  const mapped = estimate?.grade_range
     ? mapPredictedRange(estimate.grade_range, grader, estimate.confidence)
-    : { low: { label: `${grader} ?` }, high: { label: `${grader} ?` } };
+    : { low: { label: "—" }, high: { label: "—" } };
   const labels = json.grade_labels as ScanPayload["grade_labels"] | undefined;
   return {
     id: String(json.id),
@@ -140,7 +140,9 @@ export async function createPreviewScan(input: ScanDraft): Promise<ScanPayload> 
   });
   const values = sampleValuesFor(card);
   const verdict = computeVerdict({ estimate: graded.estimate, values, grader });
-  const mapped = mapPredictedRange(graded.estimate.grade_range, grader, graded.estimate.confidence);
+  const mapped = graded.estimate.grade_range
+    ? mapPredictedRange(graded.estimate.grade_range, grader, graded.estimate.confidence)
+    : { low: { label: "—" }, high: { label: "—" } };
   const validation = validationFor(grader);
   const nextEntitlement = computeEntitlement({
     completedScanCount: (await loadScans()).length + 1,
@@ -175,8 +177,8 @@ export async function createPreviewScan(input: ScanDraft): Promise<ScanPayload> 
   await recordEvent("scan_completed", scanId, {
     model_version: graded.modelVersion,
     cost_usd: graded.costUsd,
-    grade_low: graded.estimate.grade_range.low,
-    grade_high: graded.estimate.grade_range.high,
+    grade_low: graded.estimate.grade_range?.low ?? null,
+    grade_high: graded.estimate.grade_range?.high ?? null,
     confidence: graded.estimate.confidence,
     reshoot_required: graded.estimate.reshoot_required,
     preview: true,

@@ -51,7 +51,7 @@ export type ScanResult = {
   grader: GraderId;
   card: ReturnType<typeof sampleValuesFor>;
   estimate: GradeEstimate;
-  grade: { low: number; high: number; confidence: number };
+  grade: { low: number | null; high: number | null; confidence: number };
   grade_labels: { low: string; high: string };
   limiting_factor: GradeEstimate["limiting_attribute"];
   photo_quality: ReturnType<typeof photoQualityFlags>;
@@ -102,7 +102,9 @@ function toResult(
   const verdict = JSON.parse(row.verdictJson) as VerdictMath;
   const card = sampleValuesFor(requireSampleCard(row.cardId));
   const grader = resolveGrader(row.grader, verdict.grader);
-  const mapped = mapPredictedRange(estimate.grade_range, grader, estimate.confidence);
+  const mapped = estimate.grade_range
+    ? mapPredictedRange(estimate.grade_range, grader, estimate.confidence)
+    : { low: { label: "—" }, high: { label: "—" } };
   const validation = validationFor(grader);
   return {
     id: row.id,
@@ -257,8 +259,8 @@ export async function createScan(
     props: {
       model_version: graded.modelVersion,
       cost_usd: graded.costUsd,
-      grade_low: graded.estimate.grade_range.low,
-      grade_high: graded.estimate.grade_range.high,
+      grade_low: graded.estimate.grade_range?.low ?? null,
+      grade_high: graded.estimate.grade_range?.high ?? null,
       confidence: graded.estimate.confidence,
       reshoot_required: graded.estimate.reshoot_required,
       grader,

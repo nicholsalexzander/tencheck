@@ -11,7 +11,6 @@ import {
   type GradeEstimate,
   type LimitingAttribute,
 } from "../grading-schema";
-import { makeSubgrade } from "../combine";
 import {
   GRADE_RULES,
   retakeRule,
@@ -65,7 +64,9 @@ export type EngineGradeResult = {
   qualifiers?: string[];
   range?: { low: number; high: number; confidence?: number; confidence_label?: string };
   caps?: Record<string, number>;
+  cap_indexes?: Record<AttributeName, number>;
   binding?: string[];
+  binding_status?: string[];
 };
 
 export type EngineResult = {
@@ -301,12 +302,7 @@ export class RulesEngine {
       ...new Set(
         binding
           .filter((a) => a in steps[caps[a]]!)
-          .map((a) => {
-            const block = (steps[caps[a]] as unknown as Record<string, { status?: string }>)[
-              a === "cut" ? "cut" : a
-            ];
-            return block?.status;
-          })
+          .map((a) => this.blockStatus(steps[caps[a]]!, a, F))
           .filter((s): s is string => Boolean(s)),
       ),
     ].sort();
@@ -316,9 +312,18 @@ export class RulesEngine {
       step_index: idx,
       qualifiers: quals,
       caps: Object.fromEntries(ATTRS.map((a) => [a, steps[caps[a]]!.grade])) as Record<AttributeName, number>,
+      cap_indexes: { ...caps },
       binding,
       binding_status: bindingStatus,
     };
+  }
+
+  /** Status of the block that actually decided the cap. TCG uses centering.tcg when present. */
+  private blockStatus(step: GradeStep, attr: AttributeName, F: Normalized): string | undefined {
+    if (attr === "cut") return step.cut?.status;
+    const block = step[attr] as { status?: string; tcg?: { status?: string } };
+    if (attr === "centering" && F.card_category === "tcg" && block.tcg) return block.tcg.status;
+    return block.status;
   }
 
   private shift(F: Normalized, direction: number): Normalized {
@@ -368,7 +373,12 @@ export class RulesEngine {
     if (new Set(Object.keys(imgs)).size !== 2 || !imgs.front || !imgs.back) {
       return ["missing_face"];
     }
-    const fl = findings.flags ?? { holder_present: false, multiple_cards_or_slab: false, card_category: "sports", alteration_suspected: { value: false, confidence: 1 } };
+    const fl = findings.flags ?? {
+      holder_present: false,
+      multiple_cards_or_slab: false,
+      card_category: "sports",
+      alteration_suspected: { value: false, confidence: 0 },
+    };
     if (fl.holder_present) out.push("holder");
     if (fl.multiple_cards_or_slab) out.push("multi");
     for (const p of Object.values(imgs)) {
@@ -454,7 +464,9 @@ export class RulesEngine {
       qualifiers: point.qualifiers,
       range: { low, high, confidence: conf, confidence_label: lab },
       caps: point.caps,
+      cap_indexes: point.cap_indexes,
       binding: point.binding,
+      binding_status: point.binding_status,
     };
   }
 }
@@ -469,8 +481,18 @@ function toCompany(id: RulesGraderId): GraderId {
 
 function ratio(value: number | undefined): string | null {
   if (value == null) return null;
-  const larger = Math.round(value);
-  return `${larger}/${100 - larger}`;
+  const larger = Math.round(value * 10) / 10;
+  const smaller = Math.round((100 - larger) * 10) / 10;
+  const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+  return `${fmt(larger)}/${fmt(smaller)}`;
+}
+
+function stepForCap(raw: EngineGradeResult, attr: string, rules: GradeRulesFile): GradeStep | undefined {
+  const g = rules.graders[raw.grader];
+  const idx = raw.cap_indexes?.[attr as AttributeName];
+  if (idx != null) return g.steps[idx];
+  const cap = raw.caps?.[attr];
+  return g.steps.find((s) => s.grade === cap);
 }
 
 function limitingFactors(grader: GraderId, raw: EngineGradeResult, rules: GradeRulesFile): string[] {
@@ -485,10 +507,9 @@ function limitingFactors(grader: GraderId, raw: EngineGradeResult, rules: GradeR
   if (raw.status === "cannot_grade") {
     return raw.reasons ?? ["alteration_suspected"];
   }
-  const g = rules.graders[raw.grader];
   for (const attr of raw.binding ?? []) {
     const cap = raw.caps?.[attr];
-    const step = g.steps.find((s) => s.grade === cap);
+    const step = stepForCap(raw, attr, rules);
     const block = step
       ? ((step as unknown as Record<string, { status?: string; interpretation?: boolean; basis_quote?: string }>)[
           attr === "cut" ? "cut" : attr
@@ -517,16 +538,7 @@ function toPrediction(raw: EngineGradeResult, rules: GradeRulesFile): CompanyPre
       validated: raw.validated,
     };
   }
-  const g = rules.graders[raw.grader];
-  const bindingStatus = (raw.binding ?? []).map((attr) => {
-    const cap = raw.caps?.[attr];
-    const step = g.steps.find((s) => s.grade === cap);
-    const block = step
-      ? ((step as unknown as Record<string, { status?: string }>)[attr === "cut" ? "cut" : attr] ?? null)
-      : null;
-    return block?.status;
-  });
-  const statuses = bindingStatus.filter(Boolean);
+  const statuses = (raw.binding_status ?? []).filter(Boolean);
   const status: CompanyPrediction["status"] = statuses.every((s) => s === "published")
     ? "published"
     : statuses.every((s) => s === "assumption")
@@ -572,6 +584,7 @@ export function evaluateFindings(
   findings: GradeFindings,
   rules: GradeRulesFile = GRADE_RULES,
   extraRetakeReasons: string[] = [],
+  selected: GraderId = "PSA",
 ): EngineResult {
   const engine = rules === GRADE_RULES ? RULES_ENGINE : new RulesEngine(rules);
   const raw = {
@@ -587,7 +600,7 @@ export function evaluateFindings(
         reasons: [...new Set([...(raw[k].reasons ?? []), ...extraRetakeReasons])].sort(),
         grade: undefined,
         label: undefined,
-        range: raw[k].range,
+        range: undefined,
       };
     }
   }
@@ -598,14 +611,11 @@ export function evaluateFindings(
   };
   const photoReasons = engine.retakeReasons(findings);
   const cannot = Object.values(raw).some((r) => r.status === "cannot_grade");
-  const allRetake = Object.values(raw).every((r) => r.status === "retake");
-  const anyRetake = photoReasons.length > 0 || extraRetakeReasons.length > 0 || allRetake;
+  const selectedKey = selected === "CGC" ? "cgc" : selected === "SGC" ? "sgc" : "psa";
+  const selectedRetake = raw[selectedKey].status === "retake";
+  const anyRetake = photoReasons.length > 0 || extraRetakeReasons.length > 0 || selectedRetake;
   const reasons = [
-    ...new Set(
-      anyRetake
-        ? Object.values(raw).flatMap((r) => r.reasons ?? [])
-        : [...photoReasons, ...extraRetakeReasons],
-    ),
+    ...new Set([...photoReasons, ...extraRetakeReasons, ...(raw[selectedKey].reasons ?? [])]),
   ];
   const c = findings.centering;
   const attributeCaps = {
@@ -649,14 +659,26 @@ export function evaluateFindings(
   };
 }
 
-function psaLegal(n: number): number {
-  if (n === 9.5) return 9;
-  return n;
-}
-
 function minConf(values: number[]): number {
   if (!values.length) return 0.5;
   return Math.min(...values, 0.99);
+}
+
+function companySubgrade(score: number, evidence: string, confidence: number): {
+  score: number;
+  low: number;
+  high: number;
+  confidence: number;
+  evidence: string;
+} {
+  const snapped = Math.min(10, Math.max(1, Math.round(score * 2) / 2));
+  return {
+    score: snapped,
+    low: snapped,
+    high: snapped,
+    confidence: Math.min(0.99, confidence),
+    evidence,
+  };
 }
 
 export function estimateFromEngine(input: {
@@ -668,7 +690,6 @@ export function estimateFromEngine(input: {
 }): GradeEstimate {
   const { findings, result, grader } = input;
   const pred = result.predictions[grader];
-  const psaPred = result.predictions.PSA;
   const caps = result.attributeCaps[grader];
   const raw = result.raw[grader === "PSA" ? "psa" : grader === "CGC" ? "cgc" : "sgc"];
 
@@ -704,43 +725,36 @@ export function estimateFromEngine(input: {
 
   const reshoot = result.retake.required;
   const missingBack = has("missing_face");
-  const psaRange = psaPred.engine_status === "graded" && psaPred.low != null && psaPred.high != null
-    ? { low: psaLegal(psaPred.low), high: psaLegal(psaPred.high) }
-    : raw.range
-      ? { low: psaLegal(raw.range.low), high: psaLegal(Math.min(raw.range.high, 8)) }
-      : { low: 1, high: missingBack ? 8 : 1 };
-  if (missingBack) {
-    psaRange.high = Math.min(psaRange.high, 8);
-    psaRange.low = Math.min(psaRange.low, psaRange.high);
-  }
+  const cannot = result.cannot_grade;
+  const withholdNumbers = reshoot || cannot;
+  const selectedRange =
+    !withholdNumbers && pred.engine_status === "graded" && pred.low != null && pred.high != null
+      ? { low: pred.low, high: pred.high }
+      : undefined;
   const conf = Math.min(
     0.99,
-    pred.confidence ?? psaPred.confidence ?? GRADE_RULES.algorithm.range.certain_confidence * 0.5,
+    pred.confidence ?? (withholdNumbers ? 0.45 : GRADE_RULES.algorithm.range.certain_confidence * 0.5),
   );
 
   const subgrades = {
-    centering: makeSubgrade(
-      psaLegal(caps.centering),
+    centering: companySubgrade(
+      caps.centering,
       result.centering.notes,
-      0.5,
       findings.centering.front_lr.confidence,
     ),
-    corners: makeSubgrade(
-      psaLegal(caps.corners),
+    corners: companySubgrade(
+      caps.corners,
       pred.limiting_factors.find((r) => /corner/i.test(r)) ?? "Corners mapped through grade-rules.json.",
-      0.5,
       minConf(findings.corners.map((c) => c.confidence)),
     ),
-    edges: makeSubgrade(
-      psaLegal(caps.edges),
+    edges: companySubgrade(
+      caps.edges,
       pred.limiting_factors.find((r) => /edge/i.test(r)) ?? "Edges mapped through grade-rules.json.",
-      0.5,
       minConf(findings.edges.map((e) => e.confidence)),
     ),
-    surface: makeSubgrade(
-      psaLegal(caps.surface),
+    surface: companySubgrade(
+      caps.surface,
       pred.limiting_factors.find((r) => /surface/i.test(r)) ?? "Surface mapped through grade-rules.json.",
-      0.5,
       minConf([
         ...findings.surface.map((s) => s.confidence),
         findings.surface_scan_confidence.front,
@@ -760,7 +774,7 @@ export function estimateFromEngine(input: {
       checks,
       summary: reshoot
         ? `Retake required. ${result.retake.reasons.join(" ")}`.trim()
-        : result.cannot_grade
+        : cannot
           ? "Cannot grade: suspected alteration."
           : `Measured findings mapped through grade-rules.json (${GRADE_RULES.schema_version}). Weakest attribute: ${pred.limiting_attribute}.`,
       holder_present: findings.flags.holder_present,
@@ -780,8 +794,12 @@ export function estimateFromEngine(input: {
     centering_measurements: result.centering,
     subgrades,
     limiting_attribute: pred.limiting_attribute,
-    grade_range: { low: Math.min(psaRange.low, psaRange.high), high: psaRange.high },
-    most_likely: psaLegal(psaPred.point_grade ?? psaRange.high),
+    ...(selectedRange
+      ? {
+          grade_range: { low: Math.min(selectedRange.low, selectedRange.high), high: selectedRange.high },
+          most_likely: pred.point_grade ?? selectedRange.high,
+        }
+      : {}),
     confidence: conf,
     possible_qualifiers: (raw.qualifiers ?? []).flatMap((code) =>
       code === "MK" || code === "MC" || code === "OC" || code === "ST" || code === "PD" || code === "OF"
@@ -789,9 +807,9 @@ export function estimateFromEngine(input: {
         : [],
     ),
     ungradable_risk: {
-      flagged: result.cannot_grade,
-      suspected: result.cannot_grade ? ["unknown"] : [],
-      evidence: result.cannot_grade ? "Suspected alteration — cannot grade" : "",
+      flagged: cannot,
+      suspected: cannot ? ["unknown"] : [],
+      evidence: cannot ? "Suspected alteration — cannot grade" : "",
     },
     reshoot_required: reshoot || missingBack,
     evidence_summary: pred.limiting_factors.join(" "),

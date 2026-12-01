@@ -5,7 +5,8 @@
 import { describe, expect, it } from "vitest";
 import { GRADE_RULES, parseGradeRules } from "./grade-rules";
 import { defaultFindings, passingPhoto, type GradeFindings } from "./findings";
-import { RULES_ENGINE, evaluateFindings } from "./engine";
+import { RULES_ENGINE, evaluateFindings, estimateFromEngine } from "./engine";
+import { provenanceObjects } from "./grade-rules";
 import bundled from "./grade-rules.json";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -87,9 +88,14 @@ describe("grade-rules.json 1.0.0", () => {
     const psa = Object.fromEntries(GRADE_RULES.graders.psa.steps.map((s) => [s.grade, s.centering]));
     expect([psa[10]?.front_max, psa[10]?.back_max]).toEqual([55, 75]);
     expect([psa[9]?.front_max, psa[9]?.back_max]).toEqual([60, 90]);
+    expect([psa[6]?.front_max, psa[5]?.front_max, psa[3]?.front_max]).toEqual([80, 85, 90]);
     const cgc = Object.fromEntries(GRADE_RULES.graders.cgc.steps.map((s) => [s.label, s.centering]));
     expect([cgc["Gem Mint 10"]?.front_max, cgc["Gem Mint 10"]?.back_max]).toEqual([55, 75]);
-    expect(cgc["Mint 9"]?.status).toBe("published");
+    expect([cgc["Mint 9"]?.front_max, cgc["Mint 9"]?.back_max, cgc["Mint 9"]?.status]).toEqual([
+      60,
+      90,
+      "published",
+    ]);
     const sgc = Object.fromEntries(
       GRADE_RULES.graders.sgc.steps.filter((s) => s.grade !== 10).map((s) => [s.grade, s.centering.front_max]),
     );
@@ -281,6 +287,158 @@ describe("golden findings (port of test_grade_rules.py)", () => {
     expect(result.predictions.PSA).toMatchObject({ low: 9, high: 9 });
     expect(result.predictions.PSA.limiting_factors.length).toBeGreaterThan(0);
     expect(result.predictions.PSA.confidence).toBeLessThan(1);
+  });
+
+  it("TCG centering counts as an assumption", () => {
+    const f = clean(58, 60);
+    const sports = G("cgc", f).range?.confidence ?? 0;
+    f.flags.card_category = "tcg";
+    const tcg = G("cgc", f);
+    expect(tcg.grade).toBe(9);
+    expect(tcg.range?.confidence).toBeCloseTo(Math.round(sports * 0.9 * 1000) / 1000, 8);
+  });
+
+  it("55.4 fails a published 55 centering limit", () => {
+    const f = clean();
+    f.centering.front_lr.value = 55.4;
+    expect(G("psa", f).grade).toBe(9);
+    expect(G("psa", f).label).toMatch(/MINT 9/);
+  });
+});
+
+describe("Lead validators (port of test_grade_rules.py Validate)", () => {
+  it("every threshold has provenance", () => {
+    let n = 0;
+    for (const [path, obj] of provenanceObjects(GRADE_RULES)) {
+      n += 1;
+      expect(["published", "assumption"], path).toContain(obj.status);
+      expect(obj.interpretation, path).toBe(obj.status === "assumption");
+      expect(obj.source_url, path).toBeTruthy();
+      expect(obj.checked_date, path).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    }
+    expect(n).toBeGreaterThan(200);
+  });
+
+  it("enums and numbers are valid", () => {
+    const sev = GRADE_RULES.severity_order;
+    const cuts = GRADE_RULES.diamond_cut_order;
+    const stypes = new Set(GRADE_RULES.findings_schema.surface.types);
+    const lim = (l: { max_severity: string; max_counts: Record<string, number> }, where: string) => {
+      expect(sev, where).toContain(l.max_severity);
+      for (const [k, v] of Object.entries(l.max_counts)) {
+        expect(sev, where).toContain(k);
+        expect(Number.isInteger(v), where).toBe(true);
+      }
+    };
+    for (const [gk, g] of Object.entries(GRADE_RULES.graders)) {
+      for (const s of g.steps) {
+        const w = `${gk}:${s.label}`;
+        expect(g.numeric_steps, w).toContain(s.grade);
+        for (const f of ["front_max", "back_max"] as const) {
+          const v = s.centering[f];
+          expect(v === null || (typeof v === "number" && v >= 50 && v <= 100), w).toBe(true);
+        }
+        lim(s.corners, w);
+        lim(s.edges, w);
+        lim(s.surface.default, w);
+        for (const [key, l] of Object.entries(s.surface.rules)) {
+          expect(stypes.has(key.split("@")[0]!), w).toBe(true);
+          lim(l, w);
+          if (key.includes("@")) expect(["front", "back"]).toContain(key.split("@")[1]);
+        }
+        for (const grp of s.surface.groups) {
+          for (const t of grp.types) {
+            expect(stypes.has(t.split("@")[0]!), w).toBe(true);
+          }
+        }
+        if (s.cut) expect(cuts, w).toContain(s.cut.max);
+        for (const t of s.forbidden_corner_types ?? []) {
+          expect(GRADE_RULES.findings_schema.corners.types).toContain(t);
+        }
+      }
+    }
+  });
+});
+
+describe("estimateFromEngine product envelope", () => {
+  it("omits grade_range and most_likely on a retake", () => {
+    const f = clean();
+    f.photo_quality.pop();
+    const result = evaluateFindings(f);
+    const est = estimateFromEngine({
+      findings: f,
+      result,
+      grader: "PSA",
+      cardName: "Front only",
+      cardCategory: "pokemon",
+    });
+    expect(est.reshoot_required).toBe(true);
+    expect(est.grade_range).toBeUndefined();
+    expect(est.most_likely).toBeUndefined();
+  });
+
+  it("sets reshoot_required when the selected grader retakes even if others grade", () => {
+    const f = clean(54, 70);
+    f.corners[0]!.confidence = 0.85;
+    expect(G("psa", f).status).toBe("retake");
+    expect(G("cgc", f).status).toBe("graded");
+    const psa = evaluateFindings(f, GRADE_RULES, [], "PSA");
+    const cgc = evaluateFindings(f, GRADE_RULES, [], "CGC");
+    expect(psa.retake.required).toBe(true);
+    expect(cgc.retake.required).toBe(false);
+    const estPsa = estimateFromEngine({
+      findings: f,
+      result: psa,
+      grader: "PSA",
+      cardName: "Selected PSA retake",
+      cardCategory: "sports",
+    });
+    expect(estPsa.reshoot_required).toBe(true);
+    expect(estPsa.grade_range).toBeUndefined();
+    const estCgc = estimateFromEngine({
+      findings: f,
+      result: cgc,
+      grader: "CGC",
+      cardName: "Selected CGC grade",
+      cardCategory: "sports",
+    });
+    expect(estCgc.reshoot_required).toBe(false);
+    expect(estCgc.grade_range).toEqual({ low: 10, high: 10 });
+  });
+
+  it("keeps SGC 9.5 instead of snapping it to 9", () => {
+    const f = clean(52, 55);
+    f.corners[0]!.severity = "slight";
+    f.corners[0]!.type = "whitening";
+    f.corners[1]!.severity = "slight";
+    f.corners[1]!.type = "whitening";
+    expect(G("sgc", f).grade).toBe(9.5);
+    const result = evaluateFindings(f, GRADE_RULES, [], "SGC");
+    const est = estimateFromEngine({
+      findings: f,
+      result,
+      grader: "SGC",
+      cardName: "SGC 9.5",
+      cardCategory: "sports",
+    });
+    expect(est.grade_range).toEqual({ low: 9.5, high: 9.5 });
+    expect(est.most_likely).toBe(9.5);
+  });
+
+  it("uses the selected grader for grade_range, not always PSA", () => {
+    const f = clean(72, 60);
+    expect(G("psa", f).grade).toBe(6);
+    expect(G("cgc", f).grade).toBe(6.5);
+    const result = evaluateFindings(f, GRADE_RULES, [], "CGC");
+    const est = estimateFromEngine({
+      findings: f,
+      result,
+      grader: "CGC",
+      cardName: "CGC 6.5",
+      cardCategory: "sports",
+    });
+    expect(est.grade_range).toEqual({ low: 6.5, high: 6.5 });
+    expect(est.most_likely).toBe(6.5);
   });
 });
 
