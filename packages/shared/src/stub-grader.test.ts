@@ -36,6 +36,7 @@ describe("gradeWithStub", () => {
     const b = gradeWithStub(input);
     expect(a.estimate).toEqual(b.estimate);
     expect(a.modelVersion).toBe(STUB_MODEL_VERSION);
+    expect(a.sampleGrade).toBe(true);
     expect(a.costUsd).toBe(0);
     expect(a.estimate.grade_range!.low).toBeLessThanOrEqual(a.estimate.grade_range!.high);
   });

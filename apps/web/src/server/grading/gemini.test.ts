@@ -141,6 +141,6 @@ describe("Gemini findings parser", () => {
     expect(applied.edges).toEqual([]);
     expect(applied.surface_scan_confidence).toEqual({ front: 0, back: 0 });
     expect(applied.cut?.confidence).toBe(0.91);
-    expect(applied.flags.alteration_suspected.confidence).toBe(0.93);
+    expect(applied.flags.alteration_suspected?.confidence).toBe(0.93);
   });
 });

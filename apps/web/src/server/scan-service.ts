@@ -5,6 +5,7 @@ import {
   DISCLAIMER,
   MOCK_PAYMENTS_LABEL,
   PLANS,
+  isSampleGrade,
   computeEntitlement,
   computeVerdict,
   disclaimerFor,
@@ -65,6 +66,7 @@ export type ScanResult = {
   official_graded_sample_count: number;
   entitlement: ReturnType<typeof computeEntitlement>;
   company_predictions?: GradeEstimate["company_predictions"];
+  sample_grade: boolean;
 };
 
 async function getOrCreateUser(handles: DbHandles, deviceId: string) {
@@ -127,6 +129,7 @@ function toResult(
     official_graded_sample_count: validation.officialGradedSampleCount,
     entitlement,
     company_predictions: estimate.company_predictions,
+    sample_grade: isSampleGrade({ modelVersion: row.modelVersion }),
   };
 }
 
@@ -187,6 +190,33 @@ export async function createScan(
 
   const card = requireSampleCard(input.cardId);
   const scanId = input.scanId ?? newId();
+  const grader = resolveGrader(input.grader, user.defaultGrader);
+  const graded = await getGradingProvider().grade({
+    front: input.front,
+    back: input.back,
+    cardCategory: card.category,
+    cardName: `${card.year} ${card.set} ${card.name}`,
+    grader,
+  });
+  const sampleGrade = isSampleGrade({
+    sampleGrade: graded.sampleGrade,
+    modelVersion: graded.modelVersion,
+  });
+  const values = sampleValuesFor(card);
+  const shipping = shippingFor(grader);
+  const shippingUsd = Number(process.env.SHIPPING_ESTIMATE_USD ?? shipping.estimateUsd);
+  const verdict = computeVerdict({
+    estimate: graded.estimate,
+    values,
+    grader,
+    shipping: {
+      estimateUsd: Number.isFinite(shippingUsd) ? shippingUsd : shipping.estimateUsd,
+      label: shipping.label,
+      verified: shipping.verified,
+      sourceUrl: shipping.sourceUrl,
+    },
+  });
+
   if (!input.scanId) {
     await recordEvent(handles.db, {
       event_name: "scan_started",
@@ -204,29 +234,6 @@ export async function createScan(
     await fs.writeFile(backPath, input.back);
   }
 
-  const grader = resolveGrader(input.grader, user.defaultGrader);
-  const graded = await getGradingProvider().grade({
-    front: input.front,
-    back: input.back,
-    cardCategory: card.category,
-    cardName: `${card.year} ${card.set} ${card.name}`,
-    grader,
-  });
-  const values = sampleValuesFor(card);
-  const shipping = shippingFor(grader);
-  const shippingUsd = Number(process.env.SHIPPING_ESTIMATE_USD ?? shipping.estimateUsd);
-  const verdict = computeVerdict({
-    estimate: graded.estimate,
-    values,
-    grader,
-    shipping: {
-      estimateUsd: Number.isFinite(shippingUsd) ? shippingUsd : shipping.estimateUsd,
-      label: shipping.label,
-      verified: shipping.verified,
-      sourceUrl: shipping.sourceUrl,
-    },
-  });
-
   const sharePath = path.join(handles.uploadDir, `${scanId}-share.png`);
   const png = await renderShareCardPng({
     cardName: values.cardName,
@@ -234,6 +241,7 @@ export async function createScan(
     grade: uiGrade(graded.estimate),
     values,
     verdict,
+    sampleGrade,
   });
   await fs.writeFile(sharePath, png);
 

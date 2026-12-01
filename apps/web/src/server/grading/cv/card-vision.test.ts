@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { GRADE_RULES, retakeThreshold } from "@tencheck/shared";
-import { inspectCardImage, laplacianVariance } from "./card-vision";
+import { inspectCardImage, laplacianVariance, measureCentering } from "./card-vision";
 import { decodeImage, toGray } from "./image";
 import { syntheticCardPng } from "./synthetic";
 
@@ -10,8 +10,9 @@ describe("card vision", () => {
     const result = inspectCardImage(png, "front");
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.centering.lr.larger_percent).toBeGreaterThanOrEqual(56);
-    expect(result.centering.lr.larger_percent).toBeLessThanOrEqual(60);
+    expect(result.centering.lr.larger_percent).not.toBeNull();
+    expect(result.centering.lr.larger_percent!).toBeGreaterThanOrEqual(56);
+    expect(result.centering.lr.larger_percent!).toBeLessThanOrEqual(60);
     expect(result.centering.lr.ratio).toMatch(/^\d+(\.\d)?\/\d+(\.\d)?$/);
     expect(result.crops).toHaveLength(9);
     expect(result.photo.quad_detected).toBe(true);
@@ -102,6 +103,7 @@ describe("card vision", () => {
     );
     expect(rounded.ok).toBe(true);
     if (!rounded.ok) return;
+    console.info(`rounded residual 0deg = ${rounded.photo.quad_fit_residual_px}`);
     expect(rounded.photo.quad_fit_residual_px).toBeLessThanOrEqual(2);
     expect(rounded.photo.occlusion).toBe(false);
 
@@ -117,7 +119,50 @@ describe("card vision", () => {
     );
     expect(occluded.ok).toBe(true);
     if (!occluded.ok) return;
+    console.info(`occluded residual = ${occluded.photo.quad_fit_residual_px}`);
     expect(occluded.photo.quad_fit_residual_px).toBeGreaterThan(2);
     expect(occluded.photo.occlusion).toBe(true);
+  });
+
+  it.each([
+    { name: "1° rotation", rotateDeg: 1 },
+    { name: "3° rotation", rotateDeg: 3 },
+    { name: "5° rotation", rotateDeg: 5 },
+    { name: "1% keystone", keystonePct: 1 },
+    { name: "2% keystone", keystonePct: 2 },
+  ])("rounded card $name residual is at most 2 px (fitted lines, not AABB)", ({ rotateDeg, keystonePct }) => {
+    const cardH = 1760;
+    const cardW = Math.round((cardH * 63.5) / 88.9);
+    const margin = 240;
+    const result = inspectCardImage(
+      syntheticCardPng({
+        width: cardW + margin * 2,
+        height: cardH + margin * 2,
+        margin,
+        left: 55,
+        right: 45,
+        cornerRadiusMm: 3.175,
+        rotateDeg,
+        keystonePct,
+      }),
+      "front",
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const residual = result.photo.quad_fit_residual_px;
+    console.info(`rounded residual ${rotateDeg ?? 0}deg ${keystonePct ?? 0}% = ${residual}`);
+    expect(residual, `${rotateDeg ?? 0}deg ${keystonePct ?? 0}% residual ${residual}`).toBeLessThanOrEqual(2);
+    expect(result.photo.occlusion).toBe(false);
+  });
+
+  it("returns a null axis when a border walk fails instead of 50/50 at confidence 0", () => {
+    const raster = decodeImage(syntheticCardPng({ empty: true }));
+    const { lr, tb } = measureCentering(raster);
+    expect(lr.larger_percent).toBeNull();
+    expect(lr.ratio).toBeNull();
+    expect(lr.confidence).toBe(0);
+    expect(tb.larger_percent).toBeNull();
+    expect(tb.ratio).toBeNull();
+    expect(tb.confidence).toBe(0);
   });
 });

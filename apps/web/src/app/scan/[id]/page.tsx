@@ -1,6 +1,7 @@
 "use client";
 
-import { DISCLAIMER, PREVIEW_GRADE_LABEL, SAMPLE_PRICES_LABEL, STUB_MODEL_VERSION, displayValuesFor, type GraderId } from "@tencheck/shared";
+import { DISCLAIMER, PREVIEW_GRADE_LABEL, SAMPLE_PRICES_LABEL, displayValuesFor, type GraderId } from "@tencheck/shared";
+import { formatCompanyPredictionLine, previewGradeVisible, visibleCompanyPredictions } from "@/lib/scan-result-ui";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -80,6 +81,7 @@ type ScanPayload = {
   };
   share_image_url: string;
   entitlement: { scansUsed: number; scansRemaining: number; paid: boolean; canScan: boolean };
+  sample_grade?: boolean;
 };
 
 function money(n: number | null | undefined) {
@@ -142,7 +144,7 @@ export default function ResultPage() {
       <p className="kicker">{data.card.year} · {data.card.set}</p>
       <h1>{data.card.cardName}</h1>
       <p className="banner">{SAMPLE_PRICES_LABEL}</p>
-      {data.model_version.startsWith(STUB_MODEL_VERSION) ? (
+      {previewGradeVisible(data.sample_grade, data.model_version) ? (
         <p className="banner">{PREVIEW_GRADE_LABEL}</p>
       ) : null}
       <p className="tiny">{DISCLAIMER}</p>
@@ -170,18 +172,24 @@ export default function ResultPage() {
         ) : null}
         {(data.company_predictions ?? data.estimate.company_predictions) ? (
           <div className="math" style={{ marginTop: 16 }}>
-            {Object.values(data.company_predictions ?? data.estimate.company_predictions ?? {}).map((p) => (
-              <div key={p.grader}>
-                <span>{p.grader}</span>
-                <span>
-                  {p.engine_status === "cannot_grade"
-                    ? "cannot grade"
-                    : p.engine_status === "retake" || p.low == null || p.high == null
-                      ? "retake"
-                      : `${p.low}–${p.high} (${Math.round((p.confidence ?? 0) * 100)}%)`}
-                </span>
-              </div>
-            ))}
+            {(() => {
+              const preds = data.company_predictions ?? data.estimate.company_predictions ?? {};
+              const selected = preds[grader];
+              const selectedRetake =
+                data.estimate.reshoot_required || selected?.engine_status === "retake";
+              const shown = visibleCompanyPredictions(preds, grader, selectedRetake);
+              return (
+                <>
+                  {shown.note ? <p className="tiny">{shown.note}</p> : null}
+                  {shown.items.map((p) => (
+                    <div key={p.grader}>
+                      <span>{p.grader}</span>
+                      <span>{formatCompanyPredictionLine(p)}</span>
+                    </div>
+                  ))}
+                </>
+              );
+            })()}
           </div>
         ) : null}
       </section>

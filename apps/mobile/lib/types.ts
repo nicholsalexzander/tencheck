@@ -22,6 +22,7 @@ export type ScanPayload = {
   validation?: "validated" | "unvalidated";
   official_graded_sample_count?: number;
   entitlement: Entitlement;
+  sample_grade?: boolean;
 };
 
 export type ScanDraft = {

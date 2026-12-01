@@ -384,7 +384,7 @@
     },
     {
       "id": "missing_finding",
-      "condition": "fewer than 4 corners or 4 edges, any centering axis null, or surface_scan_confidence missing",
+      "condition": "fewer than 4 corners or 4 edges, any centering axis null, surface_scan_confidence missing, or flags.alteration_suspected missing; for a grader whose steps limit diamond cut (CGC), cut missing",
       "threshold": null,
       "reason": "Never fill a gap with a guess.",
       "status": "assumption",

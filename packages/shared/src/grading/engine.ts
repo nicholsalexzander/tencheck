@@ -228,8 +228,7 @@ export class RulesEngine {
   }
 
   cutOk(step: GradeStep, cut: string | null): boolean {
-    if (!("cut" in step) || step.cut == null) return true;
-    if (cut == null) return false;
+    if (!("cut" in step) || step.cut == null || cut == null) return true;
     return this.cutOrder.indexOf(cut) <= this.cutOrder.indexOf(step.cut.max);
   }
 
@@ -384,8 +383,7 @@ export class RulesEngine {
     const fl = findings.flags ?? {
       holder_present: false,
       multiple_cards_or_slab: false,
-      card_category: "sports",
-      alteration_suspected: { value: false, confidence: 0 },
+      card_category: "sports" as const,
     };
     if (fl.holder_present) out.push("holder");
     if (fl.multiple_cards_or_slab) out.push("multi");
@@ -408,7 +406,8 @@ export class RulesEngine {
       axes.some((a) => a == null || a.value == null) ||
       (findings.corners?.length ?? 0) !== 4 ||
       (findings.edges?.length ?? 0) !== 4 ||
-      new Set(Object.keys(findings.surface_scan_confidence ?? {})).size !== 2
+      new Set(Object.keys(findings.surface_scan_confidence ?? {})).size !== 2 ||
+      findings.flags?.alteration_suspected == null
     ) {
       return [...new Set([...out, "missing_finding"])].sort();
     }
@@ -420,7 +419,7 @@ export class RulesEngine {
     }
     confs.push(...Object.values(findings.surface_scan_confidence));
     if (findings.cut) confs.push(findings.cut.confidence);
-    if (fl.alteration_suspected) confs.push(fl.alteration_suspected.confidence);
+    if (findings.flags?.alteration_suspected) confs.push(findings.flags.alteration_suspected.confidence);
     if (confs.some((x) => x < Number(R.finding_confidence))) out.push("finding_confidence");
     return [...new Set(out)].sort();
   }
@@ -436,6 +435,9 @@ export class RulesEngine {
     };
     if (reasons.length) {
       return { ...baseOut, status: "retake", reasons };
+    }
+    if (findings.cut == null && g.steps.some((s) => s.cut)) {
+      return { ...baseOut, status: "retake", reasons: ["missing_finding"] };
     }
     const alt = findings.flags?.alteration_suspected;
     if (alt?.value && alt.confidence >= 0.8) {

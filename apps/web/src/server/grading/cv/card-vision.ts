@@ -420,62 +420,209 @@ export function measureCentering(warped: Raster): { lr: AxisMeasurement; tb: Axi
   const right = walkBorder(gray, w, h, "x", false, edgeLuma, SEGMENT_LUMA_DELTA);
   const top = walkBorder(gray, w, h, "y", true, edgeLuma, SEGMENT_LUMA_DELTA);
   const bottom = walkBorder(gray, w, h, "y", false, edgeLuma, SEGMENT_LUMA_DELTA);
-  const lrConf = left && right ? axisConfidence([left.jump, right.jump]) : 0;
-  const tbConf = top && bottom ? axisConfidence([top.jump, bottom.jump]) : 0;
   return {
-    lr: axisFromBorders(Math.max(1, left?.width ?? 1), Math.max(1, right?.width ?? 1), lrConf),
-    tb: axisFromBorders(Math.max(1, top?.width ?? 1), Math.max(1, bottom?.width ?? 1), tbConf),
+    lr:
+      left && right
+        ? axisFromBorders(left.width, right.width, axisConfidence([left.jump, right.jump]))
+        : { larger_percent: null, ratio: null, confidence: 0 },
+    tb:
+      top && bottom
+        ? axisFromBorders(top.width, bottom.width, axisConfidence([top.jump, bottom.jump]))
+        : { larger_percent: null, ratio: null, confidence: 0 },
   };
 }
 
-/**
- * RMS inset from the AABB's straight edge segments to the first foreground pixel.
- * Corner-radius arcs (standard 1/8" / 3.175 mm) are excluded so a clean rounded
- * card is not treated as occluded.
- */
-export function quadFitResidualPx(
-  raster: Raster,
-  box: { minX: number; minY: number; maxX: number; maxY: number },
-  bg: number,
-  delta: number,
-  longSidePx?: number,
-): number {
-  const samples: number[] = [];
-  const step = 3;
-  const long = longSidePx ?? Math.max(box.maxX - box.minX + 1, box.maxY - box.minY + 1);
-  const r = cornerRadiusPx(long);
-  const x0 = Math.ceil(box.minX + r);
-  const x1 = Math.floor(box.maxX - r);
-  const y0 = Math.ceil(box.minY + r);
-  const y1 = Math.floor(box.maxY - r);
-  if (x1 < x0 || y1 < y0) return 99;
-  for (let x = x0; x <= x1; x += step) {
-    let d = 0;
-    for (let y = box.minY; y <= box.maxY; y++) {
-      if (Math.abs(lumaAt(raster, x, y) - bg) > delta) break;
-      d += 1;
-    }
-    samples.push(d);
-    d = 0;
-    for (let y = box.maxY; y >= box.minY; y--) {
-      if (Math.abs(lumaAt(raster, x, y) - bg) > delta) break;
-      d += 1;
-    }
-    samples.push(d);
+function isFg(raster: Raster, x: number, y: number, bg: number, delta: number): boolean {
+  if (x < 0 || y < 0 || x >= raster.width || y >= raster.height) return false;
+  return Math.abs(lumaAt(raster, x, y) - bg) > delta;
+}
+
+function fitLine(pts: Point[]): { x: number; y: number; dx: number; dy: number } | null {
+  if (pts.length < 2) return null;
+  let mx = 0;
+  let my = 0;
+  for (const p of pts) {
+    mx += p.x;
+    my += p.y;
   }
-  for (let y = y0; y <= y1; y += step) {
-    let d = 0;
-    for (let x = box.minX; x <= box.maxX; x++) {
-      if (Math.abs(lumaAt(raster, x, y) - bg) > delta) break;
-      d += 1;
+  mx /= pts.length;
+  my /= pts.length;
+  let cxx = 0;
+  let cyy = 0;
+  let cxy = 0;
+  for (const p of pts) {
+    const dx = p.x - mx;
+    const dy = p.y - my;
+    cxx += dx * dx;
+    cyy += dy * dy;
+    cxy += dx * dy;
+  }
+  const theta = 0.5 * Math.atan2(2 * cxy, cxx - cyy);
+  return { x: mx, y: my, dx: Math.cos(theta), dy: Math.sin(theta) };
+}
+
+function distToFitLine(p: Point, line: { x: number; y: number; dx: number; dy: number }): number {
+  return Math.abs(line.dx * (p.y - line.y) - line.dy * (p.x - line.x));
+}
+
+function projectT(p: Point, a: Point, b: Point): number {
+  const vx = b.x - a.x;
+  const vy = b.y - a.y;
+  const len2 = vx * vx + vy * vy;
+  if (len2 < 1e-9) return 0;
+  return ((p.x - a.x) * vx + (p.y - a.y) * vy) / len2;
+}
+
+function distToLine(p: Point, a: Point, b: Point): number {
+  const vx = b.x - a.x;
+  const vy = b.y - a.y;
+  const len = Math.hypot(vx, vy);
+  if (len < 1e-9) return Math.hypot(p.x - a.x, p.y - a.y);
+  return Math.abs(vx * (p.y - a.y) - vy * (p.x - a.x)) / len;
+}
+
+function markExteriorBackground(raster: Raster, bg: number, delta: number): Uint8Array {
+  const w = raster.width;
+  const h = raster.height;
+  const ext = new Uint8Array(w * h);
+  const qx: number[] = [];
+  const qy: number[] = [];
+  const seed = (x: number, y: number) => {
+    if (x < 0 || y < 0 || x >= w || y >= h) return;
+    const i = y * w + x;
+    if (ext[i]) return;
+    if (isFg(raster, x, y, bg, delta)) return;
+    ext[i] = 1;
+    qx.push(x);
+    qy.push(y);
+  };
+  for (let x = 0; x < w; x++) {
+    seed(x, 0);
+    seed(x, h - 1);
+  }
+  for (let y = 0; y < h; y++) {
+    seed(0, y);
+    seed(w - 1, y);
+  }
+  for (let n = 0; n < qx.length; n++) {
+    const x = qx[n]!;
+    const y = qy[n]!;
+    seed(x - 1, y);
+    seed(x + 1, y);
+    seed(x, y - 1);
+    seed(x, y + 1);
+  }
+  return ext;
+}
+
+/**
+ * RMS perpendicular distance from the outer contour to a least-squares line
+ * fitted on each side's straight segment (corner-radius arcs excluded).
+ * Uses the covariance-aligned rotated rect to assign points to sides — never
+ * an AABB inset. Interior holes (print vs border) are ignored.
+ */
+export function quadFitResidualPx(raster: Raster, bg: number, delta: number, longSidePx: number): number {
+  const w = raster.width;
+  const h = raster.height;
+  const exterior = markExteriorBackground(raster, bg, delta);
+  const xs: number[] = [];
+  const ys: number[] = [];
+  const contour: Point[] = [];
+  const touchesExterior = (x: number, y: number): boolean => {
+    const n = [
+      [x - 1, y],
+      [x + 1, y],
+      [x, y - 1],
+      [x, y + 1],
+    ] as const;
+    for (const [nx, ny] of n) {
+      if (nx < 0 || ny < 0 || nx >= w || ny >= h) return true;
+      if (exterior[ny * w + nx]) return true;
     }
-    samples.push(d);
-    d = 0;
-    for (let x = box.maxX; x >= box.minX; x--) {
-      if (Math.abs(lumaAt(raster, x, y) - bg) > delta) break;
-      d += 1;
+    return false;
+  };
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (!isFg(raster, x, y, bg, delta)) continue;
+      xs.push(x);
+      ys.push(y);
+      if (touchesExterior(x, y)) contour.push({ x, y });
     }
-    samples.push(d);
+  }
+  if (xs.length < 20 || contour.length < 16) return 99;
+  let mx = 0;
+  let my = 0;
+  for (let i = 0; i < xs.length; i++) {
+    mx += xs[i]!;
+    my += ys[i]!;
+  }
+  mx /= xs.length;
+  my /= ys.length;
+  let cxx = 0;
+  let cyy = 0;
+  let cxy = 0;
+  for (let i = 0; i < xs.length; i++) {
+    const dx = xs[i]! - mx;
+    const dy = ys[i]! - my;
+    cxx += dx * dx;
+    cyy += dy * dy;
+    cxy += dx * dy;
+  }
+  const theta = 0.5 * Math.atan2(2 * cxy, cxx - cyy);
+  const ux = Math.cos(theta);
+  const uy = Math.sin(theta);
+  const vx = -uy;
+  const vy = ux;
+  let minU = Infinity;
+  let maxU = -Infinity;
+  let minV = Infinity;
+  let maxV = -Infinity;
+  for (let i = 0; i < xs.length; i++) {
+    const du = (xs[i]! - mx) * ux + (ys[i]! - my) * uy;
+    const dv = (xs[i]! - mx) * vx + (ys[i]! - my) * vy;
+    if (du < minU) minU = du;
+    if (du > maxU) maxU = du;
+    if (dv < minV) minV = dv;
+    if (dv > maxV) maxV = dv;
+  }
+  const corners: [Point, Point, Point, Point] = [
+    { x: mx + ux * minU + vx * minV, y: my + uy * minU + vy * minV },
+    { x: mx + ux * maxU + vx * minV, y: my + uy * maxU + vy * minV },
+    { x: mx + ux * maxU + vx * maxV, y: my + uy * maxU + vy * maxV },
+    { x: mx + ux * minU + vx * maxV, y: my + uy * minU + vy * maxV },
+  ];
+  const sides: Array<[Point, Point]> = [
+    [corners[0], corners[1]],
+    [corners[1], corners[2]],
+    [corners[2], corners[3]],
+    [corners[3], corners[0]],
+  ];
+  const r = cornerRadiusPx(longSidePx);
+  const grouped: Point[][] = [[], [], [], []];
+  for (const p of contour) {
+    let best = 0;
+    let bestD = Infinity;
+    let bestT = 0;
+    let bestLen = 1;
+    for (let i = 0; i < 4; i++) {
+      const [a, b] = sides[i]!;
+      const d = distToLine(p, a, b);
+      if (d < bestD) {
+        bestD = d;
+        best = i;
+        bestT = projectT(p, a, b);
+        bestLen = Math.hypot(b.x - a.x, b.y - a.y);
+      }
+    }
+    const t0 = bestLen > 0 ? r / bestLen : 0;
+    if (bestT < t0 || bestT > 1 - t0) continue;
+    grouped[best]!.push(p);
+  }
+  const samples: number[] = [];
+  for (const pts of grouped) {
+    const line = fitLine(pts);
+    if (!line) continue;
+    for (const p of pts) samples.push(distToFitLine(p, line));
   }
   if (!samples.length) return 99;
   const meanSq = samples.reduce((s, v) => s + v * v, 0) / samples.length;
@@ -589,7 +736,7 @@ export function inspectCardImage(buf: Buffer, face: "front" | "back" = "front"):
   const longSide = Math.max(cardW, cardH);
   const marginPct = Math.min(box.minX, box.minY, raster.width - 1 - box.maxX, raster.height - 1 - box.maxY);
   const frameMarginPct = (marginPct / Math.min(raster.width, raster.height)) * 100;
-  const residual = quadFitResidualPx(raster, box, bg, SEGMENT_LUMA_DELTA, longSide);
+  const residual = quadFitResidualPx(raster, bg, SEGMENT_LUMA_DELTA, longSide);
   const aspectErr = aspectErrorPct(cardW, cardH);
   // A bite out of an otherwise-untilted rectangle, not "print luma near the background".
   const occlusion = residual > 3 && skewDegrees < 4;
@@ -633,7 +780,7 @@ export function inspectCardImage(buf: Buffer, face: "front" | "back" = "front"):
 }
 
 export function formatAxis(axis: AxisMeasurement): string {
-  return axis.ratio;
+  return axis.ratio ?? "not measured";
 }
 
 export { ratioFromLargerPercent };

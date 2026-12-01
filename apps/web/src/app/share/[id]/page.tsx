@@ -1,4 +1,4 @@
-import { DISCLAIMER, SAMPLE_PRICES_LABEL } from "@tencheck/shared";
+import { DISCLAIMER, PREVIEW_GRADE_LABEL, SAMPLE_PRICES_LABEL, isSampleGrade } from "@tencheck/shared";
 import { eq } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -37,6 +37,9 @@ export default async function SharePage({ params }: { params: Promise<{ id: stri
       <h1>{range}</h1>
       <p className="muted">{confidenceLine} · {verdict.label}</p>
       <p className="banner">{SAMPLE_PRICES_LABEL}</p>
+      {isSampleGrade({ modelVersion: row.modelVersion }) ? (
+        <p className="banner">{PREVIEW_GRADE_LABEL}</p>
+      ) : null}
       <p className="tiny">{DISCLAIMER}</p>
       <img className="share-img" src={`/api/share/${id}/image`} alt="TenCheck share card" />
       <div className="row">

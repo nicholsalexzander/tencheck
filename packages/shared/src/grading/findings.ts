@@ -95,10 +95,12 @@ export const gradeFindingsSchema = z.object({
     holder_present: z.boolean(),
     multiple_cards_or_slab: z.boolean(),
     card_category: z.enum(["sports", "non_sports", "tcg"]),
-    alteration_suspected: z.object({
-      value: z.boolean(),
-      confidence: z.number().min(0).max(1),
-    }),
+    alteration_suspected: z
+      .object({
+        value: z.boolean(),
+        confidence: z.number().min(0).max(1),
+      })
+      .optional(),
   }),
   photo_quality: z.array(photoQualityImageSchema),
 });
@@ -128,8 +130,8 @@ export function largerPercent(a: number, b: number): number {
 }
 
 export type AxisMeasurement = {
-  larger_percent: number;
-  ratio: string;
+  larger_percent: number | null;
+  ratio: string | null;
   left_or_top?: number;
   right_or_bottom?: number;
   confidence: number;

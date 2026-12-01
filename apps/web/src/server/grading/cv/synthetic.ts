@@ -18,6 +18,8 @@ export type SyntheticCardOpts = {
   cornerRadiusMm?: number;
   /** Bite a straight edge so residual/occlusion can fire. */
   occlude?: { edge: "left" | "right" | "top" | "bottom"; depthPx: number; spanFrac?: number };
+  /** Trapezoid taper: top width = cardW * (1 - keystonePct/100). */
+  keystonePct?: number;
 };
 
 function setPx(data: Uint8Array, w: number, x: number, y: number, r: number, g: number, b: number): void {
@@ -148,6 +150,12 @@ export function syntheticCardPng(opts: SyntheticCardOpts = {}): Buffer {
       const lx = rx + cardW / 2;
       const ly = ry + cardH / 2;
       if (!insideRoundedRect(lx, ly, cardW, cardH, radiusPx)) continue;
+      if (opts.keystonePct && opts.keystonePct > 0) {
+        const k = opts.keystonePct / 100;
+        const t = ly / Math.max(cardH, 1);
+        const half = (cardW / 2) * (1 - k + k * t);
+        if (Math.abs(lx - cardW / 2) > half) continue;
+      }
       if (opts.occlude && occludedLocal(lx, ly, cardW, cardH, opts.occlude)) continue;
       const onPrint = lx >= left && lx < cardW - right && ly >= top && ly < cardH - bottom;
       if (onPrint) {

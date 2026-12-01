@@ -413,15 +413,21 @@ describe("estimateFromEngine product envelope", () => {
     expect(result.centering.notes).not.toMatch(/50\/50/);
   });
 
-  it("does not let CGC cut pass when cut data is missing", () => {
+  it("missing cut and alteration are missing_findings", () => {
     const f = clean();
     f.cut = undefined;
     const cgc = G("cgc", f);
-    expect(cgc.status).toBe("graded");
-    expect(cgc.grade).toBeLessThan(10);
-    const ten = GRADE_RULES.graders.cgc.steps.find((s) => s.grade === 10 && s.cut);
-    expect(ten).toBeTruthy();
-    expect(RULES_ENGINE.cutOk(ten!, null)).toBe(false);
+    expect(cgc.status).toBe("retake");
+    expect(cgc.reasons).toEqual(["missing_finding"]);
+    expect(cgc).not.toHaveProperty("grade");
+    expect(G("psa", f).status).toBe("graded");
+    const g = clean();
+    const { alteration_suspected: _omit, ...flags } = g.flags;
+    g.flags = flags;
+    for (const grader of ["psa", "cgc", "sgc"] as const) {
+      expect(G(grader, g).status).toBe("retake");
+      expect(G(grader, g).reasons).toContain("missing_finding");
+    }
   });
 
   it("fires a surface multi-defect group limit for scratch+scuff on one face", () => {

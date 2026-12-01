@@ -1,4 +1,5 @@
 import { DISCLAIMER, SAMPLE_PRICES_LABEL, type VerdictMath } from "@tencheck/shared";
+import { shareCardPreviewLabel } from "@/lib/scan-result-ui";
 import { tinyPng } from "./image-meta";
 
 export type ShareCardInput = {
@@ -7,6 +8,7 @@ export type ShareCardInput = {
   grade: { low: number | null; high: number | null; confidence: number | null };
   values: { raw: number; grade9: number; grade10: number };
   verdict: Pick<VerdictMath, "kind" | "label" | "expectedNetUsd">;
+  sampleGrade?: boolean;
 };
 
 function money(n: number): string {
@@ -52,7 +54,13 @@ export async function renderShareCardPng(input: ShareCardInput): Promise<Buffer>
       >
         <div style={{ display: "flex", justifyContent: "space-between", fontSize: 28, letterSpacing: 4, textTransform: "uppercase", color: "#d4b56a" }}>
           <span>TenCheck</span>
-          <span>Preview</span>
+          {shareCardPreviewLabel(input.sampleGrade) ? (
+            <span style={{ fontSize: 18, letterSpacing: 2, maxWidth: 520, textAlign: "right" }}>
+              {shareCardPreviewLabel(input.sampleGrade)}
+            </span>
+          ) : (
+            <span />
+          )}
         </div>
         <div style={{ display: "flex", flexDirection: "column", marginTop: 80 }}>
           <div style={{ fontSize: 22, color: "#9a9486", letterSpacing: 2, textTransform: "uppercase" }}>{input.setLine}</div>

@@ -191,7 +191,8 @@ class Engine:
         c = findings.get("centering", {})
         axes = [c.get(k) for k in ("front_lr", "front_tb", "back_lr", "back_tb")]
         if (any(a is None or a.get("value") is None for a in axes) or len(findings.get("corners", [])) != 4
-                or len(findings.get("edges", [])) != 4 or set(findings.get("surface_scan_confidence", {})) != {"front", "back"}):
+                or len(findings.get("edges", [])) != 4 or set(findings.get("surface_scan_confidence", {})) != {"front", "back"}
+                or "alteration_suspected" not in findings.get("flags", {})):
             return sorted(set(out + ["missing_finding"]))
         if any(a["confidence"] < R["centering_confidence"] for a in axes): out.append("centering_confidence")
         if any(a["uncertainty_points"] > R["centering_uncertainty"] for a in axes): out.append("centering_uncertainty")
@@ -208,6 +209,9 @@ class Engine:
         base_out = {"grader": grader, "disclaimer": self.r["disclaimer"], "validated": validated_n >= 30}
         if reasons:
             return {**base_out, "status": "retake", "reasons": reasons}
+        if findings.get("cut") is None and any(s.get("cut") for s in g["steps"]):
+            # This grader limits diamond cut (CGC); without a cut finding it cannot be scored.
+            return {**base_out, "status": "retake", "reasons": ["missing_finding"]}
         alt = findings.get("flags", {}).get("alteration_suspected")
         if alt and alt["value"] and alt["confidence"] >= 0.80:
             return {**base_out, "status": "cannot_grade", "reasons": ["alteration_suspected"]}

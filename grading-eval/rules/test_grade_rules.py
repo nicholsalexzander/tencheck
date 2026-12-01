@@ -218,6 +218,17 @@ class Golden(unittest.TestCase):
                     self.assertIn(reason, out["reasons"])
                     self.assertNotIn("grade", out)
 
+    def test_missing_cut_and_alteration_are_missing_findings(self):
+        f = clean(); f.pop("cut", None)
+        self.assertEqual(G("cgc", f)["status"], "retake")
+        self.assertEqual(G("cgc", f)["reasons"], ["missing_finding"])
+        self.assertNotIn("grade", G("cgc", f))
+        self.assertEqual(G("psa", f)["status"], "graded")  # PSA/SGC have no cut limit
+        f = clean(); del f["flags"]["alteration_suspected"]
+        for grader in ("psa", "cgc", "sgc"):
+            self.assertEqual(G(grader, f)["status"], "retake")
+            self.assertIn("missing_finding", G(grader, f)["reasons"])
+
     def test_alteration_cannot_grade(self):
         f = clean(); f["flags"]["alteration_suspected"] = {"value": True, "confidence": 0.9}
         self.assertEqual(G("psa", f)["status"], "cannot_grade")

@@ -14,6 +14,7 @@ export type GradeOutput = {
   costUsd: number;
   promptTokens?: number;
   completionTokens?: number;
+  sampleGrade: boolean;
 };
 
 export interface GradingProvider {
@@ -48,6 +49,16 @@ export function isDemoStubAllowed(env: StubGateEnv = process.env): boolean {
   return true;
 }
 
+export function warnDemoStubInProduction(
+  env: StubGateEnv = process.env,
+  log: (msg: string) => void = (msg) => console.warn(msg),
+): void {
+  if (env.TENCHECK_DEMO_STUB !== "1") return;
+  if (env.VERCEL_ENV === "production" || (env.NODE_ENV === "production" && env.VERCEL_ENV !== "preview")) {
+    log("TENCHECK_DEMO_STUB=1 is set in production; stub output is labeled as a sample grade, not a real grade.");
+  }
+}
+
 export function selectGradingProvider(): "stub" | "hybrid" {
   const explicit = process.env.GRADING_PROVIDER?.trim().toLowerCase();
   if (explicit === "hybrid") return "hybrid";
@@ -57,3 +68,4 @@ export function selectGradingProvider(): "stub" | "hybrid" {
   if (process.env.GEMINI_API_KEY?.trim()) return "hybrid";
   return isDemoStubAllowed() ? "stub" : "hybrid";
 }
+

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { GRADING_UNAVAILABLE_MESSAGE, HYBRID_MODEL_VERSION, STUB_MODEL_VERSION } from "@tencheck/shared";
 import { HybridGradingProvider } from "./hybrid";
-import { GradingUnavailableError, isDemoStubAllowed, selectGradingProvider } from "./provider";
+import { GradingUnavailableError, isDemoStubAllowed, selectGradingProvider, warnDemoStubInProduction } from "./provider";
 import { syntheticCardPng } from "./cv/synthetic";
 import { EXPECTED_CROP_IDS, type GeminiTransport } from "./gemini";
 
@@ -74,6 +74,7 @@ describe("HybridGradingProvider", () => {
       cardName: "Stub fallback",
     });
     expect(out.modelVersion).toBe(STUB_MODEL_VERSION);
+    expect(out.sampleGrade).toBe(true);
     expect(out.costUsd).toBe(0);
     if (prev) process.env.GEMINI_API_KEY = prev;
   });
@@ -100,6 +101,7 @@ describe("HybridGradingProvider", () => {
       grader: "PSA",
     });
     expect(out.modelVersion.startsWith(HYBRID_MODEL_VERSION)).toBe(true);
+    expect(out.sampleGrade).toBe(false);
     expect(out.estimate.reshoot_required).toBe(false);
     expect(out.estimate.company_predictions?.PSA.engine_status).toBe("graded");
     expect(out.estimate.company_predictions?.PSA.high).toBe(9);
@@ -448,6 +450,7 @@ describe("HybridGradingProvider", () => {
         cardName: "Demo stub",
       });
       expect(demo.modelVersion).toBe(STUB_MODEL_VERSION);
+      expect(demo.sampleGrade).toBe(true);
     } finally {
       if (prev.key) process.env.GEMINI_API_KEY = prev.key;
       else delete process.env.GEMINI_API_KEY;
@@ -459,5 +462,17 @@ describe("HybridGradingProvider", () => {
       if (prev.prov) process.env.GRADING_PROVIDER = prev.prov;
       else delete process.env.GRADING_PROVIDER;
     }
+  });
+
+  it("warns when TENCHECK_DEMO_STUB=1 is set in production", () => {
+    const logs: string[] = [];
+    warnDemoStubInProduction(
+      { TENCHECK_DEMO_STUB: "1", NODE_ENV: "production" },
+      (msg) => logs.push(msg),
+    );
+    expect(logs.join(" ")).toMatch(/TENCHECK_DEMO_STUB=1 is set in production/);
+    logs.length = 0;
+    warnDemoStubInProduction({ TENCHECK_DEMO_STUB: "1", VERCEL_ENV: "preview" }, (msg) => logs.push(msg));
+    expect(logs).toEqual([]);
   });
 });

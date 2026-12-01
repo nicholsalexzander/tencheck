@@ -32,7 +32,10 @@ export type HybridGradingOptions = {
   model?: string;
 };
 
-function axisFinding(axis: { larger_percent: number; confidence: number }, longSide: number): AxisFinding {
+function axisFinding(axis: { larger_percent: number | null; confidence: number }, longSide: number): AxisFinding {
+  if (axis.larger_percent == null) {
+    return { value: null, confidence: 0, uncertainty_points: 99 };
+  }
   return {
     value: axis.larger_percent,
     confidence: axis.confidence,
@@ -207,6 +210,7 @@ export class HybridGradingProvider implements GradingProvider {
       costUsd: estimateGeminiCostUsd(promptTokens, completionTokens),
       promptTokens,
       completionTokens,
+      sampleGrade: false,
     };
   }
 }
