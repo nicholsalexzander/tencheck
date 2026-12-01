@@ -1,10 +1,11 @@
-import type { GradeEstimate } from "@tencheck/shared";
+import type { GradeEstimate, GraderId } from "@tencheck/shared";
 
 export type GradeInput = {
   front: Buffer;
   back: Buffer | null;
   cardCategory: string | null;
   cardName: string;
+  grader?: GraderId;
 };
 
 export type GradeOutput = {

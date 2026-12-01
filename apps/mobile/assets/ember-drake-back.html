@@ -1,0 +1,40 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      html, body { margin: 0; background: #0b0c10; }
+      body { width: 630px; height: 880px; overflow: hidden; }
+      .card {
+        width: 630px; height: 880px;
+        background:
+          repeating-linear-gradient(45deg, #1a1408 0 14px, #22180c 14px 28px),
+          #1a1408;
+        box-sizing: border-box;
+        border: 18px solid #120e0a;
+        position: relative;
+        font-family: ui-sans-serif, system-ui, sans-serif;
+      }
+      .gold { position: absolute; inset: 10px; border: 3px solid #e8c36a; border-radius: 18px; }
+      .badge {
+        position: absolute; inset: 180px 90px;
+        background: radial-gradient(circle at 50% 40%, #3a2a14, #120e0a 70%);
+        border: 4px solid #e8c36a;
+        border-radius: 50%;
+        display: flex; align-items: center; justify-content: center; flex-direction: column;
+        color: #f6edd8;
+      }
+      .word { font-size: 42px; font-weight: 800; letter-spacing: -1px; }
+      .sub { margin-top: 8px; color: #e8c36a; letter-spacing: 3px; font-size: 13px; text-transform: uppercase; }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <div class="gold"></div>
+      <div class="badge">
+        <div class="word">TenCheck</div>
+        <div class="sub">Sample reverse</div>
+      </div>
+    </div>
+  </body>
+</html>
