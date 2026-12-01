@@ -1,0 +1,98 @@
+# Manual-only. iOS builds run on Alex's Mac with Xcode.
+# Do not add pull_request or push triggers — GitHub macOS jobs must never start automatically.
+# workflow_dispatch remains for emergencies; do not dispatch unless asked.
+name: iOS TestFlight
+
+on:
+  workflow_dispatch:
+
+jobs:
+  beta:
+    name: Internal TestFlight
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      LANG: en_US.UTF-8
+      LC_ALL: en_US.UTF-8
+      EXPO_NO_TELEMETRY: 1
+      FASTLANE_SKIP_UPDATE_CHECK: 1
+      FASTLANE_XCODEBUILD_SETTINGS_TIMEOUT: 120
+      IOS_BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID || 'com.tencheck.app' }}
+      IOS_BUILD_NUMBER: ${{ github.run_number }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+      IOS_DIST_P12_BASE64: ${{ secrets.IOS_DIST_P12_BASE64 }}
+      IOS_DIST_P12_PASSWORD: ${{ secrets.IOS_DIST_P12_PASSWORD }}
+      IOS_PROFILE_BASE64: ${{ secrets.IOS_PROFILE_BASE64 }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Fail if required secrets are missing
+        run: |
+          set +x
+          set +o xtrace
+          missing=()
+          [ -z "${ASC_KEY_ID:-}" ] && missing+=("ASC_KEY_ID")
+          [ -z "${ASC_ISSUER_ID:-}" ] && missing+=("ASC_ISSUER_ID")
+          if [ -z "${ASC_KEY_P8:-}" ] && [ -z "${ASC_KEY_P8_BASE64:-}" ]; then
+            missing+=("ASC_KEY_P8 or ASC_KEY_P8_BASE64")
+          fi
+          [ -z "${IOS_DIST_P12_BASE64:-}" ] && missing+=("IOS_DIST_P12_BASE64")
+          [ -z "${IOS_DIST_P12_PASSWORD:-}" ] && missing+=("IOS_DIST_P12_PASSWORD")
+          [ -z "${IOS_PROFILE_BASE64:-}" ] && missing+=("IOS_PROFILE_BASE64")
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "Missing required GitHub secrets: ${missing[*]}"
+            echo "See docs/ios-testflight.md for the list of secret names (values are never printed)."
+            exit 1
+          fi
+          echo "All required App Store Connect and signing secrets are present."
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install JS dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Setup Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+          bundler-cache: true
+          working-directory: apps/mobile
+
+      - name: Put CocoaPods and Fastlane on PATH
+        working-directory: apps/mobile
+        run: |
+          bundle binstubs cocoapods fastlane --path vendor/bin --force
+          echo "${GITHUB_WORKSPACE}/apps/mobile/vendor/bin" >> "$GITHUB_PATH"
+
+      - name: Cache CocoaPods
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/Library/Caches/CocoaPods
+            ~/.cocoapods
+          key: ${{ runner.os }}-cocoapods-${{ hashFiles('pnpm-lock.yaml', 'apps/mobile/package.json', 'apps/mobile/Gemfile.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cocoapods-
+
+      - name: Prebuild iOS project
+        working-directory: apps/mobile
+        run: npx expo prebuild --platform ios --clean
+
+      - name: Install CocoaPods
+        working-directory: apps/mobile/ios
+        run: pod install
+
+      - name: Fastlane beta
+        working-directory: apps/mobile
+        run: bundle exec fastlane beta

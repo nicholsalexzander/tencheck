@@ -1,0 +1,187 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { STUB_MODEL_VERSION } from "@tencheck/shared";
+import { openDb, type DbHandles } from "./db";
+import { listEvents } from "./events";
+import { tinyPng } from "./image-meta";
+import { createScan, getMe, PaywallError, purchasePlan, setDefaultGrader } from "./scan-service";
+
+let handles: DbHandles | null = null;
+let tmp = "";
+
+function setup() {
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), "tencheck-"));
+  handles = openDb(path.join(tmp, "t.sqlite"));
+  return handles;
+}
+
+afterEach(() => {
+  handles?.sqlite.close();
+  handles = null;
+  if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+describe("scan API integration", () => {
+  it("grades a front+back scan, stores cost, and writes required events", async () => {
+    const db = setup();
+    const front = tinyPng(64, 88, 160);
+    const back = tinyPng(64, 88, 90);
+    const result = await createScan(db, {
+      deviceId: "device-a",
+      cardId: "griffey-1989-ud",
+      front,
+      back,
+    });
+
+    expect(result.grade.low).toBeLessThanOrEqual(result.grade.high);
+    expect(result.grade.confidence).toBeLessThan(1);
+    expect(result.estimate.schema_version).toBe("tencheck-grade-v0");
+    expect(result.estimate.subgrades.centering.evidence.length).toBeGreaterThan(0);
+    expect(result.model_version).toBe(STUB_MODEL_VERSION);
+    expect(result.cost_usd).toBe(0);
+    expect(result.verdict.shipping.label).toMatch(/estimate, not verified/i);
+    expect(result.card.label).toMatch(/Sample prices/i);
+    expect(result.disclaimer).toBe(
+      "Not a PSA, CGC or SGC grade. Not affiliated with PSA/Collectors, CGC or SGC.",
+    );
+    expect(result.validation).toBe("unvalidated");
+    expect(result.official_graded_sample_count).toBeLessThan(30);
+
+    const events = await listEvents(db.db, 50);
+    const names = events.map((e) => e.event_name);
+    expect(names).toContain("scan_started");
+    expect(names).toContain("scan_completed");
+    expect(names).toContain("verdict_shown");
+    expect(names).toContain("share_card_created");
+
+    const completed = events.find((e) => e.event_name === "scan_completed")!;
+    expect(completed.user_id).toBe(result.user_id);
+    expect(completed.scan_id).toBe(result.id);
+    expect(completed.props).toMatchObject({
+      model_version: STUB_MODEL_VERSION,
+      cost_usd: 0,
+      grade_low: result.grade.low,
+      grade_high: result.grade.high,
+      confidence: result.grade.confidence,
+      reshoot_required: result.estimate.reshoot_required,
+    });
+  });
+
+  it("never predicts a 10 without a back photo", async () => {
+    const db = setup();
+    const result = await createScan(db, {
+      deviceId: "device-back",
+      cardId: "charizard-base-holo",
+      front: tinyPng(80, 110, 200),
+      back: null,
+    });
+    expect(result.grade.high).toBeLessThanOrEqual(8);
+    expect(result.grade.low).not.toBe(10);
+    expect(result.grade.high).not.toBe(10);
+    expect(result.photo_quality).toContain("missing_back");
+    expect(result.estimate.photo_quality.missing_back).toBe(true);
+    expect(result.estimate.reshoot_required).toBe(true);
+    expect(result.verdict.kind).toBe("reshoot");
+  });
+
+  it("blocks the 4th free scan and unlocks after a mock purchase", async () => {
+    const db = setup();
+    const front = tinyPng(48, 68, 140);
+    const back = tinyPng(48, 68, 100);
+    for (let i = 0; i < 3; i++) {
+      await createScan(db, {
+        deviceId: "device-wall",
+        cardId: "gengar-fossil-holo",
+        front,
+        back,
+      });
+    }
+    await expect(
+      createScan(db, {
+        deviceId: "device-wall",
+        cardId: "gengar-fossil-holo",
+        front,
+        back,
+      }),
+    ).rejects.toBeInstanceOf(PaywallError);
+
+    const purchased = await purchasePlan(db, { deviceId: "device-wall", plan: "monthly" });
+    expect(purchased.receipt.provider).toBe("mock");
+    expect(purchased.receipt.mock).toBe(true);
+    expect(purchased.entitlement.canScan).toBe(true);
+
+    const fourth = await createScan(db, {
+      deviceId: "device-wall",
+      cardId: "gengar-fossil-holo",
+      front,
+      back,
+    });
+    expect(fourth.id).toBeTruthy();
+
+    const events = await listEvents(db.db, 200);
+    const buy = events.find((e) => e.event_name === "sandbox_purchase_completed");
+    expect(buy?.props).toMatchObject({ plan: "monthly", mock: true });
+  });
+
+  it("defaults grader to PSA when the request omits it", async () => {
+    const db = setup();
+    const result = await createScan(db, {
+      deviceId: "device-psa",
+      cardId: "griffey-1989-ud",
+      front: tinyPng(64, 88, 160),
+      back: tinyPng(64, 88, 90),
+    });
+    expect(result.grader).toBe("PSA");
+    expect(result.verdict.grader).toBe("PSA");
+    expect(result.verdict.headline).toMatch(/PSA fee/);
+    expect(result.grade_labels.low).toMatch(/^PSA /);
+    expect(result.disclaimer).toBe(
+      "Not a PSA, CGC or SGC grade. Not affiliated with PSA/Collectors, CGC or SGC.",
+    );
+    const me = await getMe(db, "device-psa");
+    expect(me.default_grader).toBe("PSA");
+  });
+
+  it("accepts grader=CGC and returns CGC labels, values, and verdict", async () => {
+    const db = setup();
+    const result = await createScan(db, {
+      deviceId: "device-cgc",
+      cardId: "griffey-1989-ud",
+      front: tinyPng(64, 88, 160),
+      back: tinyPng(64, 88, 90),
+      grader: "CGC",
+    });
+    expect(result.grader).toBe("CGC");
+    expect(result.verdict.grader).toBe("CGC");
+    expect(result.verdict.headline).toMatch(/CGC fee/);
+    expect(result.verdict.headline).not.toMatch(/PSA fee/);
+    expect(result.grade_labels.low).toMatch(/^CGC /);
+    expect(result.disclaimer).toBe(
+      "Not a PSA, CGC or SGC grade. Not affiliated with PSA/Collectors, CGC or SGC.",
+    );
+    expect(result.validation).toBe("unvalidated");
+    expect(result.card.cgc9).toBeGreaterThan(0);
+    expect(result.card.grade9).toBe(result.card.psa9);
+  });
+
+  it("uses the saved user default when the request omits grader", async () => {
+    const db = setup();
+    await setDefaultGrader(db, "device-pref", "SGC");
+    const me = await getMe(db, "device-pref");
+    expect(me.default_grader).toBe("SGC");
+    const result = await createScan(db, {
+      deviceId: "device-pref",
+      cardId: "gengar-fossil-holo",
+      front: tinyPng(48, 68, 140),
+      back: tinyPng(48, 68, 100),
+    });
+    expect(result.grader).toBe("SGC");
+    expect(result.verdict.headline).toMatch(/SGC fee/);
+    expect(result.verdict.feeStatus).toBe("ok");
+    expect(result.verdict.fee.tier?.feeUsd).toBeGreaterThan(0);
+    expect(result.validation).toBe("unvalidated");
+    expect(result.official_graded_sample_count).toBeLessThan(30);
+  });
+});

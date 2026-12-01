@@ -1,0 +1,7 @@
+# frozen_string_literal: true
+
+source "https://rubygems.org"
+
+# Local gym + TestFlight upload. No EAS, no Expo account.
+gem "fastlane"
+gem "cocoapods"

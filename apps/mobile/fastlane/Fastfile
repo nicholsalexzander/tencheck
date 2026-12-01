@@ -1,0 +1,556 @@
+# frozen_string_literal: true
+
+require "base64"
+require "fileutils"
+require "open3"
+require "plist"
+require "securerandom"
+require "shellwords"
+require "tmpdir"
+
+opt_out_usage
+
+default_platform(:ios)
+
+# Names only — never interpolate secret values into these messages.
+REQUIRED_SIGNING_ENV = %w[
+  IOS_DIST_P12_BASE64
+  IOS_DIST_P12_PASSWORD
+  IOS_PROFILE_BASE64
+].freeze
+
+REQUIRED_ASC_ENV = %w[
+  ASC_KEY_ID
+  ASC_ISSUER_ID
+].freeze
+
+LOCAL_ASC_APP_ID = "6840210908"
+LOCAL_BUNDLE_ID = "com.tencheck.app"
+MIN_TESTFLIGHT_BUILD = 6
+LOCAL_ENV_PATH = File.expand_path("~/.appstoreconnect/tencheck.env")
+
+def project_root
+  folder = FastlaneCore::FastlaneFolder.path
+  if folder
+    File.expand_path("..", folder)
+  else
+    File.expand_path("..", __dir__)
+  end
+end
+
+def require_env!(name)
+  value = ENV[name].to_s.sub(/\A\uFEFF/, "").strip
+  UI.user_error!("Missing required secret or env var: #{name}") if value.empty?
+  value
+end
+
+def missing_secret_names
+  missing = []
+  REQUIRED_ASC_ENV.each { |name| missing << name if ENV[name].to_s.strip.empty? }
+  if ENV["ASC_KEY_P8"].to_s.strip.empty? && ENV["ASC_KEY_P8_BASE64"].to_s.strip.empty?
+    missing << "ASC_KEY_P8 or ASC_KEY_P8_BASE64"
+  end
+  REQUIRED_SIGNING_ENV.each { |name| missing << name if ENV[name].to_s.strip.empty? }
+  missing
+end
+
+def decode_base64(value)
+  raw = value.to_s.sub(/\A\uFEFF/, "").strip
+  return raw if raw.include?("-----BEGIN")
+
+  cleaned = raw.gsub(/\s+/, "")
+  padded = cleaned + ("=" * ((4 - cleaned.length % 4) % 4))
+  Base64.decode64(padded)
+end
+
+def api_key_content
+  if !ENV["ASC_KEY_P8_BASE64"].to_s.strip.empty?
+    decode_base64(ENV["ASC_KEY_P8_BASE64"]).force_encoding("UTF-8").gsub("\\n", "\n")
+  else
+    require_env!("ASC_KEY_P8").gsub("\\n", "\n")
+  end
+end
+
+def parse_mobileprovision(path)
+  xml = sh("security cms -D -i #{path.shellescape}", log: false)
+  plist = Plist.parse_xml(xml)
+  UI.user_error!("Could not parse the installed provisioning profile") if plist.nil?
+
+  team_id = Array(plist["TeamIdentifier"]).first.to_s
+  profile_name = plist["Name"].to_s
+  UI.user_error!("Provisioning profile is missing TeamIdentifier") if team_id.empty?
+  UI.user_error!("Provisioning profile is missing Name") if profile_name.empty?
+
+  {
+    team_id: team_id,
+    name: profile_name,
+    uuid: plist["UUID"].to_s
+  }
+end
+
+def ios_workspace
+  pattern = File.join(project_root, "ios", "*.xcworkspace")
+  workspaces = Dir.glob(pattern).reject { |path| File.basename(path) == "Pods.xcworkspace" }
+  if workspaces.empty?
+    listing = Dir.glob(File.join(project_root, "ios", "*")).map { |p| File.basename(p) }.join(", ")
+    listing = "(empty)" if listing.empty?
+    UI.user_error!("No ios/*.xcworkspace found under #{project_root} (ios contains: #{listing}). Run `npx expo prebuild --platform ios --clean` first.")
+  end
+  workspaces.first
+end
+
+def ios_xcodeproj
+  projects = Dir.glob(File.join(project_root, "ios", "*.xcodeproj"))
+  UI.user_error!("No ios/*.xcodeproj found under #{project_root}. Run `npx expo prebuild --platform ios --clean` first.") if projects.empty?
+  projects.first
+end
+
+def keychain_db_path(keychain_name)
+  home = File.expand_path("~/Library/Keychains")
+  candidates = [
+    File.join(home, keychain_name),
+    File.join(home, "#{keychain_name}-db"),
+    File.join(home, "#{keychain_name}.keychain-db"),
+    File.join(home, "#{keychain_name}.keychain")
+  ]
+  candidates.find { |path| File.exist?(path) } || candidates[1]
+end
+
+def codesign_identity_present?(keychain_name)
+  path = keychain_db_path(keychain_name)
+  output, = Open3.capture2("security", "find-identity", "-v", "-p", "codesigning", path)
+  output.match?(/Apple Distribution|iPhone Distribution|Apple Development|iPhone Developer/)
+end
+
+def openssl_pkcs12(*args, env:)
+  Open3.capture3(env, "openssl", "pkcs12", *args)
+end
+
+def reexport_p12_for_macos!(src, dest, password)
+  env = { "TENCHECK_P12_PASSWORD" => password }
+  pem = "#{src}.pem"
+  read_attempts = [
+    ["-in", src, "-out", pem, "-nodes", "-passin", "env:TENCHECK_P12_PASSWORD"],
+    ["-in", src, "-out", pem, "-nodes", "-legacy", "-passin", "env:TENCHECK_P12_PASSWORD"]
+  ]
+  read_ok = false
+  read_attempts.each do |args|
+    _out, _err, status = openssl_pkcs12(*args, env: env)
+    if status.success? && File.file?(pem) && File.size(pem).positive?
+      read_ok = true
+      break
+    end
+  end
+  UI.user_error!("Could not decrypt IOS_DIST_P12_BASE64. Check IOS_DIST_P12_PASSWORD.") unless read_ok
+
+  _out, _err, status = openssl_pkcs12(
+    "-export",
+    "-in", pem,
+    "-out", dest,
+    "-passout", "env:TENCHECK_P12_PASSWORD",
+    "-keypbe", "PBE-SHA1-3DES",
+    "-certpbe", "PBE-SHA1-3DES",
+    "-macalg", "sha1",
+    env: env
+  )
+  FileUtils.rm_f(pem)
+  UI.user_error!("Could not re-export the distribution certificate as PKCS12") unless status.success?
+end
+
+def materialize_p12!(dir)
+  blob = decode_base64(require_env!("IOS_DIST_P12_BASE64"))
+  UI.user_error!("IOS_DIST_P12_BASE64 decoded to an empty file") if blob.nil? || blob.empty?
+
+  p12_path = File.join(dir, "dist.p12")
+  password = require_env!("IOS_DIST_P12_PASSWORD")
+  if blob.lstrip.start_with?("-----BEGIN")
+    pem_path = File.join(dir, "dist.pem")
+    File.write(pem_path, blob)
+    env = { "TENCHECK_P12_PASSWORD" => password }
+    _out, _err, status = openssl_pkcs12(
+      "-export",
+      "-in", pem_path,
+      "-out", p12_path,
+      "-passout", "env:TENCHECK_P12_PASSWORD",
+      "-keypbe", "PBE-SHA1-3DES",
+      "-certpbe", "PBE-SHA1-3DES",
+      "-macalg", "sha1",
+      env: env
+    )
+    FileUtils.rm_f(pem_path)
+    UI.user_error!("IOS_DIST_P12_BASE64 looks like PEM but could not be exported as PKCS12") unless status.success?
+  else
+    File.binwrite(p12_path, blob)
+  end
+  UI.message("Decoded distribution PKCS12 (#{File.size(p12_path)} bytes)")
+  p12_path
+end
+
+def import_distribution_p12!(p12_path, password, keychain_name, keychain_password)
+  import_certificate(
+    certificate_path: p12_path,
+    certificate_password: password,
+    keychain_name: keychain_name,
+    keychain_password: keychain_password,
+    log_output: false
+  )
+  return if codesign_identity_present?(keychain_name)
+
+  UI.message("security import did not install a codesigning identity; re-exporting PKCS12 for macOS")
+  compatible = "#{p12_path}.macos.p12"
+  reexport_p12_for_macos!(p12_path, compatible, password)
+  import_certificate(
+    certificate_path: compatible,
+    certificate_password: password,
+    keychain_name: keychain_name,
+    keychain_password: keychain_password,
+    log_output: false
+  )
+  unless codesign_identity_present?(keychain_name)
+    UI.user_error!("Failed to import IOS_DIST_P12_BASE64 into the keychain (wrong IOS_DIST_P12_PASSWORD, or the file is not a PKCS12 identity)")
+  end
+end
+
+platform :ios do
+  desc "Archive with manual signing and upload to internal TestFlight only"
+  lane :beta do
+    missing = missing_secret_names
+    unless missing.empty?
+      UI.user_error!("Missing required secrets: #{missing.join(', ')}")
+    end
+
+    Dir.chdir(project_root) do
+      bundle_id = ENV.fetch("IOS_BUNDLE_ID", "com.tencheck.app")
+      setup_ci if is_ci
+
+      keychain_name = ENV["MATCH_KEYCHAIN_NAME"].to_s
+      keychain_password = ENV["MATCH_KEYCHAIN_PASSWORD"].to_s
+      created_keychain = false
+
+      begin
+        if keychain_name.empty?
+          keychain_name = "tencheck-#{SecureRandom.hex(8)}.keychain-db"
+          keychain_password = SecureRandom.hex(32)
+          create_keychain(
+            name: keychain_name,
+            password: keychain_password,
+            default_keychain: true,
+            unlock: true,
+            timeout: 3600,
+            lock_when_sleeps: false,
+            add_to_search_list: true
+          )
+          created_keychain = true
+        end
+
+        Dir.mktmpdir("tencheck-signing") do |dir|
+          p12_path = materialize_p12!(dir)
+          profile_path = File.join(dir, "profile.mobileprovision")
+          File.binwrite(profile_path, decode_base64(require_env!("IOS_PROFILE_BASE64")))
+          UI.user_error!("IOS_PROFILE_BASE64 decoded to an empty file") if File.size(profile_path).zero?
+
+          import_distribution_p12!(
+            p12_path,
+            require_env!("IOS_DIST_P12_PASSWORD"),
+            keychain_name,
+            keychain_password
+          )
+
+          install_provisioning_profile(path: profile_path)
+          profile = parse_mobileprovision(profile_path)
+          team_id = profile[:team_id]
+          profile_name = profile[:name]
+          workspace = ios_workspace
+          xcodeproj = ios_xcodeproj
+          scheme = File.basename(workspace, ".xcworkspace")
+
+          UI.message("Using manual signing with profile '#{profile_name}' team #{team_id} for #{bundle_id}")
+
+          update_code_signing_settings(
+            use_automatic_signing: false,
+            path: xcodeproj,
+            team_id: team_id,
+            bundle_identifier: bundle_id,
+            code_sign_identity: "Apple Distribution",
+            profile_name: profile_name,
+            build_configurations: ["Release"]
+          )
+
+          api_key = app_store_connect_api_key(
+            key_id: require_env!("ASC_KEY_ID"),
+            issuer_id: require_env!("ASC_ISSUER_ID"),
+            key_content: api_key_content,
+            is_key_content_base64: false,
+            in_house: false
+          )
+
+          gym(
+            workspace: workspace,
+            scheme: scheme,
+            configuration: "Release",
+            clean: true,
+            export_method: "app-store",
+            export_team_id: team_id,
+            output_directory: File.join(project_root, "fastlane/build"),
+            output_name: "TenCheck",
+            export_options: {
+              method: "app-store",
+              signingStyle: "manual",
+              teamID: team_id,
+              signingCertificate: "Apple Distribution",
+              provisioningProfiles: {
+                bundle_id => profile_name
+              }
+            },
+            xcargs: "CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=#{team_id}"
+          )
+
+          # Internal TestFlight only: no review, no external groups, no public link.
+          pilot(
+            api_key: api_key,
+            skip_waiting_for_build_processing: true,
+            distribute_external: false,
+            skip_submission: true,
+            notify_external_testers: false
+          )
+        end
+      ensure
+        delete_keychain(name: keychain_name) if created_keychain && !keychain_name.to_s.empty?
+      end
+    end
+  end
+
+  def truthy?(value)
+    %w[1 true yes].include?(value.to_s.strip.downcase)
+  end
+
+  def load_local_asc_env!
+    return unless File.file?(LOCAL_ENV_PATH)
+
+    File.readlines(LOCAL_ENV_PATH, chomp: true).each do |line|
+      stripped = line.strip
+      next if stripped.empty? || stripped.start_with?("#")
+      key, sep, raw = stripped.partition("=")
+      next if sep.empty?
+
+      name = key.strip
+      value = raw.strip.gsub(/\A["']|["']\z/, "")
+      ENV[name] = value if ENV[name].to_s.strip.empty?
+    end
+    UI.message("Loaded local App Store Connect env from ~/.appstoreconnect/tencheck.env (values not printed)")
+  end
+
+  def local_key_path(key_id)
+    explicit = ENV["ASC_KEY_PATH"].to_s.strip
+    return File.expand_path(explicit) unless explicit.empty?
+
+    File.expand_path("~/.appstoreconnect/private_keys/AuthKey_#{key_id}.p8")
+  end
+
+  def require_local_asc!
+    key_id = require_env!("ASC_KEY_ID")
+    issuer = require_env!("ASC_ISSUER_ID")
+    team_id = require_env!("APPLE_TEAM_ID")
+    path = local_key_path(key_id)
+    UI.user_error!("ASC API key file is missing: set ASC_KEY_PATH or place AuthKey_<ASC_KEY_ID>.p8 under ~/.appstoreconnect/private_keys/") unless File.file?(path)
+    UI.user_error!("ASC API key file is empty") if File.size(path).zero?
+    {
+      key_id: key_id,
+      issuer_id: issuer,
+      team_id: team_id,
+      key_path: path
+    }
+  end
+
+  def local_api_key(creds)
+    app_store_connect_api_key(
+      key_id: creds[:key_id],
+      issuer_id: creds[:issuer_id],
+      key_filepath: creds[:key_path],
+      in_house: false
+    )
+  end
+
+  def next_local_build_number(api_key, bundle_id)
+    latest = latest_testflight_build_number(
+      api_key: api_key,
+      app_identifier: bundle_id,
+      initial_build_number: MIN_TESTFLIGHT_BUILD - 1
+    )
+    [latest.to_i + 1, MIN_TESTFLIGHT_BUILD].max
+  end
+
+  def xcodebuild_auth_args(creds)
+    [
+      "-allowProvisioningUpdates",
+      "-authenticationKeyPath", creds[:key_path],
+      "-authenticationKeyID", creds[:key_id],
+      "-authenticationKeyIssuerID", creds[:issuer_id]
+    ]
+  end
+
+  def scheme_from_workspace(workspace)
+    File.basename(workspace, ".xcworkspace")
+  end
+
+  def confirm_scheme!(workspace, scheme)
+    output = sh("xcodebuild -workspace #{workspace.shellescape} -list", log: true)
+    unless output.include?(scheme)
+      UI.user_error!("xcodebuild does not list scheme #{scheme} in #{File.basename(workspace)}")
+    end
+    UI.success("xcodebuild can see scheme #{scheme}")
+  end
+
+  def identities_from_xcargs(xcargs)
+    xcargs.to_s.scan(/CODE_SIGN_IDENTITY=("[^"]+"|\S+)/).flatten.map { |v| v.gsub(/\A"|"\z/, "") }
+  end
+
+  def distribution_identity?(identity)
+    id = identity.to_s.strip
+    return false if id.empty? || id == "-"
+    id.match?(/Distribution/i) && !id.match?(/Development/i)
+  end
+
+  # Automatic signing + a hard-coded Distribution identity is the Xcode error:
+  # "TenCheck is automatically signed for development, but a conflicting code
+  # signing identity Apple Distribution has been manually specified."
+  def assert_automatic_signing_params!(params, xcargs)
+    automatic = params[:use_automatic_signing] == true || xcargs.to_s.include?("CODE_SIGN_STYLE=Automatic")
+    return unless automatic
+
+    identities = [params[:code_sign_identity].to_s] + identities_from_xcargs(xcargs)
+    conflict = identities.find { |id| distribution_identity?(id) }
+    return unless conflict
+
+    UI.user_error!(
+      "Automatic signing cannot hard-code CODE_SIGN_IDENTITY=#{conflict}. " \
+      "Omit it (or use \"Apple Development\"). Keep export_method app-store; " \
+      "Xcode picks Distribution at export."
+    )
+  end
+
+  def local_automatic_signing_params(xcodeproj, team_id, bundle_id)
+    {
+      use_automatic_signing: true,
+      path: xcodeproj,
+      team_id: team_id,
+      bundle_identifier: bundle_id,
+      # Automatic signing must not set Apple Distribution (Xcode conflict).
+      code_sign_identity: "Apple Development",
+      build_configurations: ["Release"]
+    }
+  end
+
+  def local_automatic_xcargs(creds)
+    (
+      [
+        "DEVELOPMENT_TEAM=#{creds[:team_id]}",
+        "CODE_SIGN_STYLE=Automatic"
+      ] + xcodebuild_auth_args(creds)
+    ).map { |arg| arg.include?(" ") ? arg.shellescape : arg }.join(" ")
+  end
+
+  def confirm_automatic_signing_build_settings!(workspace, scheme, creds)
+    auth = xcodebuild_auth_args(creds).map { |arg| arg.include?(" ") ? arg.shellescape : arg }.join(" ")
+    output = sh(
+      "xcodebuild -workspace #{workspace.shellescape} -scheme #{scheme.shellescape} " \
+      "-configuration Release -showBuildSettings DEVELOPMENT_TEAM=#{creds[:team_id]} #{auth}",
+      log: true
+    )
+    section = output[/(?:^|\n)Build settings for action \S+ and target #{Regexp.escape(scheme)}:\n(.*?)(?=\nBuild settings for action |\z)/m, 1]
+    UI.user_error!("xcodebuild -showBuildSettings did not include target #{scheme}") if section.to_s.empty?
+    styles = section.scan(/^\s*CODE_SIGN_STYLE = (.+)$/).flatten.map(&:strip)
+    identities = section.scan(/^\s*CODE_SIGN_IDENTITY(?:\[sdk=[^\]]+\])? = (.+)$/).flatten.map(&:strip)
+    UI.user_error!("xcodebuild -showBuildSettings did not report CODE_SIGN_STYLE for #{scheme}") if styles.empty?
+    unless styles.all? { |s| s == "Automatic" }
+      UI.user_error!("Expected CODE_SIGN_STYLE=Automatic, got: #{styles.uniq.join(', ')}")
+    end
+    conflict = identities.find { |id| distribution_identity?(id) }
+    if conflict
+      UI.user_error!(
+        "Automatic signing still has CODE_SIGN_IDENTITY=#{conflict}. " \
+        "Set it to \"Apple Development\" (or leave it empty); do not hard-code Apple Distribution."
+      )
+    end
+    shown = identities.reject { |id| id.empty? || id == "-" }.uniq
+    UI.success("CODE_SIGN_STYLE=Automatic; CODE_SIGN_IDENTITY=#{shown.empty? ? '(empty)' : shown.join(', ')}")
+  end
+
+  desc "Local Mac TestFlight: automatic signing, build number >= 6, internal testers only"
+  lane :beta_local do |options|
+    dry_run = truthy?(options[:dry_run]) || truthy?(ENV["TENCHECK_DRY_RUN"])
+    unless dry_run || ENV["TENCHECK_CONFIRM_UPLOAD"].to_s == "yes"
+      UI.user_error!("Refusing to archive/upload. Set TENCHECK_CONFIRM_UPLOAD=yes or pass dry_run:true / --dry-run.")
+    end
+
+    load_local_asc_env!
+    creds = require_local_asc!
+    bundle_id = ENV.fetch("IOS_BUNDLE_ID", LOCAL_BUNDLE_ID)
+    api_key = local_api_key(creds)
+    build_number = next_local_build_number(api_key, bundle_id)
+    ENV["IOS_BUILD_NUMBER"] = build_number.to_s
+    UI.message("Next TestFlight build number: #{build_number} (floor #{MIN_TESTFLIGHT_BUILD})")
+    UI.message("Bundle id #{bundle_id}; App Store Connect app id #{LOCAL_ASC_APP_ID}; team id is set (value not printed)")
+
+    Dir.chdir(project_root) do
+      sh("npx expo prebuild --platform ios --clean --non-interactive")
+      if File.file?(File.join(project_root, "Gemfile")) && system("command -v bundle >/dev/null")
+        sh("bundle exec pod install --project-directory=ios")
+      else
+        Dir.chdir(File.join(project_root, "ios")) { sh("pod install") }
+      end
+
+      workspace = ios_workspace
+      xcodeproj = ios_xcodeproj
+      scheme = scheme_from_workspace(workspace)
+      confirm_scheme!(workspace, scheme)
+
+      signing = local_automatic_signing_params(xcodeproj, creds[:team_id], bundle_id)
+      xcargs = local_automatic_xcargs(creds)
+      assert_automatic_signing_params!(signing, xcargs)
+      update_code_signing_settings(signing)
+      confirm_automatic_signing_build_settings!(workspace, scheme, creds)
+
+      if dry_run
+        UI.success("Dry run complete. Skipped archive and TestFlight upload.")
+        next
+      end
+
+      begin
+        increment_build_number(
+          xcodeproj: xcodeproj,
+          build_number: build_number.to_s
+        )
+      rescue StandardError => e
+        UI.message("increment_build_number skipped (Expo Info.plist already has IOS_BUILD_NUMBER=#{build_number}): #{e.class}")
+      end
+
+      build_app(
+        workspace: workspace,
+        scheme: scheme,
+        configuration: "Release",
+        clean: true,
+        export_method: "app-store",
+        export_team_id: creds[:team_id],
+        output_directory: File.join(project_root, "fastlane/build"),
+        output_name: "TenCheck",
+        export_options: {
+          method: "app-store",
+          signingStyle: "automatic",
+          teamID: creds[:team_id]
+        },
+        xcargs: xcargs
+      )
+
+      upload_to_testflight(
+        api_key: api_key,
+        app_identifier: bundle_id,
+        apple_id: LOCAL_ASC_APP_ID,
+        skip_waiting_for_build_processing: true,
+        skip_submission: true,
+        distribute_external: false,
+        notify_external_testers: false
+      )
+    end
+  end
+end
