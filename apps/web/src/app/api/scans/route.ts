@@ -19,9 +19,18 @@ export async function POST(request: Request) {
 
   try {
     if (contentType.includes("application/json")) {
-      const body = (await request.json()) as { action?: string; cardId?: string; scanId?: string };
+      const body = (await request.json()) as {
+        action?: string;
+        cardId?: string;
+        scanId?: string;
+        grader?: string;
+      };
       if (body.action === "start") {
-        const started = await startScanJob(getDb(), { deviceId, cardId: body.cardId });
+        const started = await startScanJob(getDb(), {
+          deviceId,
+          cardId: body.cardId,
+          grader: body.grader,
+        });
         return NextResponse.json(started);
       }
     }
@@ -29,6 +38,7 @@ export async function POST(request: Request) {
     const form = await request.formData();
     const cardId = String(form.get("cardId") ?? "");
     const scanId = form.get("scanId") ? String(form.get("scanId")) : undefined;
+    const grader = form.get("grader") ? String(form.get("grader")) : undefined;
     const frontFile = form.get("front");
     const backFile = form.get("back");
     if (!cardId || !(frontFile instanceof File)) {
@@ -36,7 +46,7 @@ export async function POST(request: Request) {
     }
     const front = Buffer.from(await frontFile.arrayBuffer());
     const back = backFile instanceof File ? Buffer.from(await backFile.arrayBuffer()) : null;
-    const result = await createScan(getDb(), { deviceId, cardId, front, back, scanId });
+    const result = await createScan(getDb(), { deviceId, cardId, front, back, scanId, grader });
     return NextResponse.json(result);
   } catch (err) {
     if (err instanceof PaywallError) {

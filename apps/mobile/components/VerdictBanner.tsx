@@ -1,41 +1,67 @@
 import { StyleSheet, Text, View } from "react-native";
 import type { VerdictMath } from "@tencheck/shared";
-import { color, fontFamily, radius } from "../lib/theme";
+import { verdictTone } from "../lib/result-view";
+import { color, fontFamily, fontMono, radius } from "../lib/theme";
+import { formatMoney } from "../lib/ids";
 
-export function VerdictBanner({ verdict }: { verdict: VerdictMath }) {
-  const tone =
-    verdict.kind === "submit" ? "success" : verdict.kind === "dont_submit" || verdict.kind === "reshoot" ? "danger" : "warn";
-  const palette = {
-    success: { bg: color.successDim, fg: color.success, border: color.success },
-    danger: { bg: color.dangerDim, fg: color.danger, border: color.danger },
-    warn: { bg: color.accentDim, fg: color.accent, border: color.accent },
-  }[tone];
+export function VerdictBanner({ verdict, compact }: { verdict: VerdictMath; compact?: boolean }) {
+  const tone = verdictTone(verdict.kind);
+  const chip =
+    tone === "mint"
+      ? { bg: "rgba(61,245,181,0.14)", fg: color.mint }
+      : tone === "coral"
+        ? { bg: "rgba(255,107,129,0.14)", fg: color.coralSoft }
+        : { bg: "rgba(143,124,255,0.16)", fg: "#C9BFFF" };
+  const expected = verdict.expectedNetUsd;
+  const expectedLabel =
+    Math.abs(expected) < 5 ? "≈ break-even" : `≈ ${expected >= 0 ? "+" : ""}${formatMoney(expected)} expected`;
 
   return (
-    <View style={[styles.wrap, { backgroundColor: palette.bg, borderColor: palette.border }]}>
-      <Text style={[styles.kicker, { color: palette.fg }]}>Verdict</Text>
-      <Text style={styles.label}>{verdict.label}</Text>
-      <Text style={styles.headline}>{verdict.headline}</Text>
-      {verdict.rangeNote ? <Text style={styles.range}>{verdict.rangeNote}</Text> : null}
+    <View style={styles.wrap}>
+      <View style={styles.top}>
+        <View style={[styles.chip, { backgroundColor: chip.bg }]}>
+          <View style={[styles.diamond, { backgroundColor: chip.fg }]} />
+          <Text style={[styles.chipText, { color: chip.fg }]}>{verdict.label.toUpperCase()}</Text>
+        </View>
+        <Text style={styles.expected}>{expectedLabel}</Text>
+      </View>
+      {compact ? null : (
+        <>
+          <Text style={styles.headline}>{verdict.headline}.</Text>
+          {verdict.rangeNote ? <Text style={styles.range}>{verdict.rangeNote}</Text> : null}
+        </>
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   wrap: {
-    borderWidth: 1,
+    padding: 14,
+    paddingHorizontal: 16,
     borderRadius: radius.lg,
-    padding: 12,
-    gap: 3,
+    backgroundColor: "rgba(143,124,255,0.10)",
+    borderWidth: 1,
+    borderColor: "rgba(143,124,255,0.3)",
+    gap: 8,
   },
-  kicker: {
-    fontFamily,
+  top: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  chip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+    height: 26,
+    paddingHorizontal: 11,
+    borderRadius: 8,
+  },
+  diamond: { width: 7, height: 7, borderRadius: 2, transform: [{ rotate: "45deg" }] },
+  chipText: {
+    fontFamily: fontMono,
     fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 1.4,
-    textTransform: "uppercase",
+    letterSpacing: 0.8,
+    fontWeight: "600",
   },
-  label: { color: color.text, fontFamily, fontSize: 22, fontWeight: "700", letterSpacing: -0.5 },
-  headline: { color: color.text, fontFamily, fontSize: 15, fontWeight: "600", lineHeight: 21 },
-  range: { color: color.textSecondary, fontFamily, fontSize: 14, lineHeight: 20 },
+  expected: { fontSize: 13, color: "#C9BFFF", fontWeight: "600", fontFamily },
+  headline: { fontSize: 14, lineHeight: 20, color: "#E6E9F8", fontFamily },
+  range: { fontSize: 14, lineHeight: 20, color: "#E6E9F8", fontFamily },
 });

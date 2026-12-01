@@ -1,23 +1,17 @@
 # iOS internal TestFlight (no Expo / EAS)
 
-This repo builds an iOS IPA on **GitHub-hosted `macos-latest`** and uploads it to **internal TestFlight only**. There is no EAS, no Expo account, and no `expo login`. CI runs `npx expo prebuild --platform ios --clean` locally to generate `apps/mobile/ios/` (that folder is gitignored and must not be committed).
+TenCheck iOS builds run on **Alex's Mac with Xcode**. GitHub `macos-latest` jobs must never start automatically. There is no EAS, no Expo account, and no `expo login`.
 
-The workflow does **not** run on pull requests or on ordinary pushes. GitHub only allows `workflow_dispatch` (Actions → Run workflow) after this file exists on the **default branch** (`main`). Until that is true, start a build by pushing a branch whose name matches `testflight-build/**`.
+`.github/workflows/ios-testflight.yml` is **manual-only** (`workflow_dispatch`). Do not add `push` or `pull_request` triggers. Do not push a `testflight-build/**` branch to start a GitHub job. Do not dispatch the workflow unless asked.
+
+For unsigned Nightvault simulator screenshots, see [ios-local-build.md](./ios-local-build.md).
 
 ## How to run
 
-1. Add the secrets below in the GitHub repo: **Settings → Secrets and variables → Actions**. Do not push a `testflight-build/**` branch until those secrets exist; the job will fail immediately if they are missing.
+1. Add the secrets below in the GitHub repo only if a manual emergency dispatch is ever needed: **Settings → Secrets and variables → Actions**.
 2. Optional: set repository variable `IOS_BUNDLE_ID` if it should not be `com.tencheck.app`.
-3. Start a build with one of:
-   - **Preferred while this file is not on `main`:** push a branch matching `testflight-build/**` from the commit you want to ship, for example:
-     ```bash
-     git checkout <commit-that-contains-this-workflow>
-     git checkout -b testflight-build/internal
-     git push -u origin testflight-build/internal
-     ```
-     That push is the only `push` trigger. It does not run on PRs, on `main`, or on other feature branches.
-   - **After this workflow file is on `main`:** Actions → **iOS TestFlight** → Run workflow (`workflow_dispatch`).
-4. After the job succeeds, the build appears in App Store Connect under TestFlight for App Store Connect users on the team (internal testers). It is **not** submitted for App Store review, **not** sent to external groups, and **not** given a public link.
+3. Preferred: archive and upload from the Mac. GitHub Actions → **iOS TestFlight** → Run workflow is emergency-only.
+4. If a GitHub job does run and succeed, the build appears in App Store Connect under TestFlight for App Store Connect users on the team (internal testers). It is **not** submitted for App Store review, **not** sent to external groups, and **not** given a public link.
 
 The iOS build number is the GitHub Actions run number (`github.run_number`), passed into Expo as `IOS_BUILD_NUMBER`.
 

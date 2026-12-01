@@ -8,7 +8,8 @@ import Animated, {
   withRepeat,
   withTiming,
 } from "react-native-reanimated";
-import { Banner, ErrorCard, Screen } from "../components/ui";
+import { Aurora } from "../components/Aurora";
+import { ErrorCard, PreviewChip, Screen } from "../components/ui";
 import { SAMPLE_CARD } from "../lib/fixtures";
 import { PaywallNeededError, errorMessage, getScanDraft, isPreviewMode, runScan } from "../lib/scan";
 import { useShotMode } from "../lib/shot";
@@ -77,6 +78,7 @@ export default function GradingScreen() {
 
   return (
     <Screen>
+      <Aurora variant="result" />
       <View style={styles.wrap}>
         <Text style={styles.kicker}>{isPreviewMode() || shot ? "Preview mode" : "Grading"}</Text>
         <Text style={styles.title}>Reading the card</Text>
@@ -97,7 +99,7 @@ export default function GradingScreen() {
           })}
         </View>
         {isPreviewMode() || shot ? (
-          <Banner>Preview mode: sample grade, not a real AI grade</Banner>
+          <PreviewChip>Preview mode: sample grade, not a real AI grade</PreviewChip>
         ) : null}
         {error ? (
           <ErrorCard

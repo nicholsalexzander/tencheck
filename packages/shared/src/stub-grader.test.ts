@@ -89,7 +89,7 @@ describe("gradeWithStub", () => {
     const verdict = computeVerdict({ estimate: graded.estimate, values });
     expect(values.sample).toBe(true);
     expect(verdict.samplePrices).toBe(true);
-    expect(verdict.fee.tier.feeUsd).toBeGreaterThan(0);
+    expect(verdict.fee.tier?.feeUsd).toBeGreaterThan(0);
     expect(["submit", "dont_submit", "borderline", "reshoot"]).toContain(verdict.kind);
   });
 });

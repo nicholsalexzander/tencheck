@@ -1,32 +1,44 @@
-import { DISCLAIMER } from "./constants";
+import { DEFAULT_GRADER, disclaimerFor, type GraderId } from "./graders/ids";
 import {
-  DEFAULT_SHIPPING,
+  feesUnverifiedCopy,
   pickFeeTier,
+  shippingFor,
   type FeeTier,
   type ShippingConfig,
-} from "./fees";
+} from "./graders/fees";
+import {
+  mapInternalGrade,
+  type CenteringEvidence,
+  type CompanyGrade,
+} from "./graders/scales";
 import type { GradeEstimate } from "./grading-schema";
 import type { SampleValues } from "./sample-prices";
 
 export type VerdictKind = "submit" | "dont_submit" | "borderline" | "reshoot";
 
+export type FeeStatus = "ok" | "unverified";
+
 export type VerdictMath = {
   kind: VerdictKind;
   label: string;
   reason: string;
-  /** User-facing net line. Never names a PSA fee tier (no "Value"). */
+  /** User-facing net line. Never names a fee tier (no "Value"). */
   headline: string;
   /** Honest low/high outcome, e.g. "Could lose ~$58 at PSA 8 or gain ~$82 at PSA 9." */
   rangeNote: string;
+  grader: GraderId;
+  gradeLabels: { low: string; high: string };
   rawUsd: number;
   valueAtLowUsd: number;
   valueAtHighUsd: number;
   expectedGradedUsd: number;
   expectedUpliftUsd: number;
+  feeStatus: FeeStatus;
   fee: {
-    tier: FeeTier;
+    tier: FeeTier | null;
     exceedsPreviewCaps: boolean;
     declaredUsd: number;
+    feeStatus: FeeStatus;
   };
   shipping: {
     estimateUsd: number;
@@ -42,7 +54,7 @@ export type VerdictMath = {
 };
 
 /**
- * Map a predicted overall grade onto sample values.
+ * Map a predicted overall grade onto sample values (PSA 9/10 aliases).
  * 10 → grade10, 9 (and 8.5) → grade9, below 8.5 → raw.
  * This is a preview heuristic, not a live price curve.
  */
@@ -55,6 +67,25 @@ export function valueAtGrade(
   return values.raw;
 }
 
+/** Company-aware graded value. 9.5 uses the 9 sample (no 9.5 price column). */
+export function valueAtCompanyGrade(grade: CompanyGrade, values: SampleValues): number {
+  if (grade.grader === "CGC") {
+    if (grade.tier === "pristine") return values.cgcPristine10;
+    if (grade.step >= 10) return values.cgc10;
+    if (grade.step >= 8.5) return values.cgc9;
+    return values.raw;
+  }
+  if (grade.grader === "SGC") {
+    if (grade.tier === "pristine") return values.sgcPristine10;
+    if (grade.step >= 10) return values.sgc10;
+    if (grade.step >= 8.5) return values.sgc9;
+    return values.raw;
+  }
+  if (grade.step >= 10) return values.grade10;
+  if (grade.step >= 8.5) return values.grade9;
+  return values.raw;
+}
+
 function roundMoney(n: number): number {
   return Math.round(n * 100) / 100;
 }
@@ -64,25 +95,31 @@ function dollarsApprox(n: number): string {
 }
 
 /** "$39.99 PSA fee + ~$18 shipping" — dollar amounts only, no tier nickname. */
+export function feeShippingCopy(grader: GraderId, feeUsd: number, shippingUsd: number): string {
+  return `the $${feeUsd.toFixed(2)} ${grader} fee + ~$${Math.round(shippingUsd)} shipping`;
+}
+
+/** @deprecated Use feeShippingCopy("PSA", ...). Kept so existing PSA tests keep working. */
 export function psaFeeShippingCopy(feeUsd: number, shippingUsd: number): string {
-  return `the $${feeUsd.toFixed(2)} PSA fee + ~$${Math.round(shippingUsd)} shipping`;
+  return feeShippingCopy("PSA", feeUsd, shippingUsd);
 }
 
 export function verdictHeadline(
   expectedNetUsd: number,
   feeUsd: number,
   shippingUsd: number,
+  grader: GraderId = DEFAULT_GRADER,
 ): string {
-  const after = psaFeeShippingCopy(feeUsd, shippingUsd);
+  const after = feeShippingCopy(grader, feeUsd, shippingUsd);
   if (Math.abs(expectedNetUsd) < 5) return `About break-even after ${after}`;
   if (expectedNetUsd > 0) return `About ${dollarsApprox(expectedNetUsd)} profit after ${after}`;
   return `About ${dollarsApprox(expectedNetUsd)} loss after ${after}`;
 }
 
-function outcomeAtGrade(grade: number, netUsd: number): string {
-  if (Math.abs(netUsd) < 5) return `about break-even at PSA ${grade}`;
-  if (netUsd > 0) return `gain ~${dollarsApprox(netUsd)} at PSA ${grade}`;
-  return `lose ~${dollarsApprox(netUsd)} at PSA ${grade}`;
+function outcomeAtLabel(label: string, netUsd: number): string {
+  if (Math.abs(netUsd) < 5) return `about break-even at ${label}`;
+  if (netUsd > 0) return `gain ~${dollarsApprox(netUsd)} at ${label}`;
+  return `lose ~${dollarsApprox(netUsd)} at ${label}`;
 }
 
 export function verdictRangeNote(
@@ -90,37 +127,113 @@ export function verdictRangeNote(
   high: number,
   netAtLowUsd: number,
   netAtHighUsd: number,
+  grader: GraderId = DEFAULT_GRADER,
 ): string {
-  if (low === high) {
-    const one = outcomeAtGrade(low, netAtLowUsd);
-    return one.startsWith("about") ? `About break-even at PSA ${low}.` : `Could ${one}.`;
+  const lowLabel = mapInternalGrade(low, grader, 0).shortLabel;
+  const highLabel = mapInternalGrade(high, grader, 0).shortLabel;
+  return verdictRangeNoteFromLabels(lowLabel, highLabel, netAtLowUsd, netAtHighUsd);
+}
+
+export function verdictRangeNoteFromLabels(
+  lowLabel: string,
+  highLabel: string,
+  netAtLowUsd: number,
+  netAtHighUsd: number,
+): string {
+  if (lowLabel === highLabel) {
+    const one = outcomeAtLabel(lowLabel, netAtLowUsd);
+    return one.startsWith("about") ? `About break-even at ${lowLabel}.` : `Could ${one}.`;
   }
-  return `Could ${outcomeAtGrade(low, netAtLowUsd)} or ${outcomeAtGrade(high, netAtHighUsd)}.`;
+  return `Could ${outcomeAtLabel(lowLabel, netAtLowUsd)} or ${outcomeAtLabel(highLabel, netAtHighUsd)}.`;
+}
+
+/**
+ * Expected graded value is the sum over the predicted two-point distribution:
+ *   P(low) = P(high) = confidence / 2
+ *   P(raw) = 1 - confidence
+ * so EV = confidence * (vLow + vHigh) / 2 + (1 - confidence) * raw.
+ * PSA behaviour matches the previous preview formula.
+ */
+export function expectedGradedValue(input: {
+  valueAtLowUsd: number;
+  valueAtHighUsd: number;
+  rawUsd: number;
+  confidence: number;
+}): number {
+  const midUsd = (input.valueAtLowUsd + input.valueAtHighUsd) / 2;
+  return roundMoney(input.confidence * midUsd + (1 - input.confidence) * input.rawUsd);
 }
 
 export function computeVerdict(input: {
   estimate: Pick<GradeEstimate, "grade_range" | "reshoot_required" | "confidence">;
   values: SampleValues;
   shipping?: ShippingConfig;
+  grader?: GraderId;
+  centering?: CenteringEvidence | null;
+  cardCount?: number;
 }): VerdictMath {
-  const shipping = input.shipping ?? DEFAULT_SHIPPING;
+  const grader = input.grader ?? DEFAULT_GRADER;
+  const shipping = input.shipping ?? shippingFor(grader);
   const { low, high } = input.estimate.grade_range;
   const confidence = input.estimate.confidence;
+  const mappedLow = mapInternalGrade(low, grader, confidence, input.centering);
+  const mappedHigh = mapInternalGrade(high, grader, confidence, input.centering);
   const rawUsd = input.values.raw;
-  const valueAtLowUsd = valueAtGrade(low, input.values);
-  const valueAtHighUsd = valueAtGrade(high, input.values);
-  const midUsd = (valueAtLowUsd + valueAtHighUsd) / 2;
-  const expectedGradedUsd = roundMoney(confidence * midUsd + (1 - confidence) * rawUsd);
+  const valueAtLowUsd = valueAtCompanyGrade(mappedLow, input.values);
+  const valueAtHighUsd = valueAtCompanyGrade(mappedHigh, input.values);
+  const expectedGradedUsd = expectedGradedValue({
+    valueAtLowUsd,
+    valueAtHighUsd,
+    rawUsd,
+    confidence,
+  });
   const declaredUsd = Math.max(valueAtHighUsd, expectedGradedUsd);
-  const { tier, exceedsPreviewCaps } = pickFeeTier(declaredUsd);
-  const totalCostUsd = roundMoney(tier.feeUsd + shipping.estimateUsd);
+  const picked = pickFeeTier(declaredUsd, grader, { cardCount: input.cardCount });
+  const feeStatus = picked.feeStatus;
+  const tier = picked.tier;
+  const feeUsd = tier?.feeUsd ?? 0;
+  const totalCostUsd = feeStatus === "ok" ? roundMoney(feeUsd + shipping.estimateUsd) : 0;
   const expectedUpliftUsd = roundMoney(expectedGradedUsd - rawUsd);
   const netAtLowUsd = roundMoney(valueAtLowUsd - rawUsd - totalCostUsd);
   const netAtHighUsd = roundMoney(valueAtHighUsd - rawUsd - totalCostUsd);
   const expectedNetUsd = roundMoney(expectedGradedUsd - rawUsd - totalCostUsd);
 
-  const headline = verdictHeadline(expectedNetUsd, tier.feeUsd, shipping.estimateUsd);
-  const rangeNote = verdictRangeNote(low, high, netAtLowUsd, netAtHighUsd);
+  const headline =
+    feeStatus === "ok"
+      ? verdictHeadline(expectedNetUsd, feeUsd, shipping.estimateUsd, grader)
+      : feesUnverifiedCopy(grader);
+  const rangeNote = verdictRangeNoteFromLabels(
+    mappedLow.shortLabel,
+    mappedHigh.shortLabel,
+    netAtLowUsd,
+    netAtHighUsd,
+  );
+  const gradeLabels = { low: mappedLow.label, high: mappedHigh.label };
+
+  const base = {
+    grader,
+    gradeLabels,
+    rawUsd,
+    valueAtLowUsd,
+    valueAtHighUsd,
+    expectedGradedUsd,
+    expectedUpliftUsd,
+    feeStatus,
+    fee: {
+      tier,
+      exceedsPreviewCaps: picked.exceedsPreviewCaps,
+      declaredUsd,
+      feeStatus,
+    },
+    shipping: { estimateUsd: shipping.estimateUsd, label: shipping.label },
+    totalCostUsd,
+    netAtLowUsd,
+    netAtHighUsd,
+    expectedNetUsd,
+    samplePrices: true as const,
+    samplePricesLabel: input.values.label,
+    disclaimer: disclaimerFor(grader),
+  };
 
   if (input.estimate.reshoot_required) {
     return {
@@ -128,22 +241,20 @@ export function computeVerdict(input: {
       label: "Reshoot",
       reason:
         "Photo quality is not good enough for a submit-or-don't call. Recapture using the on-screen guides, then run the verdict again.",
-      headline: "Reshoot the photos",
+      headline: feeStatus === "ok" ? "Reshoot the photos" : feesUnverifiedCopy(grader),
       rangeNote: "",
-      rawUsd,
-      valueAtLowUsd,
-      valueAtHighUsd,
-      expectedGradedUsd,
-      expectedUpliftUsd,
-      fee: { tier, exceedsPreviewCaps, declaredUsd },
-      shipping: { estimateUsd: shipping.estimateUsd, label: shipping.label },
-      totalCostUsd,
-      netAtLowUsd,
-      netAtHighUsd,
-      expectedNetUsd,
-      samplePrices: true,
-      samplePricesLabel: input.values.label,
-      disclaimer: DISCLAIMER,
+      ...base,
+    };
+  }
+
+  if (feeStatus !== "ok") {
+    return {
+      kind: "borderline",
+      label: "Borderline",
+      reason: feesUnverifiedCopy(grader),
+      headline,
+      rangeNote,
+      ...base,
     };
   }
 
@@ -171,19 +282,6 @@ export function computeVerdict(input: {
     reason: `${headline}. ${rangeNote}`,
     headline,
     rangeNote,
-    rawUsd,
-    valueAtLowUsd,
-    valueAtHighUsd,
-    expectedGradedUsd,
-    expectedUpliftUsd,
-    fee: { tier, exceedsPreviewCaps, declaredUsd },
-    shipping: { estimateUsd: shipping.estimateUsd, label: shipping.label },
-    totalCostUsd,
-    netAtLowUsd,
-    netAtHighUsd,
-    expectedNetUsd,
-    samplePrices: true,
-    samplePricesLabel: input.values.label,
-    disclaimer: DISCLAIMER,
+    ...base,
   };
 }

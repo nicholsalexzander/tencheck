@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Render each mobile screen at iPhone 15 Pro (393×852 @3x) via Expo web + Playwright.
+ * Render Nightvault screens at iPhone 15 (393×852) via Expo web + Playwright.
  */
 import { spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
@@ -12,50 +12,42 @@ const require = createRequire(import.meta.url);
 const { chromium } = require("playwright-core");
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const OUT = process.env.SCREENSHOT_DIR || "/opt/cursor/artifacts/screens";
+const OUT = process.env.SCREENSHOT_DIR || path.resolve(ROOT, "../../docs/screens-v3");
 const PORT = Number(process.env.SHOT_PORT || 19006);
 const BASE = `http://127.0.0.1:${PORT}`;
 
-const ALL_SHOTS = [
-  { name: "01-onboarding.png", path: "/onboarding?shot=1" },
-  { name: "02-home.png", path: "/?shot=1" },
-  { name: "03-capture.png", path: "/scan?shot=1" },
-  { name: "04-grading.png", path: "/grading?shot=1" },
-  { name: "05-result.png", path: "/result/demo?shot=1" },
-  { name: "06-paywall.png", path: "/paywall?shot=1" },
-  { name: "07-settings.png", path: "/settings?shot=1" },
+const SHOTS = [
+  { name: "01-home.png", path: "/?shot=1" },
+  { name: "02-capture.png", path: "/scan?shot=1" },
+  { name: "03-result-psa.png", path: "/result/demo-psa?shot=1" },
+  { name: "04-result-cgc.png", path: "/result/demo-cgc?shot=1" },
+  { name: "05-result-sgc.png", path: "/result/demo-sgc?shot=1" },
+  { name: "06-compare.png", path: "/compare/demo?shot=1" },
+  { name: "07-settings-grader.png", path: "/settings?shot=1" },
+  { name: "08-vault-list.png", path: "/vault?shot=1" },
+  { name: "09-vault-detail.png", path: "/vault/demo-ember?shot=1" },
+  { name: "10-vault-history.png", path: "/vault?shot=1&focus=history" },
+  { name: "11-paywall.png", path: "/paywall?shot=1" },
 ];
-
-const V2B_SHOTS = [
-  { name: "02-home-v2b.png", path: "/?shot=1" },
-  { name: "03-capture-v2b.png", path: "/scan?shot=1" },
-  { name: "05-result-v2b.png", path: "/result/demo?shot=1" },
-];
-
-const SHOTS = process.env.SHOT_SET === "v2b" ? V2B_SHOTS : ALL_SHOTS;
 
 function startExpo() {
-  const child = spawn(
-    "npx",
-    ["expo", "start", "--web", "--port", String(PORT)],
-    {
-      cwd: ROOT,
-      env: {
-        ...process.env,
-        CI: "1",
-        EXPO_NO_TELEMETRY: "1",
-        EXPO_PUBLIC_SHOT: "1",
-        BROWSER: "none",
-      },
-      stdio: ["ignore", "pipe", "pipe"],
+  const child = spawn("npx", ["expo", "start", "--web", "--port", String(PORT)], {
+    cwd: ROOT,
+    env: {
+      ...process.env,
+      CI: "1",
+      EXPO_NO_TELEMETRY: "1",
+      EXPO_PUBLIC_SHOT: "1",
+      BROWSER: "none",
     },
-  );
+    stdio: ["ignore", "pipe", "pipe"],
+  });
   child.stdout.on("data", (d) => process.stdout.write(d));
   child.stderr.on("data", (d) => process.stderr.write(d));
   return child;
 }
 
-async function waitForServer(url, timeoutMs = 120_000) {
+async function waitForServer(url, timeoutMs = 180_000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     try {
@@ -75,12 +67,13 @@ async function main() {
   const chromePath = process.env.CHROME_PATH || "/usr/local/bin/google-chrome";
   try {
     await waitForServer(BASE);
+    await new Promise((resolve) => setTimeout(resolve, 2500));
     const browser = await chromium.launch({
       executablePath: chromePath,
       args: ["--no-sandbox", "--disable-dev-shm-usage", "--hide-scrollbars"],
     });
     const context = await browser.newContext({
-      viewport: { width: 393, height: 852 },
+      viewport: { width: 390, height: 844 },
       deviceScaleFactor: 3,
       isMobile: true,
       hasTouch: true,
@@ -96,18 +89,15 @@ async function main() {
           const t = document.body?.innerText || "";
           return t.length > 40;
         },
-        { timeout: 60_000 },
+        { timeout: 90_000 },
       );
-      await page.waitForTimeout(700);
+      await page.waitForTimeout(900);
       await page.screenshot({
         path: path.join(OUT, shot.name),
         type: "png",
       });
     }
-    await Promise.race([
-      browser.close(),
-      new Promise((resolve) => setTimeout(resolve, 3000)),
-    ]);
+    await Promise.race([browser.close(), new Promise((resolve) => setTimeout(resolve, 3000))]);
   } finally {
     try {
       expo.kill("SIGTERM");
