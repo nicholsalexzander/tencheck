@@ -13,16 +13,19 @@ import {
   StyleSheet,
   Text,
   View,
+  type ScrollViewInstance,
 } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Aurora } from "../components/Aurora";
+import { Wordmark } from "../components/brand";
 import { GradeChip } from "../components/GradeChip";
 import { Button } from "../components/ui";
 import { SAMPLE_CARD } from "../lib/fixtures";
 import { tapMedium, tapSuccess } from "../lib/haptics";
+import { useNightvaultInsets } from "../lib/insets";
 import { setOnboarded } from "../lib/storage";
 import { useShotMode } from "../lib/shot";
-import { color, fontFamily, radius, type, WEB_SAFE_BOTTOM, WEB_SAFE_TOP } from "../lib/theme";
+import { color, fontFamily, radius, type } from "../lib/theme";
 
 const { width } = Dimensions.get("window");
 
@@ -46,9 +49,9 @@ const PAGES = [
 
 export default function Onboarding() {
   const router = useRouter();
-  const insets = useSafeAreaInsets();
+  const insets = useNightvaultInsets();
   const shot = useShotMode();
-  const pager = useRef<ScrollView>(null);
+  const pager = useRef<ScrollViewInstance>(null);
   const [page, setPage] = useState(0);
   const [permission, requestPermission] = useCameraPermissions();
 
@@ -73,11 +76,12 @@ export default function Onboarding() {
       style={[
         styles.root,
         {
-          paddingTop: Math.max(insets.top, Platform.OS === "web" ? WEB_SAFE_TOP : 0) + 12,
-          paddingBottom: Math.max(insets.bottom, Platform.OS === "web" ? WEB_SAFE_BOTTOM : 0) + 16,
+          paddingTop: insets.top + 12,
+          paddingBottom: insets.bottom + 16,
         },
       ]}
     >
+      <Aurora variant="home" />
       <Text style={styles.skip} onPress={() => void finish()}>
         Skip
       </Text>
@@ -94,7 +98,11 @@ export default function Onboarding() {
           <View key={p.kicker} style={[styles.page, { width }]}>
             {i === 0 ? <HeroCard /> : i === 1 ? <TipsVisual /> : <PermissionVisual granted={!!permission?.granted} />}
             <Animated.View entering={FadeInDown.duration(500)} style={styles.copy}>
-              <Text style={styles.kicker}>{p.kicker}</Text>
+              {i === 0 ? (
+                <Wordmark markSize={44} titleSize={26} tagline />
+              ) : (
+                <Text style={styles.kicker}>{p.kicker}</Text>
+              )}
               <Text style={styles.title}>{p.title}</Text>
               <Text style={styles.body}>{p.body}</Text>
             </Animated.View>
@@ -127,7 +135,7 @@ function HeroCard() {
   return (
     <View style={styles.heroWrap}>
       <Image source={SAMPLE_CARD} style={styles.heroImg} resizeMode="cover" />
-      <LinearGradient colors={["transparent", "rgba(7,8,12,0.92)"]} style={StyleSheet.absoluteFill} />
+      <LinearGradient colors={["transparent", "rgba(7,11,24,0.92)"]} style={StyleSheet.absoluteFill} />
       <View style={styles.heroChip}>
         <GradeChip low={8} high={9} large />
       </View>
@@ -213,6 +221,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: color.accent,
   },
-  permMask: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.15)" },
+  permMask: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(0,0,0,0.15)" },
   permLabel: { color: color.textSecondary, fontFamily, fontSize: 14 },
 });
