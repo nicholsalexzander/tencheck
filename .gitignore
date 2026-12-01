@@ -158,6 +158,10 @@ vite.config.ts.timestamp-*
 .nx/workspace-data
 .nx/migrate-runs
 
+# Eval harness
+eval/__pycache__/
+eval/**/__pycache__/
+
 # TenCheck preview local data
 .data/
 *.sqlite
