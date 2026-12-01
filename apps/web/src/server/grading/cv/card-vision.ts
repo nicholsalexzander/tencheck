@@ -215,23 +215,6 @@ function blobSkewDegrees(raster: Raster, bg: number, delta: number): number {
   return Math.min(folded, 90 - folded);
 }
 
-function quadFromBBox(
-  box: { minX: number; minY: number; maxX: number; maxY: number; count: number },
-  imageW: number,
-  imageH: number,
-  skewDegrees: number,
-): CardQuad {
-  const points: [Point, Point, Point, Point] = [
-    { x: box.minX, y: box.minY },
-    { x: box.maxX, y: box.minY },
-    { x: box.maxX, y: box.maxY },
-    { x: box.minX, y: box.maxY },
-  ];
-  const area = (box.maxX - box.minX + 1) * (box.maxY - box.minY + 1);
-  const coverage = area / (imageW * imageH);
-  return { points, coverage, skewDegrees };
-}
-
 function angleOf(a: Point, b: Point): number {
   return (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
 }
@@ -481,6 +464,44 @@ function distToLine(p: Point, a: Point, b: Point): number {
   return Math.abs(vx * (p.y - a.y) - vy * (p.x - a.x)) / len;
 }
 
+function lineFromSegment(a: Point, b: Point): { x: number; y: number; dx: number; dy: number } {
+  const len = Math.max(Math.hypot(b.x - a.x, b.y - a.y), 1e-9);
+  return { x: a.x, y: a.y, dx: (b.x - a.x) / len, dy: (b.y - a.y) / len };
+}
+
+function intersectLines(
+  a: { x: number; y: number; dx: number; dy: number },
+  b: { x: number; y: number; dx: number; dy: number },
+): Point | null {
+  const det = a.dx * b.dy - a.dy * b.dx;
+  if (Math.abs(det) < 1e-12) return null;
+  const t = ((b.x - a.x) * b.dy - (b.y - a.y) * b.dx) / det;
+  return { x: a.x + t * a.dx, y: a.y + t * a.dy };
+}
+
+function distPts(a: Point, b: Point): number {
+  return Math.hypot(b.x - a.x, b.y - a.y);
+}
+
+/** TL, TR, BR, BL in image coordinates (y down). */
+function orderQuad(pts: Point[]): [Point, Point, Point, Point] {
+  const cx = pts.reduce((s, p) => s + p.x, 0) / pts.length;
+  const cy = pts.reduce((s, p) => s + p.y, 0) / pts.length;
+  const ordered = [...pts].sort((a, b) => Math.atan2(a.y - cy, a.x - cx) - Math.atan2(b.y - cy, b.x - cx));
+  let start = 0;
+  for (let i = 1; i < ordered.length; i++) {
+    if (ordered[i]!.x + ordered[i]!.y < ordered[start]!.x + ordered[start]!.y) start = i;
+  }
+  return [0, 1, 2, 3].map((i) => ordered[(start + i) % ordered.length]!) as [Point, Point, Point, Point];
+}
+
+export type OutlineFit = {
+  residualPx: number;
+  fittedQuad: [Point, Point, Point, Point];
+  width: number;
+  height: number;
+};
+
 function markExteriorBackground(raster: Raster, bg: number, delta: number): Uint8Array {
   const w = raster.width;
   const h = raster.height;
@@ -516,12 +537,12 @@ function markExteriorBackground(raster: Raster, bg: number, delta: number): Uint
 }
 
 /**
- * RMS perpendicular distance from the outer contour to a least-squares line
- * fitted on each side's straight segment (corner-radius arcs excluded).
- * Uses the covariance-aligned rotated rect to assign points to sides — never
- * an AABB inset. Interior holes (print vs border) are ignored.
+ * Outer-contour fit: covariance-aligned rotated rect to assign points to
+ * sides, least-squares line on each straight segment (corner arcs excluded),
+ * residual vs those lines, and a quad from the fitted-line intersections.
+ * Never an AABB inset. Interior holes (print vs border) are ignored.
  */
-export function quadFitResidualPx(raster: Raster, bg: number, delta: number, longSidePx: number): number {
+export function fitCardOutline(raster: Raster, bg: number, delta: number, longSidePx: number): OutlineFit | null {
   const w = raster.width;
   const h = raster.height;
   const exterior = markExteriorBackground(raster, bg, delta);
@@ -549,7 +570,7 @@ export function quadFitResidualPx(raster: Raster, bg: number, delta: number, lon
       if (touchesExterior(x, y)) contour.push({ x, y });
     }
   }
-  if (xs.length < 20 || contour.length < 16) return 99;
+  if (xs.length < 20 || contour.length < 16) return null;
   let mx = 0;
   let my = 0;
   for (let i = 0; i < xs.length; i++) {
@@ -618,15 +639,37 @@ export function quadFitResidualPx(raster: Raster, bg: number, delta: number, lon
     if (bestT < t0 || bestT > 1 - t0) continue;
     grouped[best]!.push(p);
   }
+  const lines = grouped.map((pts, i) => fitLine(pts) ?? lineFromSegment(sides[i]![0], sides[i]![1]));
   const samples: number[] = [];
-  for (const pts of grouped) {
-    const line = fitLine(pts);
-    if (!line) continue;
-    for (const p of pts) samples.push(distToFitLine(p, line));
+  for (let i = 0; i < grouped.length; i++) {
+    const line = lines[i]!;
+    for (const p of grouped[i]!) samples.push(distToFitLine(p, line));
   }
-  if (!samples.length) return 99;
-  const meanSq = samples.reduce((s, v) => s + v * v, 0) / samples.length;
-  return Math.round(Math.sqrt(meanSq) * 100) / 100;
+  const residualPx = samples.length
+    ? Math.round(Math.sqrt(samples.reduce((s, v) => s + v * v, 0) / samples.length) * 100) / 100
+    : 99;
+  const rawCorners: Point[] = [];
+  for (let i = 0; i < 4; i++) {
+    const hit = intersectLines(lines[i]!, lines[(i + 1) % 4]!);
+    rawCorners.push(hit ?? corners[(i + 1) % 4]!);
+  }
+  const fittedQuad = orderQuad(rawCorners);
+  const top = distPts(fittedQuad[0], fittedQuad[1]);
+  const right = distPts(fittedQuad[1], fittedQuad[2]);
+  const bottom = distPts(fittedQuad[2], fittedQuad[3]);
+  const left = distPts(fittedQuad[3], fittedQuad[0]);
+  const a = (top + bottom) / 2;
+  const b = (left + right) / 2;
+  return {
+    residualPx,
+    fittedQuad,
+    width: Math.min(a, b),
+    height: Math.max(a, b),
+  };
+}
+
+export function quadFitResidualPx(raster: Raster, bg: number, delta: number, longSidePx: number): number {
+  return fitCardOutline(raster, bg, delta, longSidePx)?.residualPx ?? 99;
 }
 
 /** Aspect error of the detected quad vs 63.5×88.9 mm, measured BEFORE the canonical warp. */
@@ -721,25 +764,29 @@ export function inspectCardImage(buf: Buffer, face: "front" | "back" = "front"):
       photo: emptyPhoto(face, { card_long_side_px: Math.max(raster.width, raster.height) }),
     };
   }
-  const skewDegrees = Math.max(
-    blobSkewDegrees(raster, bg, SEGMENT_LUMA_DELTA),
-    skewFromQuad([
-      { x: box.minX, y: box.minY },
-      { x: box.maxX, y: box.minY },
-      { x: box.maxX, y: box.maxY },
-      { x: box.minX, y: box.maxY },
-    ]),
-  );
-  const quad = quadFromBBox(box, raster.width, raster.height, skewDegrees);
   const cardW = box.maxX - box.minX + 1;
   const cardH = box.maxY - box.minY + 1;
-  const longSide = Math.max(cardW, cardH);
+  const aabbLong = Math.max(cardW, cardH);
+  const outline = fitCardOutline(raster, bg, SEGMENT_LUMA_DELTA, aabbLong);
+  const fittedQuad: [Point, Point, Point, Point] = outline?.fittedQuad ?? [
+    { x: box.minX, y: box.minY },
+    { x: box.maxX, y: box.minY },
+    { x: box.maxX, y: box.maxY },
+    { x: box.minX, y: box.maxY },
+  ];
+  const skewDegrees = Math.max(blobSkewDegrees(raster, bg, SEGMENT_LUMA_DELTA), skewFromQuad(fittedQuad));
+  const quad = {
+    points: fittedQuad,
+    coverage: ((box.maxX - box.minX + 1) * (box.maxY - box.minY + 1)) / (raster.width * raster.height),
+    skewDegrees,
+  };
+  const longSide = outline ? Math.max(outline.width, outline.height) : aabbLong;
   const marginPct = Math.min(box.minX, box.minY, raster.width - 1 - box.maxX, raster.height - 1 - box.maxY);
   const frameMarginPct = (marginPct / Math.min(raster.width, raster.height)) * 100;
-  const residual = quadFitResidualPx(raster, bg, SEGMENT_LUMA_DELTA, longSide);
-  const aspectErr = aspectErrorPct(cardW, cardH);
-  // A bite out of an otherwise-untilted rectangle, not "print luma near the background".
-  const occlusion = residual > 3 && skewDegrees < 4;
+  const residual = outline?.residualPx ?? 99;
+  const aspectErr = aspectErrorPct(outline?.width ?? cardW, outline?.height ?? cardH);
+  // Residual, not skew: a bite on a card tilted 4°+ is still occlusion.
+  const occlusion = residual > 3;
   const warped = warpPerspective(raster, quad.points, canonicalWidth, canonicalHeight);
   const gray = toGray(warped);
   const blur = laplacianVariance(gray, warped.width, warped.height);

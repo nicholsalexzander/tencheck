@@ -1,8 +1,39 @@
 import { describe, expect, it } from "vitest";
-import { GRADE_RULES, retakeThreshold } from "@tencheck/shared";
+import { GRADE_RULES, RULES_ENGINE, defaultFindings, retakeThreshold, type PhotoQualityImage } from "@tencheck/shared";
 import { inspectCardImage, laplacianVariance, measureCentering } from "./card-vision";
 import { decodeImage, toGray } from "./image";
 import { syntheticCardPng } from "./synthetic";
+
+const CARD_MM = { w: 63.5, h: 88.9 };
+const CARD_H = 1760;
+const CARD_W = Math.round((CARD_H * CARD_MM.w) / CARD_MM.h);
+
+function roundedCard(opts: { rotateDeg?: number; keystonePct?: number; occlude?: { edge: "left" | "right" | "top" | "bottom"; depthPx: number; spanFrac?: number }; margin?: number }) {
+  const margin = opts.margin ?? 240;
+  return syntheticCardPng({
+    width: CARD_W + margin * 2,
+    height: CARD_H + margin * 2,
+    margin,
+    left: 55,
+    right: 45,
+    cornerRadiusMm: 3.175,
+    rotateDeg: opts.rotateDeg,
+    keystonePct: opts.keystonePct,
+    occlude: opts.occlude,
+  });
+}
+
+/** Photo-quality retake reasons only — complete findings otherwise so missing_finding cannot fire. */
+function photoRetakeReasons(photo: PhotoQualityImage): string[] {
+  return RULES_ENGINE.retakeReasons(
+    defaultFindings({
+      photo_quality: [
+        { ...photo, face: "front" },
+        { ...photo, face: "back" },
+      ],
+    }),
+  );
+}
 
 describe("card vision", () => {
   it("detects a sharp synthetic card and measures ~58/42 left/right centering", () => {
@@ -125,34 +156,74 @@ describe("card vision", () => {
   });
 
   it.each([
+    { name: "0.25° rotation", rotateDeg: 0.25 },
     { name: "1° rotation", rotateDeg: 1 },
+    { name: "2° rotation", rotateDeg: 2 },
     { name: "3° rotation", rotateDeg: 3 },
     { name: "5° rotation", rotateDeg: 5 },
     { name: "1% keystone", keystonePct: 1 },
     { name: "2% keystone", keystonePct: 2 },
-  ])("rounded card $name residual is at most 2 px (fitted lines, not AABB)", ({ rotateDeg, keystonePct }) => {
-    const cardH = 1760;
-    const cardW = Math.round((cardH * 63.5) / 88.9);
-    const margin = 240;
+  ])("rounded card $name has empty retake_reasons (aspect from fitted quad, not AABB)", ({ rotateDeg, keystonePct }) => {
+    const result = inspectCardImage(roundedCard({ rotateDeg, keystonePct }), "front");
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const { rectified_aspect_error_pct: aspect, max_corner_angle_dev_deg: skew, quad_fit_residual_px: residual } =
+      result.photo;
+    const reasons = photoRetakeReasons(result.photo);
+    console.info(
+      `tilt ${rotateDeg ?? 0}deg keystone ${keystonePct ?? 0}% aspect=${aspect} skew=${skew} residual=${residual} reasons=${JSON.stringify(reasons)}`,
+    );
+    expect(residual).toBeLessThanOrEqual(2);
+    expect(aspect).toBeLessThanOrEqual(Number(retakeThreshold(GRADE_RULES, "aspect")));
+    expect(result.photo.occlusion).toBe(false);
+    expect(reasons, `${rotateDeg ?? 0}deg ${keystonePct ?? 0}% reasons ${reasons.join(",")}`).toEqual([]);
+  });
+
+  it("reports ~3° skew from the fitted quad on a 3° tilt", () => {
+    const result = inspectCardImage(roundedCard({ rotateDeg: 3 }), "front");
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    console.info(`3deg skew = ${result.photo.max_corner_angle_dev_deg}`);
+    expect(result.photo.max_corner_angle_dev_deg).toBeGreaterThan(2);
+    expect(result.photo.max_corner_angle_dev_deg).toBeLessThan(4);
+  });
+
+  it("flags an occluded edge on a 4.5° tilt from residual, not a skew gate", () => {
     const result = inspectCardImage(
-      syntheticCardPng({
-        width: cardW + margin * 2,
-        height: cardH + margin * 2,
-        margin,
-        left: 55,
-        right: 45,
-        cornerRadiusMm: 3.175,
-        rotateDeg,
-        keystonePct,
+      roundedCard({
+        rotateDeg: 4.5,
+        occlude: { edge: "right", depthPx: 36, spanFrac: 0.4 },
       }),
       "front",
     );
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    const residual = result.photo.quad_fit_residual_px;
-    console.info(`rounded residual ${rotateDeg ?? 0}deg ${keystonePct ?? 0}% = ${residual}`);
-    expect(residual, `${rotateDeg ?? 0}deg ${keystonePct ?? 0}% residual ${residual}`).toBeLessThanOrEqual(2);
-    expect(result.photo.occlusion).toBe(false);
+    console.info(
+      `4.5deg occluded residual=${result.photo.quad_fit_residual_px} skew=${result.photo.max_corner_angle_dev_deg} occlusion=${result.photo.occlusion}`,
+    );
+    expect(result.photo.quad_fit_residual_px).toBeGreaterThan(3);
+    expect(result.photo.max_corner_angle_dev_deg).toBeGreaterThan(4);
+    expect(result.photo.occlusion).toBe(true);
+    expect(photoRetakeReasons(result.photo)).toContain("occlusion");
+  });
+
+  it("retakes on aspect for a genuinely wrong 2.5×3.0 card", () => {
+    const margin = 80;
+    const result = inspectCardImage(
+      syntheticCardPng({
+        width: 1250 + margin * 2,
+        height: 1500 + margin * 2,
+        margin,
+        left: 55,
+        right: 45,
+        cornerRadiusMm: 3.175,
+      }),
+      "front",
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.photo.rectified_aspect_error_pct).toBeGreaterThan(Number(retakeThreshold(GRADE_RULES, "aspect")));
+    expect(photoRetakeReasons(result.photo)).toContain("aspect");
   });
 
   it("returns a null axis when a border walk fails instead of 50/50 at confidence 0", () => {
