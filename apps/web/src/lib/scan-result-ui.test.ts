@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { PREVIEW_GRADE_LABEL, STUB_MODEL_VERSION } from "@tencheck/shared";
+import { GRADE_RULES, PREVIEW_GRADE_LABEL, STUB_MODEL_VERSION } from "@tencheck/shared";
 import {
+  backCenteringDisplayLabel,
   formatCompanyPredictionLine,
   previewGradeVisible,
   shareCardPreviewLabel,
@@ -29,6 +30,16 @@ describe("formatCompanyPredictionLine", () => {
     expect(formatCompanyPredictionLine({ grader: "PSA", low: 8, high: 9, confidence: 0.8 })).toBe("8–9 (80%)");
     expect(formatCompanyPredictionLine({ grader: "PSA", engine_status: "retake" })).toBe("retake");
     expect(formatCompanyPredictionLine({ grader: "CGC", engine_status: "cannot_grade" })).toBe("cannot grade");
+  });
+});
+
+describe("backCenteringDisplayLabel", () => {
+  it("shows the JSON SGC back-centering label only when SGC is selected", () => {
+    const fromJson = GRADE_RULES.graders.sgc.back_centering?.display_label;
+    expect(fromJson).toBe("SGC back centering: TenCheck interpretation");
+    expect(backCenteringDisplayLabel("SGC")).toBe(fromJson);
+    expect(backCenteringDisplayLabel("PSA")).toBeNull();
+    expect(backCenteringDisplayLabel("CGC")).toBeNull();
   });
 });
 

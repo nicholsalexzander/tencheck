@@ -3535,14 +3535,15 @@
             "source_url": "https://gosgc.com/card-grading/scale",
             "checked_date": "2026-12-02",
             "basis_quote": "50/50 centering",
-            "notes": "SGC publishes one ratio per grade and does not name a face. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. The ratio is applied to the front as stated. Back limit follows the 2026-12-01 decision (75 at Gem, 90 from Mint 9 down): that back figure is a TenCheck design assumption, NOT SGC text. Engine adds measurement_tolerance_points at 50. Pristine applied to BOTH faces (conservative), confirmed Alex 2026-12-01.",
+            "notes": "SGC publishes one ratio per grade and does not name a face. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. The stated ratio is applied to the front. Decided 2026-12-02, Alex (relayed via Chief): \"A: keep the current SGC back centering limits, labeled as our interpretation\". The back limits are TenCheck's interpretation, not SGC text: 50 at 10 PRI on both faces, front 55 / back 75 at 10 GM and 9.5, published front ratio and back 90 from Mint 9 down to 1.5, no figure at Poor 1. Engine adds measurement_tolerance_points at 50. Pristine applied to BOTH faces (conservative), confirmed Alex 2026-12-01.",
             "stated_ratio": {
               "value": 50,
               "status": "published",
               "quote": "50/50 centering",
               "source_url": "https://gosgc.com/card-grading/scale",
               "checked_date": "2026-12-02"
-            }
+            },
+            "display_label": "SGC back centering: TenCheck interpretation"
           },
           "corners": {
             "max_severity": "none",
@@ -3607,14 +3608,15 @@
             "source_url": "https://gosgc.com/card-grading/scale",
             "checked_date": "2026-12-02",
             "basis_quote": "55/45 or better centering",
-            "notes": "SGC publishes one ratio per grade and does not name a face. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. The ratio is applied to the front as stated. Back limit follows the 2026-12-01 decision (75 at Gem, 90 from Mint 9 down): that back figure is a TenCheck design assumption, NOT SGC text. Engine adds measurement_tolerance_points at 50.",
+            "notes": "SGC publishes one ratio per grade and does not name a face. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. The stated ratio is applied to the front. Decided 2026-12-02, Alex (relayed via Chief): \"A: keep the current SGC back centering limits, labeled as our interpretation\". The back limits are TenCheck's interpretation, not SGC text: 50 at 10 PRI on both faces, front 55 / back 75 at 10 GM and 9.5, published front ratio and back 90 from Mint 9 down to 1.5, no figure at Poor 1. Engine adds measurement_tolerance_points at 50.",
             "stated_ratio": {
               "value": 55,
               "status": "published",
               "quote": "55/45 or better centering",
               "source_url": "https://gosgc.com/card-grading/scale",
               "checked_date": "2026-12-02"
-            }
+            },
+            "display_label": "SGC back centering: TenCheck interpretation"
           },
           "corners": {
             "max_severity": "none",
@@ -3689,7 +3691,8 @@
             "source_url": "https://gosgc.com/card-grading/scale",
             "checked_date": "2026-12-02",
             "basis_quote": "at first glance appears to be Gem Mint 10",
-            "notes": "SGC states no ratio for 9.5. Inherits SGC's own 10 GM figure ('appears to be Gem Mint 10') = front 55; back per FACE_NOTE policy."
+            "notes": "SGC states no ratio for 9.5. Inherits SGC's own 10 GM figure ('appears to be Gem Mint 10') = front 55; back 75. Decided 2026-12-02, Alex (relayed via Chief): \"A: keep the current SGC back centering limits, labeled as our interpretation\". The back limits are TenCheck's interpretation, not SGC text: 50 at 10 PRI on both faces, front 55 / back 75 at 10 GM and 9.5, published front ratio and back 90 from Mint 9 down to 1.5, no figure at Poor 1.",
+            "display_label": "SGC back centering: TenCheck interpretation"
           },
           "corners": {
             "max_severity": "slight",
@@ -3815,14 +3818,15 @@
             "source_url": "https://gosgc.com/card-grading/scale",
             "checked_date": "2026-12-02",
             "basis_quote": "60/40 or better centering",
-            "notes": "SGC publishes one ratio per grade and does not name a face. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. The ratio is applied to the front as stated. Back limit follows the 2026-12-01 decision (75 at Gem, 90 from Mint 9 down): that back figure is a TenCheck design assumption, NOT SGC text. Engine adds measurement_tolerance_points at 50.",
+            "notes": "SGC publishes one ratio per grade and does not name a face. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. The stated ratio is applied to the front. Decided 2026-12-02, Alex (relayed via Chief): \"A: keep the current SGC back centering limits, labeled as our interpretation\". The back limits are TenCheck's interpretation, not SGC text: 50 at 10 PRI on both faces, front 55 / back 75 at 10 GM and 9.5, published front ratio and back 90 from Mint 9 down to 1.5, no figure at Poor 1. Engine adds measurement_tolerance_points at 50.",
             "stated_ratio": {
               "value": 60,
               "status": "published",
               "quote": "60/40 or better centering",
               "source_url": "https://gosgc.com/card-grading/scale",
               "checked_date": "2026-12-02"
-            }
+            },
+            "display_label": "SGC back centering: TenCheck interpretation"
           },
           "corners": {
             "max_severity": "slight",
@@ -3948,14 +3952,15 @@
             "source_url": "https://gosgc.com/card-grading/scale",
             "checked_date": "2026-12-02",
             "basis_quote": "65/35 or better centering",
-            "notes": "SGC publishes one ratio per grade and does not name a face. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. The ratio is applied to the front as stated. Back limit follows the 2026-12-01 decision (75 at Gem, 90 from Mint 9 down): that back figure is a TenCheck design assumption, NOT SGC text. Engine adds measurement_tolerance_points at 50.",
+            "notes": "SGC publishes one ratio per grade and does not name a face. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. The stated ratio is applied to the front. Decided 2026-12-02, Alex (relayed via Chief): \"A: keep the current SGC back centering limits, labeled as our interpretation\". The back limits are TenCheck's interpretation, not SGC text: 50 at 10 PRI on both faces, front 55 / back 75 at 10 GM and 9.5, published front ratio and back 90 from Mint 9 down to 1.5, no figure at Poor 1. Engine adds measurement_tolerance_points at 50.",
             "stated_ratio": {
               "value": 65,
               "status": "published",
               "quote": "65/35 or better centering",
               "source_url": "https://gosgc.com/card-grading/scale",
               "checked_date": "2026-12-02"
-            }
+            },
+            "display_label": "SGC back centering: TenCheck interpretation"
           },
           "corners": {
             "max_severity": "slight",
@@ -4081,14 +4086,15 @@
             "source_url": "https://gosgc.com/card-grading/scale",
             "checked_date": "2026-12-02",
             "basis_quote": "65/35 or better centering",
-            "notes": "SGC publishes one ratio per grade and does not name a face. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. The ratio is applied to the front as stated. Back limit follows the 2026-12-01 decision (75 at Gem, 90 from Mint 9 down): that back figure is a TenCheck design assumption, NOT SGC text. Engine adds measurement_tolerance_points at 50.",
+            "notes": "SGC publishes one ratio per grade and does not name a face. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. The stated ratio is applied to the front. Decided 2026-12-02, Alex (relayed via Chief): \"A: keep the current SGC back centering limits, labeled as our interpretation\". The back limits are TenCheck's interpretation, not SGC text: 50 at 10 PRI on both faces, front 55 / back 75 at 10 GM and 9.5, published front ratio and back 90 from Mint 9 down to 1.5, no figure at Poor 1. Engine adds measurement_tolerance_points at 50.",
             "stated_ratio": {
               "value": 65,
               "status": "published",
               "quote": "65/35 or better centering",
               "source_url": "https://gosgc.com/card-grading/scale",
               "checked_date": "2026-12-02"
-            }
+            },
+            "display_label": "SGC back centering: TenCheck interpretation"
           },
           "corners": {
             "max_severity": "slight",
@@ -4214,14 +4220,15 @@
             "source_url": "https://gosgc.com/card-grading/scale",
             "checked_date": "2026-12-02",
             "basis_quote": "70/30 or better centering",
-            "notes": "SGC publishes one ratio per grade and does not name a face. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. The ratio is applied to the front as stated. Back limit follows the 2026-12-01 decision (75 at Gem, 90 from Mint 9 down): that back figure is a TenCheck design assumption, NOT SGC text. Engine adds measurement_tolerance_points at 50.",
+            "notes": "SGC publishes one ratio per grade and does not name a face. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. The stated ratio is applied to the front. Decided 2026-12-02, Alex (relayed via Chief): \"A: keep the current SGC back centering limits, labeled as our interpretation\". The back limits are TenCheck's interpretation, not SGC text: 50 at 10 PRI on both faces, front 55 / back 75 at 10 GM and 9.5, published front ratio and back 90 from Mint 9 down to 1.5, no figure at Poor 1. Engine adds measurement_tolerance_points at 50.",
             "stated_ratio": {
               "value": 70,
               "status": "published",
               "quote": "70/30 or better centering",
               "source_url": "https://gosgc.com/card-grading/scale",
               "checked_date": "2026-12-02"
-            }
+            },
+            "display_label": "SGC back centering: TenCheck interpretation"
           },
           "corners": {
             "max_severity": "slight",
@@ -4347,14 +4354,15 @@
             "source_url": "https://gosgc.com/card-grading/scale",
             "checked_date": "2026-12-02",
             "basis_quote": "70/30 or better centering",
-            "notes": "SGC publishes one ratio per grade and does not name a face. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. The ratio is applied to the front as stated. Back limit follows the 2026-12-01 decision (75 at Gem, 90 from Mint 9 down): that back figure is a TenCheck design assumption, NOT SGC text. Engine adds measurement_tolerance_points at 50.",
+            "notes": "SGC publishes one ratio per grade and does not name a face. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. The stated ratio is applied to the front. Decided 2026-12-02, Alex (relayed via Chief): \"A: keep the current SGC back centering limits, labeled as our interpretation\". The back limits are TenCheck's interpretation, not SGC text: 50 at 10 PRI on both faces, front 55 / back 75 at 10 GM and 9.5, published front ratio and back 90 from Mint 9 down to 1.5, no figure at Poor 1. Engine adds measurement_tolerance_points at 50.",
             "stated_ratio": {
               "value": 70,
               "status": "published",
               "quote": "70/30 or better centering",
               "source_url": "https://gosgc.com/card-grading/scale",
               "checked_date": "2026-12-02"
-            }
+            },
+            "display_label": "SGC back centering: TenCheck interpretation"
           },
           "corners": {
             "max_severity": "minor",
@@ -4459,14 +4467,15 @@
             "source_url": "https://gosgc.com/card-grading/scale",
             "checked_date": "2026-12-02",
             "basis_quote": "75/25 or better centering",
-            "notes": "SGC publishes one ratio per grade and does not name a face. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. The ratio is applied to the front as stated. Back limit follows the 2026-12-01 decision (75 at Gem, 90 from Mint 9 down): that back figure is a TenCheck design assumption, NOT SGC text. Engine adds measurement_tolerance_points at 50.",
+            "notes": "SGC publishes one ratio per grade and does not name a face. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. The stated ratio is applied to the front. Decided 2026-12-02, Alex (relayed via Chief): \"A: keep the current SGC back centering limits, labeled as our interpretation\". The back limits are TenCheck's interpretation, not SGC text: 50 at 10 PRI on both faces, front 55 / back 75 at 10 GM and 9.5, published front ratio and back 90 from Mint 9 down to 1.5, no figure at Poor 1. Engine adds measurement_tolerance_points at 50.",
             "stated_ratio": {
               "value": 75,
               "status": "published",
               "quote": "75/25 or better centering",
               "source_url": "https://gosgc.com/card-grading/scale",
               "checked_date": "2026-12-02"
-            }
+            },
+            "display_label": "SGC back centering: TenCheck interpretation"
           },
           "corners": {
             "max_severity": "minor",
@@ -4571,14 +4580,15 @@
             "source_url": "https://gosgc.com/card-grading/scale",
             "checked_date": "2026-12-02",
             "basis_quote": "80/20 or better centering",
-            "notes": "SGC publishes one ratio per grade and does not name a face. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. The ratio is applied to the front as stated. Back limit follows the 2026-12-01 decision (75 at Gem, 90 from Mint 9 down): that back figure is a TenCheck design assumption, NOT SGC text. Engine adds measurement_tolerance_points at 50.",
+            "notes": "SGC publishes one ratio per grade and does not name a face. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. The stated ratio is applied to the front. Decided 2026-12-02, Alex (relayed via Chief): \"A: keep the current SGC back centering limits, labeled as our interpretation\". The back limits are TenCheck's interpretation, not SGC text: 50 at 10 PRI on both faces, front 55 / back 75 at 10 GM and 9.5, published front ratio and back 90 from Mint 9 down to 1.5, no figure at Poor 1. Engine adds measurement_tolerance_points at 50.",
             "stated_ratio": {
               "value": 80,
               "status": "published",
               "quote": "80/20 or better centering",
               "source_url": "https://gosgc.com/card-grading/scale",
               "checked_date": "2026-12-02"
-            }
+            },
+            "display_label": "SGC back centering: TenCheck interpretation"
           },
           "corners": {
             "max_severity": "moderate",
@@ -4687,14 +4697,15 @@
             "source_url": "https://gosgc.com/card-grading/scale",
             "checked_date": "2026-12-02",
             "basis_quote": "85/15 or better centering",
-            "notes": "SGC publishes one ratio per grade and does not name a face. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. The ratio is applied to the front as stated. Back limit follows the 2026-12-01 decision (75 at Gem, 90 from Mint 9 down): that back figure is a TenCheck design assumption, NOT SGC text. Engine adds measurement_tolerance_points at 50.",
+            "notes": "SGC publishes one ratio per grade and does not name a face. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. The stated ratio is applied to the front. Decided 2026-12-02, Alex (relayed via Chief): \"A: keep the current SGC back centering limits, labeled as our interpretation\". The back limits are TenCheck's interpretation, not SGC text: 50 at 10 PRI on both faces, front 55 / back 75 at 10 GM and 9.5, published front ratio and back 90 from Mint 9 down to 1.5, no figure at Poor 1. Engine adds measurement_tolerance_points at 50.",
             "stated_ratio": {
               "value": 85,
               "status": "published",
               "quote": "85/15 or better centering",
               "source_url": "https://gosgc.com/card-grading/scale",
               "checked_date": "2026-12-02"
-            }
+            },
+            "display_label": "SGC back centering: TenCheck interpretation"
           },
           "corners": {
             "max_severity": "moderate",
@@ -4812,14 +4823,15 @@
             "source_url": "https://gosgc.com/card-grading/scale",
             "checked_date": "2026-12-02",
             "basis_quote": "90/10 or better centering",
-            "notes": "SGC publishes one ratio per grade and does not name a face. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. The ratio is applied to the front as stated. Back limit follows the 2026-12-01 decision (75 at Gem, 90 from Mint 9 down): that back figure is a TenCheck design assumption, NOT SGC text. Engine adds measurement_tolerance_points at 50.",
+            "notes": "SGC publishes one ratio per grade and does not name a face. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. The stated ratio is applied to the front. Decided 2026-12-02, Alex (relayed via Chief): \"A: keep the current SGC back centering limits, labeled as our interpretation\". The back limits are TenCheck's interpretation, not SGC text: 50 at 10 PRI on both faces, front 55 / back 75 at 10 GM and 9.5, published front ratio and back 90 from Mint 9 down to 1.5, no figure at Poor 1. Engine adds measurement_tolerance_points at 50.",
             "stated_ratio": {
               "value": 90,
               "status": "published",
               "quote": "90/10 or better centering",
               "source_url": "https://gosgc.com/card-grading/scale",
               "checked_date": "2026-12-02"
-            }
+            },
+            "display_label": "SGC back centering: TenCheck interpretation"
           },
           "corners": {
             "max_severity": "heavy",
@@ -4947,14 +4959,15 @@
             "source_url": "https://gosgc.com/card-grading/scale",
             "checked_date": "2026-12-02",
             "basis_quote": "Centered 90/10 or better",
-            "notes": "SGC publishes one ratio per grade and does not name a face. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. The ratio is applied to the front as stated. Back limit follows the 2026-12-01 decision (75 at Gem, 90 from Mint 9 down): that back figure is a TenCheck design assumption, NOT SGC text. Engine adds measurement_tolerance_points at 50.",
+            "notes": "SGC publishes one ratio per grade and does not name a face. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. The stated ratio is applied to the front. Decided 2026-12-02, Alex (relayed via Chief): \"A: keep the current SGC back centering limits, labeled as our interpretation\". The back limits are TenCheck's interpretation, not SGC text: 50 at 10 PRI on both faces, front 55 / back 75 at 10 GM and 9.5, published front ratio and back 90 from Mint 9 down to 1.5, no figure at Poor 1. Engine adds measurement_tolerance_points at 50.",
             "stated_ratio": {
               "value": 90,
               "status": "published",
               "quote": "Centered 90/10 or better",
               "source_url": "https://gosgc.com/card-grading/scale",
               "checked_date": "2026-12-02"
-            }
+            },
+            "display_label": "SGC back centering: TenCheck interpretation"
           },
           "corners": {
             "max_severity": "heavy",
@@ -5084,14 +5097,15 @@
             "source_url": "https://gosgc.com/card-grading/scale",
             "checked_date": "2026-12-02",
             "basis_quote": "Centered 90/10 or better",
-            "notes": "SGC publishes one ratio per grade and does not name a face. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. The ratio is applied to the front as stated. Back limit follows the 2026-12-01 decision (75 at Gem, 90 from Mint 9 down): that back figure is a TenCheck design assumption, NOT SGC text. Engine adds measurement_tolerance_points at 50.",
+            "notes": "SGC publishes one ratio per grade and does not name a face. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. The stated ratio is applied to the front. Decided 2026-12-02, Alex (relayed via Chief): \"A: keep the current SGC back centering limits, labeled as our interpretation\". The back limits are TenCheck's interpretation, not SGC text: 50 at 10 PRI on both faces, front 55 / back 75 at 10 GM and 9.5, published front ratio and back 90 from Mint 9 down to 1.5, no figure at Poor 1. Engine adds measurement_tolerance_points at 50.",
             "stated_ratio": {
               "value": 90,
               "status": "published",
               "quote": "Centered 90/10 or better",
               "source_url": "https://gosgc.com/card-grading/scale",
               "checked_date": "2026-12-02"
-            }
+            },
+            "display_label": "SGC back centering: TenCheck interpretation"
           },
           "corners": {
             "max_severity": "severe",
@@ -5223,7 +5237,8 @@
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
             "checked_date": "2026-12-02",
-            "notes": "SGC states no centering figure for Poor 1 (floor step: always passes)."
+            "notes": "SGC states no centering figure for Poor 1 (floor step: always passes). Decided 2026-12-02, Alex (relayed via Chief): \"A: keep the current SGC back centering limits, labeled as our interpretation\". The back limits are TenCheck's interpretation, not SGC text: 50 at 10 PRI on both faces, front 55 / back 75 at 10 GM and 9.5, published front ratio and back 90 from Mint 9 down to 1.5, no figure at Poor 1.",
+            "display_label": "SGC back centering: TenCheck interpretation"
           },
           "corners": {
             "max_severity": "severe",
@@ -5403,6 +5418,21 @@
         "page_last_updated": null,
         "note": "The page shows no last-updated date. The '*' after 'four sharp corners' (10 PRI, 10 GM, 9, 8.5) has no footnote anywhere on the page.",
         "alex_quote": "Fix the SGC issue I don't want it to use PSA rules I want it to use its own rules if SGC is picked as the grading option. (Alex 2026-12-02, relayed via Chief)"
+      },
+      "back_centering": {
+        "display_label": "SGC back centering: TenCheck interpretation",
+        "back_limits": {
+          "10 PRI": 50,
+          "10 GM": 75,
+          "9.5": 75,
+          "9_through_1.5": 90,
+          "1": null
+        },
+        "status": "assumption",
+        "interpretation": true,
+        "source_url": "https://gosgc.com/card-grading/scale",
+        "checked_date": "2026-12-02",
+        "notes": "Decided 2026-12-02, Alex (relayed via Chief): \"A: keep the current SGC back centering limits, labeled as our interpretation\". The back limits are TenCheck's interpretation, not SGC text: 50 at 10 PRI on both faces, front 55 / back 75 at 10 GM and 9.5, published front ratio and back 90 from Mint 9 down to 1.5, no figure at Poor 1."
       },
       "no_grade_flags": {
         "status": "assumption",

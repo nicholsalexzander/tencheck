@@ -21,11 +21,12 @@ from rules_common import *
 CAPTURE = "../sgc-live/sgc-scale-2026-12-02.md"
 CAPTURE_COPY = "sources/sgc-scale-2026-12-02.md"
 D = D_SGC   # 2026-12-02
-# Back-face policy for centering. SGC states ONE ratio per grade and names no face.
-#  "approved_2026_12_01": Alex's 2026-12-01 decision ("All 7 as recommended"): check both faces; back 75 at Gem (10 GM, 9.5), 90 from 9 down.
-#                         This is the ONE remaining TenCheck design assumption that mirrors the PSA/CGC published back pattern (not SGC text).
-#  "same_ratio":          apply SGC's own front ratio to the back too (no PSA/CGC pattern; much stricter, e.g. clean 54/70 -> SGC 7).
-BACK_POLICY = "approved_2026_12_01"
+# SGC back-centering limits (locked). SGC states ONE ratio per grade and names no face.
+# Alex 2026-12-02 (relayed via Chief): "A: keep the current SGC back centering limits, labeled as our interpretation".
+# Policy (unchanged from the 2026-12-01 both-faces decision): 50 at 10 PRI on both faces;
+# 10 GM and 9.5 front 55 / back 75; Mint 9 down to 1.5 published front ratio, back 90; Poor 1 has no figure.
+# These back numbers are TenCheck's interpretation, not SGC text.
+# A "same_ratio" option (apply SGC's front ratio to the back) was considered and rejected; it is not a switch.
 
 Q = {
     "10PRI": 'A "virtually flawless" card. 50/50 centering, crisp focus, four sharp corners*, free of stains, no breaks in surface gloss, no print or refractor lines, and no visible wear under magnification.',
@@ -50,9 +51,16 @@ Q = {
     1: 'This card usually exhibits many of these characteristics: heavy print spots, heavy crease(s), pinhole(s), color or focus imperfections or discoloration, surface scuffing or tears, rounded and/or fraying corners, ink or pencil marking(s), and lack of all or some original gloss, small portions of the card may be missing.',
 }
 
-FACE_NOTE = ("SGC publishes one ratio per grade and does not name a face. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. "
-             "The ratio is applied to the front as stated. Back limit follows the 2026-12-01 decision (75 at Gem, 90 from Mint 9 down): that back figure "
-             "is a TenCheck design assumption, NOT SGC text. Engine adds measurement_tolerance_points at 50.")
+DISPLAY_LABEL = "SGC back centering: TenCheck interpretation"
+BACK_DECISION = (
+    'Decided 2026-12-02, Alex (relayed via Chief): "A: keep the current SGC back centering limits, labeled as our interpretation". '
+    "The back limits are TenCheck's interpretation, not SGC text: 50 at 10 PRI on both faces, "
+    "front 55 / back 75 at 10 GM and 9.5, published front ratio and back 90 from Mint 9 down to 1.5, no figure at Poor 1."
+)
+FACE_NOTE = ("SGC publishes one ratio per grade and does not name a face. "
+             "Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. "
+             "The stated ratio is applied to the front. " + BACK_DECISION +
+             " Engine adds measurement_tolerance_points at 50.")
 
 
 def fr(g, text):
@@ -62,15 +70,34 @@ def fr(g, text):
 
 
 def back_for(ratio):
-    if BACK_POLICY == "same_ratio":
-        return ratio
-    return 50 if ratio == 50 else (75 if ratio <= 55 else 90)
+    """Locked back_max for an SGC-stated (or inherited) front ratio. Not a policy switch."""
+    if ratio == 50:
+        return 50
+    if ratio <= 55:
+        return 75
+    return 90
 
 
 def C(g, ratio, quote_frag, label_note=None):
     """Centering with an SGC-stated ratio: block is an assumption (face reading), the number itself is published."""
     c = cent(ratio, back_for(ratio), "assumption", SGC, D, fr(g, quote_frag), FACE_NOTE + (" " + label_note if label_note else ""))
     c["stated_ratio"] = {"value": ratio, "status": "published", "quote": quote_frag, "source_url": SGC, "checked_date": D}
+    c["display_label"] = DISPLAY_LABEL
+    return c
+
+
+
+def C_inh(front, quote_frag, note):
+    """9.5-style inherited front ratio: same back policy and display_label as C()."""
+    c = cent(front, back_for(front), "assumption", SGC, D, quote_frag, note)
+    c["display_label"] = DISPLAY_LABEL
+    return c
+
+
+def C_none(note):
+    """Poor 1: no published ratio, still carries the back-centering interpretation label."""
+    c = cent(None, None, "assumption", SGC, D, None, note)
+    c["display_label"] = DISPLAY_LABEL
     return c
 
 
@@ -127,8 +154,8 @@ def sgc():
             cutb("10GM", "none", None, NOCUT),
             extra={"special_label": "gem_mint_10", "forbidden_corner_types": MISS_CORNER}),
         stp(9.5, 9.5, "9.5 Mint+",
-            cent(55, back_for(55), "assumption", SGC, D, fr(9.5, "at first glance appears to be Gem Mint 10"),
-                 "SGC states no ratio for 9.5. Inherits SGC's own 10 GM figure ('appears to be Gem Mint 10') = front 55; back per FACE_NOTE policy."),
+            C_inh(55, fr(9.5, "at first glance appears to be Gem Mint 10"),
+                  "SGC states no ratio for 9.5. Inherits SGC's own 10 GM figure ('appears to be Gem Mint 10') = front 55; back 75. " + BACK_DECISION),
             blk(9.5, L("slight", slight=1), "it may have a tiny flaw(s)", "'tiny' = slight; 'flaw(s)' read as one per attribute so 9.5 is never looser than 9 (monotonic)."),
             blk(9.5, L("slight", slight=1), "it may have a tiny flaw(s)", "SGC names no edge defect; edges share the tiny-flaw allowance (assumption)."),
             surface(9.5, "it may have a tiny flaw(s)", rl(SOFT, "slight", slight=1), grp(SOFT, 1),
@@ -240,7 +267,7 @@ def sgc():
             cutb(1.5, "moderate", None, "SGC silent; carried from 2."),
             extra={}),
         stp(1, 1, "1 Poor",
-            cent(None, None, "assumption", SGC, D, None, "SGC states no centering figure for Poor 1 (floor step: always passes)."),
+            C_none("SGC states no centering figure for Poor 1 (floor step: always passes). " + BACK_DECISION),
             blk(1, L("severe"), "small portions of the card may be missing", "Floor step: SGC lists 'many' characteristics, no limit."),
             blk(1, L("severe"), "small portions of the card may be missing", "Floor step: no limit."),
             surf(SGC, D, fr(1, "This card usually exhibits many of these characteristics"), L("severe"), {}, [],
@@ -290,6 +317,11 @@ def sgc():
             "page_last_updated": None,
             "note": "The page shows no last-updated date. The '*' after 'four sharp corners' (10 PRI, 10 GM, 9, 8.5) has no footnote anywhere on the page.",
             "alex_quote": "Fix the SGC issue I don't want it to use PSA rules I want it to use its own rules if SGC is picked as the grading option. (Alex 2026-12-02, relayed via Chief)",
+        },
+        "back_centering": {
+            "display_label": DISPLAY_LABEL,
+            "back_limits": {"10 PRI": 50, "10 GM": 75, "9.5": 75, "9_through_1.5": 90, "1": None},
+            **prov("assumption", SGC, D, None, BACK_DECISION),
         },
         "no_grade_flags": prov("assumption", SGC, D, None, "SGC no-grade codes not on the scale page; suspected alteration => cannot_grade."),
     }

@@ -49,6 +49,7 @@ export const centeringBlockSchema = z
     back_max: z.number().nullable(),
     approximately: z.boolean().optional(),
     stated_ratio: statedRatioSchema.optional(),
+    display_label: z.string().optional(),
     tcg: z
       .object({
         front_max: z.number().nullable(),
@@ -116,6 +117,21 @@ export const retakeRuleSchema = z
 
 export type RetakeRule = z.infer<typeof retakeRuleSchema>;
 
+export const sgcBackCenteringSchema = z
+  .object({
+    display_label: z.string(),
+    back_limits: z.object({
+      "10 PRI": z.number().nullable(),
+      "10 GM": z.number().nullable(),
+      "9.5": z.number().nullable(),
+      "9_through_1.5": z.number().nullable(),
+      "1": z.number().nullable(),
+    }),
+  })
+  .and(provenanceSchema);
+
+export type SgcBackCentering = z.infer<typeof sgcBackCenteringSchema>;
+
 const graderBlockSchema = z
   .object({
     display_name: z.enum(["PSA", "CGC", "SGC"]),
@@ -159,6 +175,7 @@ const graderBlockSchema = z
       )
       .optional(),
     gold_label: z.string().optional(),
+    back_centering: sgcBackCenteringSchema.optional(),
     source_capture: z
       .object({
         source_url: z.string().optional(),
@@ -261,6 +278,12 @@ export function parseGradeRules(input: unknown): GradeRulesFile {
 }
 
 export const GRADE_RULES: GradeRulesFile = parseGradeRules(rawRules);
+
+/** User-facing SGC back-centering note from grade-rules.json. Null for PSA/CGC. */
+export function backCenteringDisplayLabel(grader: string): string | null {
+  if (grader !== "SGC") return null;
+  return GRADE_RULES.graders.sgc.back_centering?.display_label ?? null;
+}
 
 export function retakeRule(rules: GradeRulesFile, id: string): RetakeRule | undefined {
   return rules.retake_rules.find((rule) => rule.id === id);
