@@ -9,7 +9,7 @@ import {
   backCenteringDisplayLabel,
   compareGraders,
   computeVerdict,
-  notACardUserMessage,
+  retakeUserMessage,
   displayValuesFor,
   mapPredictedRange,
   validationFor,
@@ -150,9 +150,7 @@ export function viewForScan(scan: ScanLike, graderOverride?: GraderId): ResultVi
       ? mapped.high.label
       : cannotGrade
         ? "Cannot grade — suspected alteration"
-        : scan.estimate.retake_reasons?.includes("not_a_card")
-          ? notACardUserMessage()
-          : "No grade",
+        : retakeUserMessage(scan.estimate.retake_reasons, undefined, "No grade"),
     low: mapped?.low ?? null,
     high: mapped?.high ?? null,
     confidence: mapped ? (scan.grade.confidence ?? null) : null,

@@ -7,6 +7,7 @@ export default defineConfig({
     environment: "node",
     include: ["src/**/*.test.ts"],
     fileParallelism: false,
+    testTimeout: 15_000,
   },
   resolve: {
     alias: {

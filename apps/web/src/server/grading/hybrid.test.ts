@@ -3,14 +3,17 @@ import {
   GRADE_RULES,
   GRADING_UNAVAILABLE_MESSAGE,
   HYBRID_MODEL_VERSION,
+  PLACEHOLDER_CV_PRECHECKS,
   STUB_MODEL_VERSION,
   notACardUserMessage,
+  type CvPrecheckMeasurements,
+  type CvPrechecks,
 } from "@tencheck/shared";
 import { HybridGradingProvider, findingsFromVision } from "./hybrid";
 import { StubGradingProvider } from "./stub";
 import { GradingUnavailableError, isDemoStubAllowed, selectGradingProvider, warnDemoStubInProduction } from "./provider";
 import { inspectCardImage } from "./cv/card-vision";
-import { syntheticCardPng } from "./cv/synthetic";
+import { physicalCardPng, syntheticCardPng } from "./cv/synthetic";
 import { EXPECTED_CROP_IDS, type GeminiTransport } from "./gemini";
 
 const CARD_MM = { w: 63.5, h: 88.9 };
@@ -18,6 +21,10 @@ const CARD_H = 1760;
 const CARD_W = Math.round((CARD_H * CARD_MM.w) / CARD_MM.h);
 const MARGIN = 80;
 const LARGE = { width: CARD_W + MARGIN * 2, height: CARD_H + MARGIN * 2, margin: MARGIN };
+const LARGE_FRONT = syntheticCardPng({ ...LARGE, left: 55, right: 45 });
+const LARGE_BACK = syntheticCardPng({ ...LARGE, face: "back", left: 55, right: 45 });
+const LARGE_SQUARE_FRONT = syntheticCardPng({ ...LARGE, left: 50, right: 50, top: 50, bottom: 50 });
+const LARGE_SQUARE_BACK = syntheticCardPng({ ...LARGE, face: "back", left: 50, right: 50, top: 50, bottom: 50 });
 
 const CLEAN_FLAGS = {
   holder_present: { value: false, confidence: 0.93 },
@@ -398,20 +405,18 @@ describe("HybridGradingProvider", () => {
       expect(isDemoStubAllowed()).toBe(false);
       expect(selectGradingProvider()).toBe("hybrid");
       const provider = new HybridGradingProvider();
-      const realFront = syntheticCardPng({ ...LARGE, left: 55, right: 45 });
-      const realBack = syntheticCardPng({ ...LARGE, face: "back", left: 55, right: 45 });
       await expect(
         provider.grade({
-          front: realFront,
-          back: realBack,
+          front: LARGE_FRONT,
+          back: LARGE_BACK,
           cardCategory: "sports",
           cardName: "Prod no key",
         }),
       ).rejects.toBeInstanceOf(GradingUnavailableError);
       await expect(
         provider.grade({
-          front: realFront,
-          back: realBack,
+          front: LARGE_FRONT,
+          back: LARGE_BACK,
           cardCategory: "sports",
           cardName: "Prod no key",
         }),
@@ -429,7 +434,7 @@ describe("HybridGradingProvider", () => {
     }
   });
 
-  it("keeps the stub + banner in Vercel preview and when TENCHECK_DEMO_STUB=1", async () => {
+  it("keeps the stub + banner in Vercel preview and when TENCHECK_DEMO_STUB=1", { timeout: 20_000 }, async () => {
     const prev = {
       key: process.env.GEMINI_API_KEY,
       node: process.env.NODE_ENV,
@@ -446,8 +451,8 @@ describe("HybridGradingProvider", () => {
       expect(isDemoStubAllowed()).toBe(true);
       expect(selectGradingProvider()).toBe("stub");
       const preview = await new HybridGradingProvider().grade({
-        front: syntheticCardPng({ ...LARGE, left: 55, right: 45 }),
-        back: syntheticCardPng({ ...LARGE, face: "back", left: 55, right: 45 }),
+        front: LARGE_FRONT,
+        back: LARGE_BACK,
         cardCategory: "sports",
         cardName: "Preview stub",
       });
@@ -459,8 +464,8 @@ describe("HybridGradingProvider", () => {
       expect(isDemoStubAllowed()).toBe(true);
       expect(selectGradingProvider()).toBe("stub");
       const demo = await new HybridGradingProvider().grade({
-        front: syntheticCardPng({ ...LARGE, left: 55, right: 45 }),
-        back: syntheticCardPng({ ...LARGE, face: "back", left: 55, right: 45 }),
+        front: LARGE_FRONT,
+        back: LARGE_BACK,
         cardCategory: "sports",
         cardName: "Demo stub",
       });
@@ -649,6 +654,119 @@ describe("HybridGradingProvider", () => {
       if (prev) process.env.GEMINI_API_KEY = prev;
     }
   });
+
+  it("skips Gemini when a CV pre-check fails and never invents a grade", async () => {
+    const screenFront = physicalCardPng({ variant: "reject_screen" });
+    const screenBack = physicalCardPng({ variant: "reject_screen", face: "back" });
+    const holderFront = physicalCardPng({ variant: "reject_holder" });
+    const holderBack = physicalCardPng({ variant: "reject_holder", face: "back" });
+    const blankFront = physicalCardPng({ variant: "reject_not_card_like" });
+    const blankBack = physicalCardPng({ variant: "reject_not_card_like", face: "back" });
+    const holoFront = physicalCardPng({ variant: "holo_foil" });
+    const inspectScreen = inspectCardImage(screenFront, "front");
+    const inspectHolder = inspectCardImage(holderFront, "front");
+    const inspectBlank = inspectCardImage(blankFront, "front");
+    const inspectHolo = inspectCardImage(holoFront, "front");
+    expect(inspectScreen.ok && inspectHolder.ok && inspectBlank.ok && inspectHolo.ok).toBe(true);
+    if (!inspectScreen.ok || !inspectHolder.ok || !inspectBlank.ok || !inspectHolo.ok) return;
+
+    const fire: CvPrechecks = JSON.parse(JSON.stringify(PLACEHOLDER_CV_PRECHECKS));
+    fire.placeholder = true;
+    const realLike = inspectHolo.cvPrecheck;
+    const gap = (reject: CvPrecheckMeasurements, metric: keyof CvPrecheckMeasurements, real: number) =>
+      (Number(reject[metric]) + real) / 2;
+    fire.checks.not_card_like.threshold = gap(inspectBlank.cvPrecheck, "card_like_score", realLike.card_like_score);
+    fire.checks.screen_detected.threshold = gap(inspectScreen.cvPrecheck, "screen_score", realLike.screen_score);
+    fire.checks.holder_detected.threshold = gap(inspectHolder.cvPrecheck, "holder_score", realLike.holder_score);
+
+    const cases: Array<{ name: string; front: Buffer; back: Buffer; reason: string }> = [
+      { name: "screen", front: screenFront, back: screenBack, reason: "screen_detected" },
+      { name: "holder", front: holderFront, back: holderBack, reason: "holder_detected" },
+      { name: "not_card_like", front: blankFront, back: blankBack, reason: "not_card_like" },
+    ];
+    for (const c of cases) {
+      let called = 0;
+      const provider = new HybridGradingProvider({
+        apiKey: "test-key",
+        cvPrechecks: fire,
+        transport: async () => {
+          called += 1;
+          throw new Error(`Gemini must not be called when ${c.reason} fires`);
+        },
+      });
+      const out = await provider.grade({
+        front: c.front,
+        back: c.back,
+        cardCategory: "sports",
+        cardName: c.name,
+        grader: "PSA",
+      });
+      expect(called, c.name).toBe(0);
+      expect(out.sampleGrade).toBe(false);
+      expect(out.estimate.reshoot_required).toBe(true);
+      expect(out.estimate.retake_reasons).toContain(c.reason);
+      expect(out.estimate.grade_range).toBeUndefined();
+      expect(out.estimate.subgrades).toBeUndefined();
+      expect(out.estimate.most_likely).toBeUndefined();
+    }
+
+    let holoCalled = 0;
+    const holoProvider = new HybridGradingProvider({
+      apiKey: "test-key",
+      cvPrechecks: fire,
+      transport: async (...args) => {
+        holoCalled += 1;
+        return transportWith(cleanPayload())(...args);
+      },
+    });
+    const holo = await holoProvider.grade({
+      front: holoFront,
+      back: physicalCardPng({ variant: "holo_foil", face: "back" }),
+      cardCategory: "sports",
+      cardName: "Holo pass",
+      grader: "PSA",
+    });
+    expect(holoCalled).toBe(1);
+    expect(holo.estimate.reshoot_required).toBe(false);
+    expect(holo.estimate.grade_range).toBeDefined();
+  }, 30_000);
+
+  it("placeholder cv_prechecks do not skip Gemini on a real card", async () => {
+    let called = 0;
+    const provider = new HybridGradingProvider({
+      apiKey: "test-key",
+      transport: async (...args) => {
+        called += 1;
+        return transportWith(cleanPayload())(...args);
+      },
+    });
+    const out = await provider.grade({
+      front: LARGE_SQUARE_FRONT,
+      back: LARGE_SQUARE_BACK,
+      cardCategory: "sports",
+      cardName: "Placeholder pass",
+      grader: "PSA",
+    });
+    expect(called).toBe(1);
+    expect(out.estimate.reshoot_required).toBe(false);
+  });
+
+  it("the stub retakes when a CV pre-check fires and never sample-grades", async () => {
+    const fire: CvPrechecks = JSON.parse(JSON.stringify(PLACEHOLDER_CV_PRECHECKS));
+    fire.checks.screen_detected.threshold = 0.01;
+    const stub = new StubGradingProvider({ cvPrechecks: fire });
+    const out = await stub.grade({
+      front: physicalCardPng({ variant: "reject_screen" }),
+      back: physicalCardPng({ variant: "reject_screen", face: "back" }),
+      cardCategory: "sports",
+      cardName: "Stub screen",
+      grader: "PSA",
+    });
+    expect(out.sampleGrade).toBe(false);
+    expect(out.estimate.reshoot_required).toBe(true);
+    expect(out.estimate.retake_reasons).toContain("screen_detected");
+    expect(out.estimate.grade_range).toBeUndefined();
+  }, 20_000);
 
   it("warns when TENCHECK_DEMO_STUB=1 is set in production", () => {
     const logs: string[] = [];

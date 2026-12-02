@@ -2,13 +2,15 @@ import {
   DEFAULT_GEMINI_MODEL,
   GRADE_RULES,
   HYBRID_MODEL_VERSION,
+  cvPrechecks,
   estimateFromEngine,
   evaluateFindings,
   retakeRule,
+  type CvPrechecks,
   type GradeFindings,
   type PhotoQualityImage,
 } from "@tencheck/shared";
-import { inspectCardImageSafe, visionShapeFailed, type RegionCrop } from "./cv/card-vision";
+import { inspectCardImageSafe, visionCvPrecheckReasons, visionShapeFailed, type RegionCrop } from "./cv/card-vision";
 import {
   applyGeminiToFindings,
   estimateGeminiCostUsd,
@@ -31,13 +33,17 @@ export type HybridGradingOptions = {
   transport?: GeminiTransport;
   apiKey?: string;
   model?: string;
+  /** Test injection only. Production reads `grade-rules.json` `cv_prechecks`. */
+  cvPrechecks?: CvPrechecks;
 };
 
 export class HybridGradingProvider implements GradingProvider {
   readonly id = "hybrid" as const;
-  private readonly stub = new StubGradingProvider();
+  private readonly stub: StubGradingProvider;
 
-  constructor(private readonly opts: HybridGradingOptions = {}) {}
+  constructor(private readonly opts: HybridGradingOptions = {}) {
+    this.stub = new StubGradingProvider({ cvPrechecks: opts.cvPrechecks });
+  }
 
   async grade(input: GradeInput): Promise<GradeOutput> {
     const front = inspectCardImageSafe(input.front, "front");
@@ -51,6 +57,15 @@ export class HybridGradingProvider implements GradingProvider {
         ? { ...findingsFromVision(front, back?.ok ? back : null, input.cardCategory), photo_quality: photos }
         : emptyVisionFindings(photos, input.cardCategory);
       return this.finish(input, findings, 0, 0);
+    }
+
+    const precheckCfg = this.opts.cvPrechecks ?? cvPrechecks();
+    const precheckReasons = visionCvPrecheckReasons(front, back, precheckCfg);
+    if (precheckReasons.length) {
+      const findings: GradeFindings = front.ok
+        ? { ...findingsFromVision(front, back?.ok ? back : null, input.cardCategory), photo_quality: photos }
+        : emptyVisionFindings(photos, input.cardCategory);
+      return this.finish(input, findings, 0, 0, undefined, precheckReasons);
     }
 
     const key = this.opts.apiKey ?? process.env.GEMINI_API_KEY?.trim();

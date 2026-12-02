@@ -3,7 +3,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import bundled from "./grade-rules.json";
-import { GRADE_RULES, backCenteringDisplayLabel, parseGradeRules, provenanceSchema } from "./grade-rules";
+import { GRADE_RULES, backCenteringDisplayLabel, cvPrechecks, parseGradeRules, provenanceSchema } from "./grade-rules";
+import { PLACEHOLDER_CV_PRECHECKS } from "./cv-prechecks";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -35,6 +36,11 @@ describe("grade-rules.json 1.0.0", () => {
       "9_through_1.5": 90,
       "1": null,
     });
+    // Grading Lead has not landed cv_prechecks yet; plumbing uses the in-code placeholder.
+    if ((GRADE_RULES as { cv_prechecks?: unknown }).cv_prechecks == null) {
+      expect(cvPrechecks().placeholder).toBe(true);
+      expect(cvPrechecks().checks.screen_detected.threshold).toBe(PLACEHOLDER_CV_PRECHECKS.checks.screen_detected.threshold);
+    }
   });
 
   it("exposes the SGC back-centering label from JSON and hides it for PSA/CGC", () => {

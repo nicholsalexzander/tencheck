@@ -12,12 +12,17 @@
 import {
   GRADE_RULES,
   axisFromBorders,
+  cvPrecheckReasonsForFaces,
+  cvPrechecks,
   ratioFromLargerPercent,
   retakeRule,
   type AxisMeasurement,
+  type CvPrecheckMeasurements,
+  type CvPrechecks,
   type PhotoQualityImage,
 } from "@tencheck/shared";
 import { decodeImage, encodePng, lumaAt, toGray, type Raster } from "./image";
+import { measureCvPrechecks } from "./prechecks";
 
 export type Point = { x: number; y: number };
 
@@ -42,6 +47,7 @@ export type CardVisionOk = {
   photo: PhotoQualityImage;
   centering: { lr: AxisMeasurement; tb: AxisMeasurement };
   crops: RegionCrop[];
+  cvPrecheck: CvPrecheckMeasurements;
 };
 
 export type CardVisionRetake = {
@@ -113,6 +119,17 @@ export function photoShapeRetakeReasons(photo: PhotoQualityImage): string[] {
 
 export function visionShapeFailed(result: CardVisionResult): boolean {
   return !result.ok || photoShapeRetakeReasons(result.photo).length > 0;
+}
+
+export function visionCvPrecheckReasons(
+  front: CardVisionResult,
+  back: CardVisionResult | null,
+  config: CvPrechecks = cvPrechecks(),
+): string[] {
+  return cvPrecheckReasonsForFaces(
+    [front.ok ? front.cvPrecheck : null, back?.ok ? back.cvPrecheck : null],
+    config,
+  );
 }
 
 export { SHAPE_RETAKE_IDS };
@@ -833,6 +850,7 @@ export function inspectCardImage(buf: Buffer, face: "front" | "back" = "front"):
     occlusion,
   };
   const centering = measureCentering(warped);
+  const cvPrecheck = measureCvPrechecks(warped, raster, box);
   return {
     ok: true,
     warped,
@@ -841,6 +859,7 @@ export function inspectCardImage(buf: Buffer, face: "front" | "back" = "front"):
     photo,
     centering,
     crops,
+    cvPrecheck,
   };
 }
 

@@ -14,8 +14,8 @@ import {
 import {
   GRADE_RULES,
   isConfirmedTradingCard,
-  notACardUserMessage,
   retakeRule,
+  retakeUserMessage,
   type GradeRulesFile,
   type GradeStep,
   type RulesGraderId,
@@ -825,6 +825,11 @@ export function estimateFromEngine(input: {
   const missingBack = has("missing_face");
   const cannot = result.cannot_grade;
   const withholdNumbers = reshoot || cannot;
+  const retakeCopy = retakeUserMessage(
+    reasons,
+    GRADE_RULES,
+    `Retake required. ${result.retake.reasons.join(" ")}`.trim(),
+  );
   const selectedRange =
     !withholdNumbers && pred.engine_status === "graded" && pred.low != null && pred.high != null
       ? { low: pred.low, high: pred.high }
@@ -875,17 +880,15 @@ export function estimateFromEngine(input: {
     photo_quality: {
       checks,
       summary: reshoot
-        ? reasons.includes("not_a_card") && notACardUserMessage()
-          ? notACardUserMessage()
-          : `Retake required. ${result.retake.reasons.join(" ")}`.trim()
+        ? retakeCopy
         : cannot
           ? CANNOT_GRADE_USER_MESSAGE
           : `Measured findings mapped through grade-rules.json (${GRADE_RULES.schema_version}). Weakest attribute: ${pred.limiting_attribute}.`,
       holder_present: findings.flags.holder_present,
       missing_back: missingBack,
       capture_guidance: reshoot
-        ? reasons.includes("not_a_card") && notACardUserMessage()
-          ? [notACardUserMessage()]
+        ? reasons.includes("not_a_card") || reasons.some((id) => id === "screen_detected" || id === "holder_detected" || id === "not_card_like")
+          ? [retakeCopy]
           : [
               "Plain contrasting background",
               "Card out of sleeve and top-loader",

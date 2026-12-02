@@ -1,5 +1,11 @@
 import { z } from "zod";
 import rawRules from "./grade-rules.json";
+import {
+  CV_PRECHECK_REASON_IDS,
+  parseCvPrechecks,
+  cvPrecheckUserMessage,
+  type CvPrechecks,
+} from "./cv-prechecks";
 
 export const gradeRulesStatusSchema = z.enum(["published", "assumption"]);
 export type GradeRulesStatus = z.infer<typeof gradeRulesStatusSchema>;
@@ -258,6 +264,7 @@ export const gradeRulesFileSchema = z
       })
       .passthrough(),
     disclaimer: z.string(),
+    cv_prechecks: z.unknown().optional(),
   })
   .passthrough();
 
@@ -307,15 +314,28 @@ export function notACardUserMessage(rules: GradeRulesFile = GRADE_RULES): string
   return retakeRule(rules, "not_a_card")?.user_message ?? "";
 }
 
-/** Copy for a retake: not_a_card uses the JSON user_message; other retakes keep the photo-quality string. */
+/** `grade-rules.json` `cv_prechecks`, or the in-code maximally-permissive placeholder. */
+export function cvPrechecks(rules: GradeRulesFile = GRADE_RULES): CvPrechecks {
+  return parseCvPrechecks((rules as GradeRulesFile & { cv_prechecks?: unknown }).cv_prechecks);
+}
+
+/** Copy for a retake: CV pre-check and not_a_card use JSON user_message; other retakes keep the fallback. */
 export function retakeUserMessage(
   reasons: readonly string[] | undefined,
   rules: GradeRulesFile = GRADE_RULES,
   fallback = "",
 ): string {
+  const cvMsg = cvPrecheckUserMessage(reasons, cvPrechecks(rules));
+  if (cvMsg) return cvMsg;
   if (reasons?.includes("not_a_card")) {
     const msg = notACardUserMessage(rules);
     if (msg) return msg;
+  }
+  if (reasons?.some((id) => (CV_PRECHECK_REASON_IDS as readonly string[]).includes(id))) {
+    const fromRules = reasons
+      .map((id) => retakeRule(rules, id)?.user_message)
+      .find((m) => m && m.trim());
+    if (fromRules) return fromRules;
   }
   return fallback;
 }
