@@ -125,3 +125,8 @@ ALGORITHM = {
                "caps": "per-attribute cap grade with the step's source_url and status", "qualifiers": "list", "validated": False,
                "disclaimer": "Not a PSA, CGC or SGC grade. Not affiliated with PSA/Collectors, CGC or SGC."},
 }
+
+# Result-screen labels (grader-level). Validated in test_grade_rules.py; not findings the model invents.
+# Path: graders.sgc.back_centering.display_label
+SGC_BACK_CENTERING_DISPLAY_LABEL = "SGC back centering: TenCheck interpretation"
+

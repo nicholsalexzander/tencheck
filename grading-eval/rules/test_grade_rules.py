@@ -519,8 +519,55 @@ class SgcOwnRules(unittest.TestCase):
             if cut != "none":
                 self.assertEqual(out["binding"], ["cut"])
 
+
+    def test_sgc_back_centering_locked_as_tencheck_interpretation(self):
+        """Fails if same_ratio is reintroduced or the locked back limits / label drift."""
+        import inspect
+        import rules_sgc as rs
+        self.assertFalse(hasattr(rs, "BACK_POLICY"), "BACK_POLICY must not exist as a switch")
+        src = inspect.getsource(rs)
+        self.assertNotIn('BACK_POLICY = "same_ratio"', src)
+        self.assertNotIn('if BACK_POLICY', src)
+        self.assertNotIn('if rs.BACK_POLICY', src)
+        # The function itself must implement the locked mapping, not echo the front ratio.
+        self.assertEqual(rs.back_for(50), 50)
+        self.assertEqual(rs.back_for(55), 75)
+        self.assertEqual(rs.back_for(60), 90)
+        self.assertEqual(rs.back_for(65), 90)
+        self.assertEqual(rs.back_for(90), 90)
+        self.assertNotEqual(rs.back_for(80), 80)
+        self.assertEqual(rs.DISPLAY_LABEL, "SGC back centering: TenCheck interpretation")
+
+        label = "SGC back centering: TenCheck interpretation"
+        bc = self.sgc["back_centering"]
+        self.assertEqual(bc["display_label"], label)
+        self.assertEqual(bc["status"], "assumption")
+        self.assertIs(bc["interpretation"], True)
+        self.assertIn("Decided 2026-12-02", bc["notes"])
+        self.assertIn("keep the current SGC back centering limits, labeled as our interpretation", bc["notes"])
+        self.assertIn("not SGC text", bc["notes"])
+
+        expected = {
+            "10 PRI": 50, "10 GM": 75, "9.5": 75,
+            "9": 90, "8.5": 90, "8": 90, "7.5": 90, "7": 90,
+            "6": 90, "5": 90, "4": 90, "3": 90, "2": 90, "1.5": 90,
+            "1": None,
+        }
+        quote = "keep the current SGC back centering limits, labeled as our interpretation"
+        for s in self.sgc["steps"]:
+            k = sgc_key(s)
+            c = s["centering"]
+            with self.subTest(grade=k):
+                self.assertEqual(c["back_max"], expected[k], k)
+                self.assertIs(c["interpretation"], True, k)
+                self.assertEqual(c["status"], "assumption", k)
+                self.assertEqual(c["display_label"], label, k)
+                self.assertIn("Decided 2026-12-02", c["notes"], k)
+                self.assertIn(quote, c["notes"], k)
+                self.assertIn("TenCheck's interpretation, not SGC text", c["notes"], k)
+
     def test_golden_back_centering_policy(self):
-        # Alex 2026-12-01 back policy (75 at Gem, 90 below) is unchanged by the 12-02 rebuild
+        # Locked 2026-12-02: keep 75 at Gem / 90 below (Alex: labeled as our interpretation). Grades unchanged.
         self.assertEqual(G("sgc", clean(front=52, back=80))["grade"], 9)
         self.assertEqual(G("sgc", clean(front=54, back=70))["label"], "10 GM (Gem)")
         self.assertEqual(G("sgc", clean(front=50.3, back=50.4))["label"], "10 PRI (Pristine)")

@@ -1,7 +1,12 @@
 "use client";
 
 import { DISCLAIMER, PREVIEW_GRADE_LABEL, SAMPLE_PRICES_LABEL, displayValuesFor, type GraderId } from "@tencheck/shared";
-import { formatCompanyPredictionLine, previewGradeVisible, visibleCompanyPredictions } from "@/lib/scan-result-ui";
+import {
+  backCenteringDisplayLabel,
+  formatCompanyPredictionLine,
+  previewGradeVisible,
+  visibleCompanyPredictions,
+} from "@/lib/scan-result-ui";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -138,6 +143,7 @@ export default function ResultPage() {
   const feeLabel = feeUnverified
     ? feeCopy
     : `${grader} fee (declared up to ${money(data.verdict.fee.declaredUsd)})`;
+  const sgcBackNote = backCenteringDisplayLabel(grader);
 
   return (
     <main className="hero">
@@ -148,6 +154,7 @@ export default function ResultPage() {
         <p className="banner">{PREVIEW_GRADE_LABEL}</p>
       ) : null}
       <p className="tiny">{DISCLAIMER}</p>
+      {sgcBackNote ? <p className="tiny">{sgcBackNote}</p> : null}
 
       <section className="card" style={{ marginTop: 24 }}>
         <p className="tiny">Predicted range</p>

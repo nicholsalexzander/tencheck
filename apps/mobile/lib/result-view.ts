@@ -6,6 +6,7 @@ import {
   GRADER_META,
   SAMPLE_PRICES_LABEL,
   SGC_SUBGRADES_OFFERED,
+  backCenteringDisplayLabel,
   compareGraders,
   computeVerdict,
   displayValuesFor,
@@ -82,6 +83,8 @@ export function scaleNotes(grader: GraderId): string[] {
     notes.push("SGC does not publish subgrades.");
     notes.push("9.5 is a real step. 10 is Pristine or Gem.");
   }
+  const backLabel = backCenteringDisplayLabel(grader);
+  if (backLabel) notes.push(backLabel);
   return notes;
 }
 

@@ -222,7 +222,7 @@ describe("golden findings (port of test_grade_rules.py)", () => {
 
   it("back 80/20", () => {
     // PSA/CGC enforce a 75/25 back for 10; CGC 9.5 inherits 75/25 (assumption) -> 9;
-    // SGC now caps the back the same way (Alex 2026-12-01) -> 9, not 10 GM
+    // SGC back 90 below Gem (TenCheck interpretation, locked 2026-12-02) -> 9, not 10 GM
     assertGrade(clean(52, 80), {
       psa: [9, "MINT 9"],
       cgc: [9, "Mint 9"],
@@ -921,10 +921,73 @@ describe("SgcOwnRules (port of test_grade_rules.py)", () => {
     }
   });
 
-  it("keeps the Alex 2026-12-01 back-centering policy", () => {
+  it("locks SGC back centering as TenCheck interpretation", () => {
+    const label = "SGC back centering: TenCheck interpretation";
+    const bc = sgc.back_centering;
+    expect(bc?.display_label).toBe(label);
+    expect(bc?.status).toBe("assumption");
+    expect(bc?.interpretation).toBe(true);
+    expect(bc?.notes).toMatch(/Decided 2026-12-02/);
+    expect(bc?.notes).toMatch(/keep the current SGC back centering limits, labeled as our interpretation/);
+    expect(bc?.notes).toMatch(/not SGC text/);
+    expect(bc?.back_limits).toEqual({
+      "10 PRI": 50,
+      "10 GM": 75,
+      "9.5": 75,
+      "9_through_1.5": 90,
+      "1": null,
+    });
+    const expected: Record<string, number | null> = {
+      "10 PRI": 50,
+      "10 GM": 75,
+      "9.5": 75,
+      "9": 90,
+      "8.5": 90,
+      "8": 90,
+      "7.5": 90,
+      "7": 90,
+      "6": 90,
+      "5": 90,
+      "4": 90,
+      "3": 90,
+      "2": 90,
+      "1.5": 90,
+      "1": null,
+    };
+    const quote = "keep the current SGC back centering limits, labeled as our interpretation";
+    for (const s of sgc.steps) {
+      const k = sgcKey(s);
+      expect(s.centering.back_max, k).toBe(expected[k]);
+      expect(s.centering.interpretation, k).toBe(true);
+      expect(s.centering.status, k).toBe("assumption");
+      expect(s.centering.display_label, k).toBe(label);
+      expect(s.centering.notes, k).toMatch(/Decided 2026-12-02/);
+      expect(s.centering.notes, k).toContain(quote);
+      expect(s.centering.notes, k).toMatch(/TenCheck's interpretation, not SGC text/);
+    }
+  });
+
+  it("keeps SGC goldens unchanged vs 509ad425 (back limits locked)", () => {
     expect(G("sgc", clean(52, 80)).grade).toBe(9);
     expect(G("sgc", clean(54, 70)).label).toBe("10 GM (Gem)");
     expect(G("sgc", clean(50.3, 50.4)).label).toBe("10 PRI (Pristine)");
+    const one = clean();
+    one.corners[0]!.severity = "slight";
+    one.corners[0]!.type = "whitening";
+    expect([G("sgc", one).grade, G("sgc", one).label]).toEqual([9.5, "9.5 Mint+"]);
+    const two = clean(52, 55);
+    two.corners[0]!.severity = "slight";
+    two.corners[0]!.type = "whitening";
+    two.corners[1]!.severity = "slight";
+    two.corners[1]!.type = "whitening";
+    expect(G("sgc", two).grade).toBe(8.5);
+    const crease = clean();
+    crease.surface.push({ type: "crease", face: "front", severity: "slight", count: 1, confidence: 0.93 });
+    expect([G("sgc", crease).grade, G("sgc", crease).label]).toEqual([5, "5 EX"]);
+    const missing = clean();
+    missing.corners[0]!.severity = "severe";
+    missing.corners[0]!.type = "missing_piece";
+    expect(G("sgc", missing).grade).toBe(1.5);
   });
 
   it("uses explicit 8.5/7.5 steps, not a PSA +0.5 rule", () => {
