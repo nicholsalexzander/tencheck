@@ -72,7 +72,7 @@ _R = [
     ("centering_uncertainty", "any centering axis uncertainty_points > threshold", 1.5, "Published lines are 5 points apart; more than 1.5 points of error makes the cap unreliable."),
     ("finding_confidence", "any corner/edge/surface/cut/alteration finding confidence < threshold, or any surface_scan_confidence < threshold", 0.80,
      "Engineer placeholder 0.80 CONFIRMED as the hard floor. Findings 0.80-0.89 are accepted but widen the range one severity each way."),
-    ("missing_finding", "fewer than 4 corners or 4 edges, any centering axis null (unless design_borderless is true at confidence >= 0.90), surface_scan_confidence missing, or flags.alteration_suspected missing; for a grader whose steps limit diamond cut (CGC), cut missing", None, "Never fill a gap with a guess. Borderless/full-art cards with a confirmed design_borderless flag skip the centering-axis requirement instead of retaking."),
+    ("missing_finding", "fewer than 4 corners or 4 edges, any centering axis null (unless design_borderless is true at confidence >= 0.90), surface_scan_confidence missing, or flags.alteration_suspected missing; for a grader whose steps limit diamond cut (CGC and SGC), cut missing", None, "Never fill a gap with a guess. Borderless/full-art cards with a confirmed design_borderless flag skip the centering-axis requirement instead of retaking."),
     ("range_too_wide", "for the chosen grader, high - low > threshold", 1.0, "If uncertainty still spans more than one whole grade, ask for a better photo instead of reporting a guess."),
 ]
 RETAKE = []

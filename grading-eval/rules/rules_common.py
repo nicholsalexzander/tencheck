@@ -7,7 +7,7 @@ PSA_HALF = "https://www.psacard.com/articles/articleview/5212/introducing-psa-ha
 CGC = "https://www.cgccards.com/card-grading/grading-scale/"
 SGC = "https://gosgc.com/card-grading/scale"
 D1 = "2026-12-01"
-D_SGC = "2026-11-28"   # live browser capture; 2026-12-01 WebFetch returned HTTP 500 (Cloudflare), not re-read
+D_SGC = "2026-12-02"   # live browser capture by Chief, all 20 grades verbatim (earlier 2026-11-28 capture superseded)
 TENCHECK = "tencheck:design-assumption"
 
 
