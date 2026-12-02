@@ -33,11 +33,22 @@ const limitSchema = z
   })
   .passthrough();
 
+export const statedRatioSchema = z
+  .object({
+    value: z.number(),
+    status: gradeRulesStatusSchema,
+    quote: z.string().optional(),
+    source_url: z.string().optional(),
+    checked_date: z.string().optional(),
+  })
+  .passthrough();
+
 export const centeringBlockSchema = z
   .object({
     front_max: z.number().nullable(),
     back_max: z.number().nullable(),
     approximately: z.boolean().optional(),
+    stated_ratio: statedRatioSchema.optional(),
     tcg: z
       .object({
         front_max: z.number().nullable(),
@@ -46,6 +57,7 @@ export const centeringBlockSchema = z
       .and(provenanceSchema)
       .optional(),
   })
+  .passthrough()
   .and(provenanceSchema);
 
 export const cornersEdgesBlockSchema = limitSchema.and(provenanceSchema);
@@ -82,6 +94,10 @@ export const gradeStepSchema = z
     forbidden_corner_types: z.array(z.string()).optional(),
     forbidden_edge_types: z.array(z.string()).optional(),
     definition_quote: z.string().optional(),
+    definition_source_url: z.string().optional(),
+    definition_checked_date: z.string().optional(),
+    definition_capture_path: z.string().optional(),
+    definition_capture_copy: z.string().optional(),
   })
   .passthrough();
 
@@ -130,6 +146,28 @@ const graderBlockSchema = z
       )
       .default([]),
     ignore_surface_types: z.array(z.string()).default([]),
+    unmodeled_grades: z
+      .array(
+        z
+          .object({
+            grade: z.number(),
+            label: z.string().optional(),
+            definition_quote: z.string().optional(),
+            awardable: z.boolean().optional(),
+          })
+          .passthrough(),
+      )
+      .optional(),
+    gold_label: z.string().optional(),
+    source_capture: z
+      .object({
+        source_url: z.string().optional(),
+        checked_date: z.string().optional(),
+        page_last_updated: z.unknown().optional(),
+        alex_quote: z.string().optional(),
+      })
+      .passthrough()
+      .optional(),
   })
   .passthrough();
 

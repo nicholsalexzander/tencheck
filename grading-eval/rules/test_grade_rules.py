@@ -171,12 +171,12 @@ class Golden(unittest.TestCase):
         f = clean(front=52, back=55)
         for i in (0, 1):
             f["corners"][i].update(severity="slight", type="whitening")
-        self.assertGrade(f, {"psa": (8.5, "NM-MT 8"), "cgc": (10, "Gem Mint 10"), "sgc": (9.5, "9.5")})
+        self.assertGrade(f, {"psa": (8.5, "NM-MT 8"), "cgc": (10, "Gem Mint 10"), "sgc": (8.5, "8.5 NM/MT+")})
 
     def test_light_crease(self):
         f = clean(front=52, back=55)
         f["surface"].append({"type": "crease", "face": "front", "severity": "minor", "count": 1, "confidence": 0.93})
-        self.assertGrade(f, {"psa": (4.5, "VG-EX 4"), "cgc": (4.5, "VG/Ex+"), "sgc": (4.5, "4 VG/EX")})
+        self.assertGrade(f, {"psa": (4.5, "VG-EX 4"), "cgc": (4.5, "VG/Ex+"), "sgc": (4, "4 VG/EX")})
 
     def test_psa_mk_qualifier_no_half(self):
         f = clean(front=52, back=55)
@@ -192,7 +192,7 @@ class Golden(unittest.TestCase):
     def test_missing_corner_piece_is_poor(self):
         f = clean()
         f["corners"][0].update(severity="severe", type="missing_piece")
-        self.assertGrade(f, {"psa": (1, "PR 1"), "cgc": (1, "Poor 1"), "sgc": (1, "1 Poor")})
+        self.assertGrade(f, {"psa": (1, "PR 1"), "cgc": (1, "Poor 1"), "sgc": (1.5, "1.5 Fair")})   # SGC 1.5: "a small portion of the card may be missing"
 
     def test_centering_uncertainty_widens_range(self):
         f = clean(front=59.5, back=60)
@@ -234,7 +234,8 @@ class Golden(unittest.TestCase):
         self.assertEqual(G("cgc", f)["status"], "retake")
         self.assertEqual(G("cgc", f)["reasons"], ["missing_finding"])
         self.assertNotIn("grade", G("cgc", f))
-        self.assertEqual(G("psa", f)["status"], "graded")  # PSA/SGC have no cut limit
+        self.assertEqual(G("psa", f)["status"], "graded")  # PSA has no cut limit; SGC and CGC do (SGC 7 and 6 name diamond cut)
+        self.assertEqual(G("sgc", f)["reasons"], ["missing_finding"])
         f = clean(); del f["flags"]["alteration_suspected"]
         for grader in ("psa", "cgc", "sgc"):
             self.assertEqual(G(grader, f)["status"], "retake")
@@ -319,6 +320,233 @@ class Golden(unittest.TestCase):
         outs = {json.dumps(G(g, copy.deepcopy(f)), sort_keys=True) for g in ("psa",) for _ in range(5)}
         self.assertEqual(len(outs), 1)
 
+
+
+# ---------------- SGC: own rules only (Alex 2026-12-02) ----------------
+SGC_CAPTURE = os.path.join(HERE, "sources", "sgc-scale-2026-12-02.md")
+SGC_URL = "https://gosgc.com/card-grading/scale"
+SGC_DATE = "2026-12-02"
+
+
+def sgc_capture_text():
+    """grade key -> verbatim text from the saved 2026-12-02 capture."""
+    with open(SGC_CAPTURE, encoding="utf-8") as fh:
+        raw = fh.read()
+    out = {}
+    for part in re.split(r"\n## Grade ", raw)[1:]:
+        head, body = part.split("\n", 1)
+        out[head.split(" \u2014 ")[0].strip()] = body.strip()
+    return out
+
+
+def walk(o, path=""):
+    yield path, o
+    if isinstance(o, dict):
+        for k, v in o.items():
+            yield from walk(v, f"{path}.{k}")
+    elif isinstance(o, list):
+        for i, v in enumerate(o):
+            yield from walk(v, f"{path}[{i}]")
+
+
+def sgc_key(step):
+    return {"10 PRI (Pristine)": "10 PRI", "10 GM (Gem)": "10 GM"}.get(step["label"], str(step["grade"]))
+
+
+class SgcOwnRules(unittest.TestCase):
+    sgc = RULES["graders"]["sgc"]
+
+    def test_no_proxy_or_borrowing_anywhere(self):
+        text = json.dumps(self.sgc)
+        for path, o in walk(self.sgc):
+            if isinstance(o, dict):
+                self.assertNotIn("proxy_of", o, path)
+        for needle in ("proxy_of", "PROXY", "psacard.com", "gamestop.com", "cgccards.com", "psa:", "cgc:"):
+            self.assertNotIn(needle, text, needle)
+        for path, o in walk(self.sgc):
+            if isinstance(o, dict) and "source_url" in o:
+                self.assertEqual(o["source_url"], SGC_URL, path)
+                self.assertEqual(o["checked_date"], SGC_DATE, path)
+        self.assertNotEqual(self.sgc["half_grades"]["mode"], "rule")
+        self.assertNotIn("eligible_base_grades", self.sgc["half_grades"])
+
+    def test_every_sgc_grade_is_in_the_capture_and_cited(self):
+        cap = sgc_capture_text()
+        self.assertEqual(len(cap), 20)
+        seen = set()
+        for s in self.sgc["steps"]:
+            k = sgc_key(s)
+            seen.add(k)
+            with self.subTest(grade=k):
+                self.assertEqual(s["definition_quote"], cap[k])
+                self.assertEqual(s["definition_source_url"], SGC_URL)
+                self.assertEqual(s["definition_checked_date"], SGC_DATE)
+                self.assertTrue(s["definition_capture_path"].endswith("sgc-scale-2026-12-02.md"))
+                for attr in ("centering", "corners", "edges", "surface", "cut"):
+                    if attr in s:
+                        self.assertEqual(s[attr]["source_url"], SGC_URL)
+                        self.assertEqual(s[attr]["checked_date"], SGC_DATE)
+                        q = s[attr].get("basis_quote")
+                        if q:
+                            self.assertIn(q, cap[k], f"{k}.{attr} basis_quote is not verbatim")
+        for u in self.sgc["unmodeled_grades"]:
+            k = str(u["grade"])
+            seen.add(k)
+            self.assertEqual(u["definition_quote"], cap[k])
+            self.assertFalse(u["awardable"])
+        self.assertEqual(seen, set(cap), "all 20 SGC grades are either a step or an unmodeled plus-grade")
+        self.assertEqual(self.sgc["source_capture"]["checked_date"], SGC_DATE)
+        self.assertIsNone(self.sgc["source_capture"]["page_last_updated"])
+        self.assertIn("Fix the SGC issue", self.sgc["source_capture"]["alex_quote"])
+
+    def test_stated_ratios_match_the_capture_and_are_published(self):
+        cap = sgc_capture_text()
+        for s in self.sgc["steps"]:
+            k = sgc_key(s)
+            m = re.search(r"(\d\d)/(\d\d)", cap[k])
+            c = s["centering"]
+            with self.subTest(grade=k):
+                if m:
+                    ratio = int(m.group(1))
+                    self.assertEqual(c["front_max"], ratio)
+                    self.assertEqual(c["stated_ratio"]["value"], ratio)
+                    self.assertEqual(c["stated_ratio"]["status"], "published")
+                    self.assertIn(c["stated_ratio"]["quote"], cap[k])
+                else:   # 9.5 inherits 10 GM's figure; 1 Poor has none
+                    self.assertNotIn("stated_ratio", c)
+                    self.assertIs(c["interpretation"], True)
+
+    def test_centering_ratios_unchanged_from_2026_11_28_capture(self):
+        old = {"10 PRI": 50, "10 GM": 55, "9": 60, "8": 65, "7": 70, "6": 75, "5": 80, "4": 85, "3": 90, "2": 90, "1.5": 90}
+        got = {sgc_key(s): s["centering"]["front_max"] for s in self.sgc["steps"]}
+        for k, v in old.items():
+            self.assertEqual(got[k], v, k)
+        self.assertEqual((got["8.5"], got["7.5"]), (65, 70))   # newly explicit steps, 12-02 text
+        self.assertEqual(got["9.5"], 55)
+        self.assertIsNone(got["1"])
+
+    def test_plus_grades_without_criteria_are_never_output(self):
+        unmodeled = {u["grade"] for u in self.sgc["unmodeled_grades"]}
+        self.assertEqual(unmodeled, {6.5, 5.5, 4.5, 3.5, 2.5})
+        awardable = {s["grade"] for s in self.sgc["steps"]}
+        self.assertFalse(unmodeled & awardable)
+        self.assertFalse(unmodeled & set(self.sgc["numeric_steps"]))
+        seen = set()
+        for front in (50.3, 52, 58, 63, 68, 72, 78, 83, 88):
+            for sev, typ in (("none", "none"), ("slight", "whitening"), ("minor", "fuzzy"), ("moderate", "rounding"), ("heavy", "rounding")):
+                for n in range(5):
+                    f = clean(front=front, back=60)
+                    for i in range(n):
+                        f["corners"][i].update(severity=sev, type=typ)
+                    out = G("sgc", f)
+                    if out["status"] == "graded":
+                        seen.add(out["grade"])
+        self.assertFalse(seen & unmodeled, seen)
+
+    def test_sgc_is_monotonic(self):
+        sev = RULES["severity_order"]
+        cuts = RULES["diamond_cut_order"]
+
+        def bound(l, k):
+            """most items at severity >= k that limit l can accept (4 = no bound)"""
+            if sev.index(k) > sev.index(l["max_severity"]):
+                return 0
+            b = 4
+            for k1, n in l["max_counts"].items():
+                if sev.index(k1) <= sev.index(k):
+                    b = min(b, n)
+            return b
+
+        def dominates(lo, hi, where):
+            self.assertGreaterEqual(sev.index(lo["max_severity"]), sev.index(hi["max_severity"]), where)
+            for k, n in lo["max_counts"].items():
+                self.assertGreaterEqual(n, bound(hi, k), f"{where} count at {k}")
+
+        st = self.sgc["steps"]
+        for hi, lo in zip(st, st[1:]):
+            w = f"{hi['label']} -> {lo['label']}"
+            for attr in ("corners", "edges"):
+                dominates(lo[attr], hi[attr], f"{w} {attr}")
+            for face in ("front_max", "back_max"):
+                a, b = hi["centering"][face], lo["centering"][face]
+                if a is not None and b is not None:
+                    self.assertGreaterEqual(b, a, f"{w} centering {face}")
+            if "cut" in hi and "cut" in lo:
+                self.assertGreaterEqual(cuts.index(lo["cut"]["max"]), cuts.index(hi["cut"]["max"]), f"{w} cut")
+            types = set(hi["surface"]["rules"]) | set(lo["surface"]["rules"])
+            for t in types:
+                a = hi["surface"]["rules"].get(t, hi["surface"]["default"])
+                b = lo["surface"]["rules"].get(t, lo["surface"]["default"])
+                dominates(b, a, f"{w} surface {t}")
+            dominates(lo["surface"]["default"], hi["surface"]["default"], f"{w} surface default")
+        self.assertEqual([w for w in monotonic_warnings() if w.startswith("sgc")], [])
+
+    def test_sgc_9_vs_9_5_warning_is_gone(self):
+        by = {s["grade"]: s for s in self.sgc["steps"]}
+        sev = RULES["severity_order"]
+        for attr in ("corners", "edges"):
+            self.assertGreaterEqual(sev.index(by[9][attr]["max_severity"]), sev.index(by[9.5][attr]["max_severity"]))
+        self.assertEqual([w for w in monotonic_warnings() if "sgc" in w], [])
+
+    # ---- golden: results come from SGC's own wording, not PSA's ----
+    def test_golden_own_limits_differ_from_psa(self):
+        f = clean(); f["corners"][0].update(severity="slight", type="whitening")
+        self.assertEqual((G("sgc", f)["grade"], G("sgc", f)["label"]), (9.5, "9.5 Mint+"))     # tiny flaw(s) at 9.5
+        self.assertEqual(G("psa", f)["grade"], 8.5)                                          # PSA 9 allows no corner flaw
+        f = clean(front=52, back=55)
+        for i in (0, 1):
+            f["corners"][i].update(severity="slight", type="whitening")
+        self.assertEqual(G("sgc", f)["grade"], 8.5)                                          # 8.5: a few minor flaws
+        f = clean(); f["corners"][0].update(severity="minor", type="fuzzy")
+        self.assertEqual(G("sgc", f)["grade"], 7)                                            # 7: slight wear on some corners
+        self.assertEqual(G("cgc", f)["grade"], 9)
+        f = clean(); f["surface"].append({"type": "print_line", "face": "front", "severity": "slight", "count": 1, "confidence": 0.93})
+        self.assertEqual(G("sgc", f)["grade"], 9.5)                                          # 10 GM: no print or refractor lines
+        self.assertEqual(G("psa", f)["grade"], 10)
+        f = clean(); f["surface"].append({"type": "crease", "face": "front", "severity": "slight", "count": 1, "confidence": 0.93})
+        self.assertEqual((G("sgc", f)["grade"], G("sgc", f)["label"]), (5, "5 EX"))          # one VERY slight crease
+        f = clean(); f["surface"].append({"type": "scratch", "face": "front", "severity": "minor", "count": 3, "confidence": 0.93})
+        self.assertEqual(G("sgc", f)["grade"], 8.5)                                          # a few minor flaws
+        f = clean(); f["surface"].append({"type": "writing", "face": "back", "severity": "minor", "count": 1, "confidence": 0.93})
+        self.assertEqual(G("sgc", f)["grade"], 2)                                            # SGC lists ink/pencil only at 2 and below; no MK qualifier
+        self.assertEqual(G("sgc", f)["qualifiers"], [])
+
+    def test_golden_diamond_cut_is_graded_for_sgc(self):
+        for cut, grade in (("none", 10), ("very_slight", 7), ("slight", 7), ("moderate", 6)):
+            f = clean(); f["cut"] = {"diamond_cut": cut, "confidence": 0.93}
+            out = G("sgc", f)
+            self.assertEqual(out["grade"], grade, (cut, out))
+            if cut != "none":
+                self.assertEqual(out["binding"], ["cut"])
+
+    def test_golden_back_centering_policy(self):
+        # Alex 2026-12-01 back policy (75 at Gem, 90 below) is unchanged by the 12-02 rebuild
+        self.assertEqual(G("sgc", clean(front=52, back=80))["grade"], 9)
+        self.assertEqual(G("sgc", clean(front=54, back=70))["label"], "10 GM (Gem)")
+        self.assertEqual(G("sgc", clean(front=50.3, back=50.4))["label"], "10 PRI (Pristine)")
+
+    def test_sgc_half_steps_come_from_text_not_a_rule(self):
+        # 8.5 and 7.5 exist because SGC wrote them; no PSA +0.5 rule, so a 6.5 is never produced
+        f = clean(front=52, back=55); f["corners"][0].update(severity="minor", type="fuzzy"); f["corners"][1].update(severity="minor", type="fuzzy")
+        out = G("sgc", f)
+        self.assertEqual(out["grade"], 7)
+        self.assertFalse(out["label"].endswith("+0.5"))
+        out = G("sgc", clean(front=73, back=60))
+        self.assertEqual(out["grade"], 6)
+
+    def test_sgc_missing_piece_is_one_small_portion_at_1_5(self):
+        f = clean(); f["corners"][0].update(severity="severe", type="missing_piece")
+        self.assertEqual(G("sgc", f)["grade"], 1.5)
+        f["corners"][1].update(severity="severe", type="missing_piece")
+        self.assertEqual(G("sgc", f)["grade"], 1)
+
+    def test_sgc_retake_and_cannot_grade_still_withhold_grades(self):
+        f = clean(); f["corners"][0].update(confidence=0.5)
+        out = G("sgc", f)
+        self.assertEqual(out["status"], "retake"); self.assertNotIn("grade", out)
+        f = clean(); f["flags"]["alteration_suspected"] = {"value": True, "confidence": 0.9}
+        out = G("sgc", f)
+        self.assertEqual(out["status"], "cannot_grade"); self.assertNotIn("grade", out)
 
 def monotonic_warnings():
     """Report steps where a lower grade is stricter than a higher one on some key (not an error: the engine takes the highest passing step)."""

@@ -18,6 +18,7 @@ describe("grade-rules.json 1.0.0", () => {
     expect(GRADE_RULES.retake_rules.find((r) => r.id === "finding_confidence")?.threshold).toBe(0.8);
     expect(GRADE_RULES.retake_rules.find((r) => r.id === "range_too_wide")?.threshold).toBe(1.0);
     expect(GRADE_RULES.algorithm.range.certain_confidence).toBe(0.9);
+    expect(GRADE_RULES.graders.sgc.steps).toHaveLength(15);
   });
 
   it("requires provenance fields and matching interpretation", () => {
