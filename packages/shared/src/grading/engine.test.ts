@@ -90,22 +90,38 @@ describe("grade-rules.json 1.0.0", () => {
     expect([psa[9]?.front_max, psa[9]?.back_max]).toEqual([60, 90]);
     expect([psa[6]?.front_max, psa[5]?.front_max, psa[3]?.front_max]).toEqual([80, 85, 90]);
     const cgc = Object.fromEntries(GRADE_RULES.graders.cgc.steps.map((s) => [s.label, s.centering]));
-    expect([cgc["Gem Mint 10"]?.front_max, cgc["Gem Mint 10"]?.back_max]).toEqual([55, 75]);
+    expect([cgc["Gem Mint 10"]?.front_max, cgc["Gem Mint 10"]?.back_max, cgc["Gem Mint 10"]?.status]).toEqual([
+      55,
+      75,
+      "published",
+    ]);
+    expect([cgc["Pristine 10"]?.front_max, cgc["Pristine 10"]?.back_max]).toEqual([50, 50]);
     expect([cgc["Mint 9"]?.front_max, cgc["Mint 9"]?.back_max, cgc["Mint 9"]?.status]).toEqual([
       60,
       90,
       "published",
     ]);
+    expect([cgc["Excellent+ 5.5"]?.front_max, cgc["Excellent+ 5.5"]?.back_max]).toEqual([75, 90]);
+    expect([cgc["Excellent 5"]?.front_max, cgc["Excellent 5"]?.back_max]).toEqual([75, 90]);
     const sgc = Object.fromEntries(
       GRADE_RULES.graders.sgc.steps.filter((s) => s.grade !== 10).map((s) => [s.grade, s.centering.front_max]),
     );
     expect([9, 8, 7, 6, 5, 4, 3, 2, 1.5].map((g) => sgc[g])).toEqual([60, 65, 70, 75, 80, 85, 90, 90, 90]);
   });
 
-  it("marks SGC centering as interpretation/front-only except 10 PRI", () => {
+  it("marks SGC centering as interpretation on both faces (except Poor 1)", () => {
     for (const s of GRADE_RULES.graders.sgc.steps) {
       expect(s.centering.interpretation).toBe(true);
-      if (!s.label.startsWith("10 PRI")) expect(s.centering.back_max).toBeNull();
+      if (s.label.startsWith("10 PRI")) {
+        expect([s.centering.front_max, s.centering.back_max]).toEqual([50, 50]);
+      } else if (s.grade === 10 || s.grade === 9.5) {
+        expect([s.centering.front_max, s.centering.back_max]).toEqual([55, 75]);
+      } else if (s.grade === 1) {
+        expect(s.centering.front_max).toBeNull();
+        expect(s.centering.back_max).toBeNull();
+      } else {
+        expect(s.centering.back_max).toBe(90);
+      }
     }
   });
 });
@@ -140,10 +156,12 @@ describe("golden findings (port of test_grade_rules.py)", () => {
   });
 
   it("back 80/20", () => {
+    // PSA/CGC enforce a 75/25 back for 10; CGC 9.5 inherits 75/25 (assumption) -> 9;
+    // SGC now caps the back the same way (Alex 2026-12-01) -> 9, not 10 GM
     assertGrade(clean(52, 80), {
       psa: [9, "MINT 9"],
       cgc: [9, "Mint 9"],
-      sgc: [10, "10 GM"],
+      sgc: [9, "9 Mint"],
     });
   });
 
@@ -296,6 +314,80 @@ describe("golden findings (port of test_grade_rules.py)", () => {
     const tcg = G("cgc", f);
     expect(tcg.grade).toBe(9);
     expect(tcg.range?.confidence).toBeCloseTo(Math.round(sports * 0.9 * 1000) / 1000, 8);
+  });
+
+  it("CGC front 80 uses stricter 75", () => {
+    // 5 and 5.5 now take 6's 75/25, so 80/20 is a 4.5 (was 5.5 when they inherited 85)
+    assertGrade(clean(80, 60), { cgc: [4.5, "VG/Ex+"] });
+  });
+
+  function borderless(front = 50.3, back = 50.4, flagConf = 0.95, nullAxes = false): GradeFindings {
+    const f = clean(front, back);
+    f.centering.design_borderless = { value: true, confidence: flagConf };
+    if (nullAxes) {
+      for (const k of ["front_lr", "front_tb", "back_lr", "back_tb"] as const) {
+        f.centering[k] = { value: null, confidence: 0, uncertainty_points: 99 };
+      }
+    }
+    return f;
+  }
+
+  it("borderless skips centering with no retake", () => {
+    const f = borderless(50.3, 50.4, 0.95, true);
+    for (const [grader, grade, label] of [
+      ["psa", 10, "GEM-MT 10"],
+      ["cgc", 10, "Pristine 10"],
+      ["sgc", 10, "10 PRI"],
+    ] as const) {
+      const out = G(grader, f);
+      expect(out.status, JSON.stringify(out)).toBe("graded");
+      expect(out.grade).toBe(grade);
+      expect(out.label?.startsWith(label), `${out.label} vs ${label}`).toBe(true);
+      expect(out.notes).toContain("centering not measurable");
+      expect(out.caps).not.toHaveProperty("centering");
+      expect([out.range?.low, out.range?.high]).toEqual([grade, grade]);
+    }
+  });
+
+  it("borderless low confidence retakes", () => {
+    const f = borderless(50.3, 50.4, 0.85, true);
+    for (const grader of ["psa", "cgc", "sgc"] as const) {
+      const out = G(grader, f);
+      expect(out.status, JSON.stringify(out)).toBe("retake");
+      expect(
+        out.reasons?.some((r) => r === "centering_confidence" || r === "missing_finding"),
+        JSON.stringify(out),
+      ).toBe(true);
+      expect(out).not.toHaveProperty("grade");
+    }
+  });
+
+  it("borderless does not inflate from filled 50/50 or use a bad ratio", () => {
+    const bad = borderless(80, 80);
+    const measured = G("psa", clean(80, 80));
+    expect(measured.grade!).toBeLessThan(10);
+    const out = G("psa", bad);
+    expect(out.status).toBe("graded");
+    expect(out.grade).toBe(10);
+    expect(out.notes).toContain("centering not measurable");
+    expect(out.caps).not.toHaveProperty("centering");
+    expect(out.range?.confidence).toBeCloseTo(0.855);
+  });
+
+  it("borderless blocks the half-point", () => {
+    const f = borderless(52, 55);
+    f.corners[0]!.severity = "slight";
+    f.corners[0]!.type = "whitening";
+    f.corners[1]!.severity = "slight";
+    f.corners[1]!.type = "whitening";
+    const plain = clean(52, 55);
+    plain.corners[0]!.severity = "slight";
+    plain.corners[0]!.type = "whitening";
+    plain.corners[1]!.severity = "slight";
+    plain.corners[1]!.type = "whitening";
+    expect(G("psa", plain).grade).toBe(8.5);
+    expect(G("psa", f).grade).toBe(8);
+    expect(G("psa", f).qualifiers).toEqual([]);
   });
 
   it("55.4 fails a published 55 centering limit", () => {
@@ -490,6 +582,28 @@ describe("estimateFromEngine product envelope", () => {
     });
     expect(est.grade_range).toEqual({ low: 9.5, high: 9.5 });
     expect(est.most_likely).toBe(9.5);
+  });
+
+  it("omits centering subgrades on a confirmed borderless card and still grades", () => {
+    const f = clean();
+    f.centering.design_borderless = { value: true, confidence: 0.95 };
+    const result = evaluateFindings(f);
+    expect(result.raw.psa.grade).toBe(10);
+    expect(result.raw.psa.caps).not.toHaveProperty("centering");
+    expect(result.centering.measurable).toBe(false);
+    expect(result.centering.notes).toBe("centering not measurable");
+    expect(result.centering.front_worse).toBeNull();
+    const est = estimateFromEngine({
+      findings: f,
+      result,
+      grader: "PSA",
+      cardName: "Borderless",
+      cardCategory: "sports",
+    });
+    expect(est.reshoot_required).toBe(false);
+    expect(est.grade_range).toEqual({ low: 10, high: 10 });
+    expect(est.subgrades).toBeUndefined();
+    expect(est.centering_measurements?.notes).toBe("centering not measurable");
   });
 
   it("uses the selected grader for grade_range, not always PSA", () => {

@@ -87,7 +87,7 @@ class Engine:
     def attr_pass(self, g, step, F, attr, optimistic=False):
         if attr == "centering":
             if F.get("design_borderless"):
-                return True
+                raise RuntimeError("centering was excluded from the cap; attr_pass(centering) must not be called")
             return self.centering_ok(step["centering"], F["centering"], F["card_category"], optimistic)
         if attr == "corners":
             return self.ce_ok(step["corners"], F["corners"], step.get("forbidden_corner_types"))
@@ -100,14 +100,21 @@ class Engine:
 
     ATTRS = ("centering", "corners", "edges", "surface", "cut")
 
+    def _attrs(self, F):
+        """Centering is omitted when not measurable so a filled 50/50 cannot inflate the cap."""
+        if F.get("design_borderless"):
+            return tuple(a for a in self.ATTRS if a != "centering")
+        return self.ATTRS
+
     # ---------- core ----------
     def _grade(self, g, F, optimistic=False):
         steps = g["steps"]
+        attrs = self._attrs(F)
         caps = {}
-        for a in self.ATTRS:
+        for a in attrs:
             caps[a] = next((i for i, s in enumerate(steps) if self.attr_pass(g, s, F, a, optimistic)), len(steps) - 1)
         worst = max(caps.values())
-        idx = next((i for i in range(worst, len(steps)) if all(self.attr_pass(g, steps[i], F, a, optimistic) for a in self.ATTRS)), len(steps) - 1)
+        idx = next((i for i in range(worst, len(steps)) if all(self.attr_pass(g, steps[i], F, a, optimistic) for a in attrs)), len(steps) - 1)
         base = steps[idx]
         quals = []
         for q in g.get("qualifiers", []):
@@ -130,10 +137,11 @@ class Engine:
                 if len(fails) == 1:
                     grade = grade + 0.5
                     label = f"{base['label']} +0.5"
-        binding = [a for a in self.ATTRS if caps[a] == worst]
+        binding = [a for a in attrs if caps[a] == worst]
         return {"grade": grade, "label": label, "step_index": idx, "qualifiers": quals,
-                "caps": {a: steps[caps[a]]["grade"] for a in self.ATTRS}, "binding": binding,
-                "binding_status": sorted({self._block_status(steps[caps[a]], a, F) for a in binding if a in steps[caps[a]]})}
+                "caps": {a: steps[caps[a]]["grade"] for a in attrs}, "binding": binding,
+                "binding_status": sorted({self._block_status(steps[caps[a]], a, F) for a in binding if a in steps[caps[a]]}),
+                "notes": (["centering not measurable"] if F.get("design_borderless") else [])}
 
     @staticmethod
     def _block_status(step, attr, F):
@@ -153,19 +161,37 @@ class Engine:
                     i["severity"] = self.sev[j]
         # a 'none' surface finding that drops to none stays; pessimistic cannot invent new defect types
         for face in ("front", "back"):
-            G["centering"][face] = F["centering"][face] + direction * F["centering_uncertainty"]
+            if F.get("design_borderless") or F["centering"][face] is None:
+                G["centering"][face] = F["centering"][face]
+            else:
+                G["centering"][face] = F["centering"][face] + direction * F["centering_uncertainty"]
         return G
+
+    @staticmethod
+    def _borderless_flag(findings):
+        d = (findings.get("centering") or {}).get("design_borderless") or {}
+        return bool(d.get("value")), float(d.get("confidence") or 0)
 
     def normalize(self, findings):
         c = findings["centering"]
         F = copy.deepcopy(findings)
-        F["centering"] = {"front": max(c["front_lr"]["value"], c["front_tb"]["value"]),
-                          "back": max(c["back_lr"]["value"], c["back_tb"]["value"])}
-        F["centering_uncertainty"] = max(c[k]["uncertainty_points"] for k in ("front_lr", "front_tb", "back_lr", "back_tb"))
-        F["design_borderless"] = bool(c.get("design_borderless", {}).get("value")) and c.get("design_borderless", {}).get("confidence", 0) >= 0.90
+        value, conf = self._borderless_flag(findings)
+        F["design_borderless"] = value and conf >= 0.90
         F["card_category"] = findings.get("flags", {}).get("card_category", "sports")
         cut = findings.get("cut")
         F["cut"] = cut["diamond_cut"] if cut else None
+        if F["design_borderless"]:
+            # Ignore any measured ratio so a filled 50/50 cannot inflate the grade.
+            F["centering"] = {"front": None, "back": None}
+            F["centering_uncertainty"] = 0
+            return F
+        def face_max(a, b):
+            if a["value"] is None or b["value"] is None:
+                raise ValueError("unmeasured centering axis")
+            return max(a["value"], b["value"])
+        F["centering"] = {"front": face_max(c["front_lr"], c["front_tb"]),
+                          "back": face_max(c["back_lr"], c["back_tb"])}
+        F["centering_uncertainty"] = max(c[k]["uncertainty_points"] for k in ("front_lr", "front_tb", "back_lr", "back_tb"))
         return F
 
     def retake_reasons(self, findings):
@@ -189,13 +215,19 @@ class Engine:
             if p["frame_margin_pct"] < R["framing"]: out.append("framing")
             if p["occlusion"]: out.append("occlusion")
         c = findings.get("centering", {})
+        flag, flag_conf = self._borderless_flag(findings)
+        if flag and flag_conf < 0.90:
+            out.append("centering_confidence")
         axes = [c.get(k) for k in ("front_lr", "front_tb", "back_lr", "back_tb")]
-        if (any(a is None or a.get("value") is None for a in axes) or len(findings.get("corners", [])) != 4
+        skip_centering = flag and flag_conf >= 0.90
+        axes_missing = (not skip_centering) and any(a is None or a.get("value") is None for a in axes)
+        if (axes_missing or len(findings.get("corners", [])) != 4
                 or len(findings.get("edges", [])) != 4 or set(findings.get("surface_scan_confidence", {})) != {"front", "back"}
                 or "alteration_suspected" not in findings.get("flags", {})):
             return sorted(set(out + ["missing_finding"]))
-        if any(a["confidence"] < R["centering_confidence"] for a in axes): out.append("centering_confidence")
-        if any(a["uncertainty_points"] > R["centering_uncertainty"] for a in axes): out.append("centering_uncertainty")
+        if not skip_centering:
+            if any(a["confidence"] < R["centering_confidence"] for a in axes): out.append("centering_confidence")
+            if any(a["uncertainty_points"] > R["centering_uncertainty"] for a in axes): out.append("centering_uncertainty")
         confs = [i["confidence"] for k in ("corners", "edges", "surface") for i in findings[k]]
         confs += list(findings["surface_scan_confidence"].values())
         if findings.get("cut"): confs.append(findings["cut"]["confidence"])
@@ -225,17 +257,24 @@ class Engine:
             return {**base_out, "status": "retake", "reasons": ["range_too_wide"], "range": {"low": low, "high": high}}
         c = findings["centering"]
         confs = [i["confidence"] for k in ("corners", "edges", "surface") for i in findings[k]]
-        confs += list(findings["surface_scan_confidence"].values()) + [c[k]["confidence"] for k in ("front_lr", "front_tb", "back_lr", "back_tb")]
+        confs += list(findings["surface_scan_confidence"].values())
+        if F.get("design_borderless"):
+            confs.append((c.get("design_borderless") or {}).get("confidence") or 0)
+        else:
+            confs += [c[k]["confidence"] for k in ("front_lr", "front_tb", "back_lr", "back_tb")]
         conf = min(confs)
         if low != high: conf *= 0.85
-        if "assumption" in point["binding_status"]: conf *= 0.90
+        if "assumption" in point["binding_status"] or F.get("design_borderless"): conf *= 0.90
         conf = round(conf, 3)
         lab = "high" if conf >= 0.85 else "medium" if conf >= 0.70 else "low"
         if validated_n < 30 and lab == "high":
             lab = "medium"
-        return {**base_out, "status": "graded", "grade": point["grade"], "label": point["label"], "qualifiers": point["qualifiers"],
+        out = {**base_out, "status": "graded", "grade": point["grade"], "label": point["label"], "qualifiers": point["qualifiers"],
                 "range": {"low": low, "high": high, "confidence": conf, "confidence_label": lab},
                 "caps": point["caps"], "binding": point["binding"]}
+        if point.get("notes"):
+            out["notes"] = point["notes"]
+        return out
 
 
 if __name__ == "__main__":

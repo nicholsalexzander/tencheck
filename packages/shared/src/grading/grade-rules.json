@@ -64,8 +64,9 @@
       "design_borderless": {
         "type": "bool",
         "confidence": "0-1",
-        "rule": "if true with confidence >= 0.90 the centering cap is skipped and a note is emitted (open question for Alex)"
-      }
+        "rule": "If value is true and confidence >= 0.90, centering is not_measurable: no retake for null axes / low centering confidence / high uncertainty; centering is excluded from the attribute cap (it does not pass or fail any step, and measured ratios are ignored so a filled 50/50 cannot inflate the grade); half-points that need a centering margin are blocked; the result note is 'centering not measurable'; confidence gets the assumption x0.90. If value is true but confidence < 0.90, retake (centering_confidence) — the skip is not certain. Alex 2026-12-01, all 7 as recommended."
+      },
+      "not_measurable": "Output note when design_borderless is accepted. It is not a finding the model invents a ratio for."
     },
     "corners": {
       "count": 4,
@@ -384,9 +385,9 @@
     },
     {
       "id": "missing_finding",
-      "condition": "fewer than 4 corners or 4 edges, any centering axis null, surface_scan_confidence missing, or flags.alteration_suspected missing; for a grader whose steps limit diamond cut (CGC), cut missing",
+      "condition": "fewer than 4 corners or 4 edges, any centering axis null (unless design_borderless is true at confidence >= 0.90), surface_scan_confidence missing, or flags.alteration_suspected missing; for a grader whose steps limit diamond cut (CGC), cut missing",
       "threshold": null,
-      "reason": "Never fill a gap with a guess.",
+      "reason": "Never fill a gap with a guess. Borderless/full-art cards with a confirmed design_borderless flag skip the centering-axis requirement instead of retaking.",
       "status": "assumption",
       "interpretation": true,
       "source_url": "tencheck:design-assumption",
@@ -1462,7 +1463,7 @@
             "source_url": "https://www.cgccards.com/card-grading/grading-scale/",
             "checked_date": "2026-12-01",
             "basis_quote": "The centering is 50/50",
-            "notes": "CGC says 50/50 without naming a face; TenCheck applies it to front AND back. Engine adds measurement_tolerance_points."
+            "notes": "CGC says 50/50 without naming a face; TenCheck applies it to front AND back (not front-only). Confirmed Alex 2026-12-01. Gem Mint 10 stays the published 55/45 front and 75/25 back. Engine adds measurement_tolerance_points."
           },
           "corners": {
             "max_severity": "none",
@@ -2443,14 +2444,14 @@
           "grade": 5.5,
           "label": "Excellent+ 5.5",
           "centering": {
-            "front_max": 85,
+            "front_max": 75,
             "back_max": 90,
             "approximately": false,
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://www.cgccards.com/card-grading/grading-scale/",
             "checked_date": "2026-12-01",
-            "notes": "CGC states no centering for this step; TenCheck uses 4.5's 85/15 (no interpolation)."
+            "notes": "CGC states no centering for this step; TenCheck uses 6's 75/25, stricter than inheriting 4.5's 85/15 (Alex 2026-12-01, all 7 as recommended)."
           },
           "corners": {
             "max_severity": "moderate",
@@ -2546,14 +2547,14 @@
           "grade": 5,
           "label": "Excellent 5",
           "centering": {
-            "front_max": 85,
+            "front_max": 75,
             "back_max": 90,
             "approximately": false,
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://www.cgccards.com/card-grading/grading-scale/",
             "checked_date": "2026-12-01",
-            "notes": "CGC states no centering for this step; TenCheck uses 4.5's 85/15 (no interpolation)."
+            "notes": "CGC states no centering for this step; TenCheck uses 6's 75/25, stricter than inheriting 4.5's 85/15 (Alex 2026-12-01, all 7 as recommended)."
           },
           "corners": {
             "max_severity": "moderate",
@@ -3534,7 +3535,7 @@
             "source_url": "https://gosgc.com/card-grading/scale",
             "checked_date": "2026-11-28",
             "basis_quote": "50/50 centering",
-            "notes": "Face not stated; Pristine applied to BOTH faces (conservative). Engine adds measurement_tolerance_points."
+            "notes": "Face not stated; Pristine applied to BOTH faces (conservative). Confirmed Alex 2026-12-01. Engine adds measurement_tolerance_points."
           },
           "corners": {
             "max_severity": "none",
@@ -3578,14 +3579,14 @@
           "label": "10 GM (Gem)",
           "centering": {
             "front_max": 55,
-            "back_max": null,
+            "back_max": 75,
             "approximately": false,
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
             "checked_date": "2026-11-28",
             "basis_quote": "10 GM: 55/45 centering (live capture)",
-            "notes": "SGC publishes one ratio per grade and does not say front or back. Per Engineer/Chief direction (2026-12-01) TenCheck applies it to the FRONT only; back_max is null (no back limit enforced)."
+            "notes": "SGC publishes one ratio per grade and does not say front or back. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. Back uses the PSA/CGC pattern as a stricter assumption: 75/25 at Gem (front 55) and 90/10 from Mint 9 down."
           },
           "corners": {
             "max_severity": "none",
@@ -3638,13 +3639,13 @@
           "label": "9.5 Mint+",
           "centering": {
             "front_max": 55,
-            "back_max": null,
+            "back_max": 75,
             "approximately": false,
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
             "checked_date": "2026-11-28",
-            "notes": "No ratio published for 9.5; inherits 10 GM front 55 ('appears Gem at first glance')."
+            "notes": "No ratio published for 9.5; inherits 10 GM front 55 / back 75 ('appears Gem at first glance')."
           },
           "corners": {
             "max_severity": "slight",
@@ -3726,14 +3727,14 @@
           "label": "9 Mint",
           "centering": {
             "front_max": 60,
-            "back_max": null,
+            "back_max": 90,
             "approximately": false,
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
             "checked_date": "2026-11-28",
             "basis_quote": "9 Mint: 60/40 centering (live capture)",
-            "notes": "SGC publishes one ratio per grade and does not say front or back. Per Engineer/Chief direction (2026-12-01) TenCheck applies it to the FRONT only; back_max is null (no back limit enforced)."
+            "notes": "SGC publishes one ratio per grade and does not say front or back. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. Back uses the PSA/CGC pattern as a stricter assumption: 75/25 at Gem (front 55) and 90/10 from Mint 9 down."
           },
           "corners": {
             "max_severity": "none",
@@ -3812,14 +3813,14 @@
           "label": "8 NM/MT",
           "centering": {
             "front_max": 65,
-            "back_max": null,
+            "back_max": 90,
             "approximately": false,
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
             "checked_date": "2026-11-28",
             "basis_quote": "8 NM/MT: 65/35 centering (live capture)",
-            "notes": "SGC publishes one ratio per grade and does not say front or back. Per Engineer/Chief direction (2026-12-01) TenCheck applies it to the FRONT only; back_max is null (no back limit enforced)."
+            "notes": "SGC publishes one ratio per grade and does not say front or back. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. Back uses the PSA/CGC pattern as a stricter assumption: 75/25 at Gem (front 55) and 90/10 from Mint 9 down."
           },
           "corners": {
             "max_severity": "slight",
@@ -3891,14 +3892,14 @@
           "label": "7 NRMT",
           "centering": {
             "front_max": 70,
-            "back_max": null,
+            "back_max": 90,
             "approximately": false,
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
             "checked_date": "2026-11-28",
             "basis_quote": "7 NRMT: 70/30 centering (live capture)",
-            "notes": "SGC publishes one ratio per grade and does not say front or back. Per Engineer/Chief direction (2026-12-01) TenCheck applies it to the FRONT only; back_max is null (no back limit enforced)."
+            "notes": "SGC publishes one ratio per grade and does not say front or back. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. Back uses the PSA/CGC pattern as a stricter assumption: 75/25 at Gem (front 55) and 90/10 from Mint 9 down."
           },
           "corners": {
             "max_severity": "minor",
@@ -3994,14 +3995,14 @@
           "label": "6 EX/NM",
           "centering": {
             "front_max": 75,
-            "back_max": null,
+            "back_max": 90,
             "approximately": false,
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
             "checked_date": "2026-11-28",
             "basis_quote": "6 EX/NM: 75/25 centering (live capture)",
-            "notes": "SGC publishes one ratio per grade and does not say front or back. Per Engineer/Chief direction (2026-12-01) TenCheck applies it to the FRONT only; back_max is null (no back limit enforced)."
+            "notes": "SGC publishes one ratio per grade and does not say front or back. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. Back uses the PSA/CGC pattern as a stricter assumption: 75/25 at Gem (front 55) and 90/10 from Mint 9 down."
           },
           "corners": {
             "max_severity": "minor",
@@ -4095,14 +4096,14 @@
           "label": "5 EX",
           "centering": {
             "front_max": 80,
-            "back_max": null,
+            "back_max": 90,
             "approximately": false,
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
             "checked_date": "2026-11-28",
             "basis_quote": "5 EX: 80/20 centering (live capture)",
-            "notes": "SGC publishes one ratio per grade and does not say front or back. Per Engineer/Chief direction (2026-12-01) TenCheck applies it to the FRONT only; back_max is null (no back limit enforced)."
+            "notes": "SGC publishes one ratio per grade and does not say front or back. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. Back uses the PSA/CGC pattern as a stricter assumption: 75/25 at Gem (front 55) and 90/10 from Mint 9 down."
           },
           "corners": {
             "max_severity": "moderate",
@@ -4192,14 +4193,14 @@
           "label": "4 VG/EX",
           "centering": {
             "front_max": 85,
-            "back_max": null,
+            "back_max": 90,
             "approximately": false,
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
             "checked_date": "2026-11-28",
             "basis_quote": "4 VG/EX: 85/15 centering (live capture)",
-            "notes": "SGC publishes one ratio per grade and does not say front or back. Per Engineer/Chief direction (2026-12-01) TenCheck applies it to the FRONT only; back_max is null (no back limit enforced)."
+            "notes": "SGC publishes one ratio per grade and does not say front or back. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. Back uses the PSA/CGC pattern as a stricter assumption: 75/25 at Gem (front 55) and 90/10 from Mint 9 down."
           },
           "corners": {
             "max_severity": "moderate",
@@ -4289,14 +4290,14 @@
           "label": "3 VG",
           "centering": {
             "front_max": 90,
-            "back_max": null,
+            "back_max": 90,
             "approximately": false,
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
             "checked_date": "2026-11-28",
             "basis_quote": "3 VG: 90/10 centering (live capture)",
-            "notes": "SGC publishes one ratio per grade and does not say front or back. Per Engineer/Chief direction (2026-12-01) TenCheck applies it to the FRONT only; back_max is null (no back limit enforced)."
+            "notes": "SGC publishes one ratio per grade and does not say front or back. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. Back uses the PSA/CGC pattern as a stricter assumption: 75/25 at Gem (front 55) and 90/10 from Mint 9 down."
           },
           "corners": {
             "max_severity": "heavy",
@@ -4398,14 +4399,14 @@
           "label": "2 Good",
           "centering": {
             "front_max": 90,
-            "back_max": null,
+            "back_max": 90,
             "approximately": false,
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
             "checked_date": "2026-11-28",
             "basis_quote": "2 Good: 90/10 centering (live capture)",
-            "notes": "SGC publishes one ratio per grade and does not say front or back. Per Engineer/Chief direction (2026-12-01) TenCheck applies it to the FRONT only; back_max is null (no back limit enforced)."
+            "notes": "SGC publishes one ratio per grade and does not say front or back. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. Back uses the PSA/CGC pattern as a stricter assumption: 75/25 at Gem (front 55) and 90/10 from Mint 9 down."
           },
           "corners": {
             "max_severity": "heavy",
@@ -4501,14 +4502,14 @@
           "label": "1.5 Fair",
           "centering": {
             "front_max": 90,
-            "back_max": null,
+            "back_max": 90,
             "approximately": false,
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
             "checked_date": "2026-11-28",
             "basis_quote": "1.5 Fair: 90/10 centering (live capture)",
-            "notes": "SGC publishes one ratio per grade and does not say front or back. Per Engineer/Chief direction (2026-12-01) TenCheck applies it to the FRONT only; back_max is null (no back limit enforced)."
+            "notes": "SGC publishes one ratio per grade and does not say front or back. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. Back uses the PSA/CGC pattern as a stricter assumption: 75/25 at Gem (front 55) and 90/10 from Mint 9 down."
           },
           "corners": {
             "max_severity": "severe",
@@ -4707,7 +4708,7 @@
       "qualifiers": [],
       "ignore_surface_types": [],
       "cut_handling": "SGC scale page (as captured) does not address cut; not graded by the engine.",
-      "recheck_2026_12_01": "WebFetch https://gosgc.com/card-grading/scale -> HTTP 500 (Cloudflare). 2026-11-28 live capture reused; no scraping.",
+      "recheck_2026_12_01": "Alex approved one public-page read. WebFetch -> HTTP 500; curl -> HTTP 403 Cloudflare challenge. 2026-11-28 live capture reused; PSA defect proxy for 9 and below kept. No scraping, no retry loop.",
       "no_grade_flags": {
         "status": "assumption",
         "interpretation": true,
@@ -4723,14 +4724,14 @@
       "1. Run retake_rules (except range_too_wide). Any hit => {status:'retake', reasons:[...]}; no grade.",
       "2. flags.alteration_suspected.value with confidence >= 0.80 => {status:'cannot_grade'}; no numeric grade, no N-code/AA asserted.",
       "3. Face centering = max(lr, tb) per face.",
-      "4. Per attribute (centering, corners, edges, surface, cut), cap = the highest step in list order whose block passes (step 1 always passes as the floor).",
+      "4. Per attribute (centering, corners, edges, surface, cut), cap = the highest step in list order whose block passes (step 1 always passes as the floor). If centering is not_measurable (design_borderless true at confidence >= 0.90), omit centering from the cap set — do not treat it as passing 50/50.",
       "5. Base = the highest step whose grade <= min(attribute caps) and that passes ALL attributes (weakest-attribute cap). Where two steps share grade 10, the first in list order is the special label (Pristine / 10 PRI), else the second (Gem Mint / 10 GM).",
       "6. Qualifiers (PSA MK, MC) attach; a qualified card never gets a half-point.",
       "7. Half-points where half_grades.mode=='rule': base+0.5 iff unqualified, base in eligible_base_grades, centering beats the base step's front_max (and back_max if not null) by >= centering_margin_points, and exactly one non-centering attribute fails base+1 while the rest pass base+1.",
       "8. Range: point from findings as reported; high from optimistic findings; low from pessimistic findings. Then apply retake rule range_too_wide."
     ],
     "block_pass": {
-      "centering": "face value <= front_max / back_max (null = no limit). card_category=='tcg' uses centering.tcg when present. Limits of 50 get + measurement_tolerance_points.",
+      "centering": "face value <= front_max / back_max (null = no limit). card_category=='tcg' uses centering.tcg when present. Limits of 50 get + measurement_tolerance_points. If not_measurable, this check is skipped and centering is omitted from caps and from the half-point margin test; measured values are ignored.",
       "corners_edges": "every item severity <= max_severity; for each key k in max_counts, #items with severity >= k <= max_counts[k]; no item type in the step's forbidden_corner_types / forbidden_edge_types.",
       "surface": "each item uses rule 'type@face' if present, else 'type', else 'default'; checked like corners with item.count as weight. groups[]: over items whose key is listed and severity >= min_severity: sum(count) <= max_items and #distinct keys <= max_types. Types in ignore_surface_types are skipped (they become qualifiers).",
       "cut": "index(diamond_cut) <= index(cut.max) on diamond_cut_order (only when the step has a cut block)."
@@ -4747,7 +4748,7 @@
       "checked_date": "2026-12-01"
     },
     "confidence": {
-      "value": "min(all finding + centering confidences), x0.85 if low != high, x0.90 if any binding block is an assumption",
+      "value": "min(all finding + centering confidences), x0.85 if low != high, x0.90 if any binding block is an assumption or if centering is not_measurable. When not_measurable, centering-axis confidences are omitted and the design_borderless confidence is used instead.",
       "labels": {
         "high": ">= 0.85",
         "medium": ">= 0.70",
