@@ -1,148 +1,104 @@
-import { beforeAll, describe, expect, it } from "vitest";
-import {
-  PLACEHOLDER_CV_PRECHECKS,
-  cvPrecheckReasons,
-  cvPrechecks,
-  type CvPrecheckMeasurements,
-  type CvPrechecks,
-} from "@tencheck/shared";
-import { inspectCardImage, visionCvPrecheckReasons, visionShapeFailed } from "./card-vision";
+import { describe, expect, it } from "vitest";
+import { firstFailingReason, cvPrechecks, type FindingsPrecheck } from "@tencheck/shared";
+import { inspectCardImage, type CardVisionOk } from "./card-vision";
 import { MUST_NOT_REJECT_VARIANTS, physicalCardPng, type SyntheticCardVariant } from "./synthetic";
+import { rgbFromRaster } from "./precheck-reference";
 
-function cloneChecks(base: CvPrechecks = PLACEHOLDER_CV_PRECHECKS): CvPrechecks {
-  return JSON.parse(JSON.stringify(base)) as CvPrechecks;
-}
-
-/** Midpoint between real-card and reject populations — test wiring only, not published thresholds. */
-function wiringCvPrechecks(
-  real: CvPrecheckMeasurements[],
-  rejects: Record<"not_card_like" | "screen_detected" | "holder_detected", CvPrecheckMeasurements>,
-): CvPrechecks {
-  const cfg = cloneChecks();
-  cfg.placeholder = true;
-  const minLike = Math.min(...real.map((m) => m.card_like_score));
-  const maxScreen = Math.max(...real.map((m) => m.screen_score));
-  const maxHolder = Math.max(...real.map((m) => m.holder_score));
-  cfg.checks.not_card_like.threshold = (minLike + rejects.not_card_like.card_like_score) / 2;
-  cfg.checks.screen_detected.threshold = (maxScreen + rejects.screen_detected.screen_score) / 2;
-  cfg.checks.holder_detected.threshold = (maxHolder + rejects.holder_detected.holder_score) / 2;
-  return cfg;
-}
-
-function measure(variant: SyntheticCardVariant, face: "front" | "back" = "front") {
-  const png = physicalCardPng({ variant, face });
-  const result = inspectCardImage(png, face);
-  expect(result.ok, `${variant} ${face} should pass shape`).toBe(true);
+function inspectOk(variant: SyntheticCardVariant): CardVisionOk {
+  const png = physicalCardPng({ variant });
+  const result = inspectCardImage(png, "front");
+  expect(result.ok, `${variant} should inspect`).toBe(true);
   if (!result.ok) throw new Error(`${variant} failed inspect`);
-  expect(visionShapeFailed(result), `${variant} ${face} shape reasons`).toBe(false);
-  return { png, result, metrics: result.cvPrecheck };
+  return result;
 }
 
-describe("CV pre-check measurements", () => {
-  let real: Record<(typeof MUST_NOT_REJECT_VARIANTS)[number], ReturnType<typeof measure>>;
-  let realMetrics: CvPrecheckMeasurements[];
-  let rejects: Record<"not_card_like" | "screen_detected" | "holder_detected", ReturnType<typeof measure>>;
-
-  beforeAll(() => {
-    real = Object.fromEntries(MUST_NOT_REJECT_VARIANTS.map((v) => [v, measure(v)])) as typeof real;
-    realMetrics = MUST_NOT_REJECT_VARIANTS.map((v) => real[v].metrics);
-    rejects = {
-      not_card_like: measure("reject_not_card_like"),
-      screen_detected: measure("reject_screen"),
-      holder_detected: measure("reject_holder"),
-    };
-  }, 60_000);
-
-  it("placeholder cv_prechecks never reject a must_not_reject fixture", () => {
-    const cfg = cvPrechecks();
-    expect(cfg.placeholder).toBe(true);
-    const failed: string[] = [];
-    for (const name of MUST_NOT_REJECT_VARIANTS) {
-      const reasons = cvPrecheckReasons(real[name].metrics, cfg);
-      if (reasons.length) failed.push(`${name}:${reasons.join(",")}`);
+/** Old WIP subpixel-triad screen score, kept only to compare with grid_score. */
+function subpixelTriadScore(ok: CardVisionOk): number {
+  const rgb = rgbFromRaster(ok.warped);
+  const w = rgb.w;
+  const h = rgb.h;
+  const x0 = Math.floor(w * 0.1);
+  const y0 = Math.floor(h * 0.1);
+  const x1 = w - x0;
+  const y1 = h - y0;
+  let hits = 0;
+  let n = 0;
+  for (let y = y0; y < y1; y += 2) {
+    for (let x = x0; x < x1 - 8; x += 3) {
+      n += 1;
+      const o = (y * w + x) * 3;
+      const r0 = rgb.data[o] ?? 0;
+      const g0 = rgb.data[o + 1] ?? 0;
+      const b0 = rgb.data[o + 2] ?? 0;
+      const r1 = rgb.data[o + 3] ?? 0;
+      const g1 = rgb.data[o + 4] ?? 0;
+      const b1 = rgb.data[o + 5] ?? 0;
+      const r2 = rgb.data[o + 6] ?? 0;
+      const g2 = rgb.data[o + 7] ?? 0;
+      const b2 = rgb.data[o + 8] ?? 0;
+      const rgbTriad = r0 > g0 + 40 && r0 > b0 + 40 && g1 > r1 + 40 && g1 > b1 + 40 && b2 > r2 + 40 && b2 > g2 + 40;
+      const bgrTriad = b0 > g0 + 40 && b0 > r0 + 40 && g1 > r1 + 40 && g1 > b1 + 40 && r2 > g2 + 40 && r2 > b2 + 40;
+      if (rgbTriad || bgrTriad) hits += 1;
     }
-    expect(failed, `false rejects under placeholder: ${failed.join("; ")}`).toEqual([]);
-  });
+  }
+  return n ? hits / n : 0;
+}
 
-  it("reports a 0 false-reject rate over the must_not_reject list under placeholder thresholds", () => {
-    const cfg = cvPrechecks();
-    const n = MUST_NOT_REJECT_VARIANTS.length;
-    const rejectsCount = MUST_NOT_REJECT_VARIANTS.filter(
-      (name) => cvPrecheckReasons(real[name].metrics, cfg).length > 0,
-    ).length;
-    const rate = rejectsCount / n;
-    console.info(`cv_prechecks placeholder false-reject rate ${rejectsCount}/${n} = ${rate}`);
-    expect(rate).toBe(0);
-  });
+function rowFor(name: string, m: FindingsPrecheck) {
+  const reason = firstFailingReason(m, { cv_prechecks: cvPrechecks() });
+  return {
+    fixture: name,
+    print_energy: m.card_like.print_energy,
+    colorfulness: m.card_like.colorfulness,
+    aspect_error_pct: m.card_like.aspect_error_pct,
+    grid_score: m.screen_moire.grid_score,
+    signal_count: m.holder_plastic.signal_count,
+    signals: [
+      m.holder_plastic.rigid_outer_edge ? "rigid_outer_edge" : "",
+      m.holder_plastic.double_outline ? "double_outline" : "",
+      m.holder_plastic.edge_specular_bands ? "edge_specular_bands" : "",
+      m.holder_plastic.slab_label ? "slab_label" : "",
+    ]
+      .filter(Boolean)
+      .join(",") || "none",
+    pass: !reason,
+    reason: reason ?? "",
+  };
+}
 
-  it("scores a blank rectangle lower on card_like than every printed real-card fixture", () => {
-    const blank = rejects.not_card_like.metrics.card_like_score;
+describe("CV pre-check measurements on fixtures", () => {
+  it("records calibration numbers for must_not_reject and screen fixtures (does not retune)", async () => {
+    const rows = [];
     for (const name of MUST_NOT_REJECT_VARIANTS) {
-      expect(real[name].metrics.card_like_score, name).toBeGreaterThan(blank);
+      rows.push(rowFor(name, inspectOk(name).precheck));
+      await new Promise((r) => setImmediate(r));
     }
-  });
-
-  it("scores an RGB-stripe screen higher than every real-card fixture, including holo/foil", () => {
-    const screen = rejects.screen_detected.metrics.screen_score;
-    for (const name of MUST_NOT_REJECT_VARIANTS) {
-      expect(screen, `${name} screen_score ${real[name].metrics.screen_score}`).toBeGreaterThan(
-        real[name].metrics.screen_score,
-      );
+    const falseRejects = rows.filter((r) => !r.pass).length;
+    const triad = inspectOk("reject_screen");
+    const grid = inspectOk("reject_screen_grid");
+    const screenRows = [
+      {
+        fixture: "reject_screen (subpixel triad)",
+        grid_score: triad.precheck.screen_moire.grid_score,
+        triad: subpixelTriadScore(triad),
+        fail: triad.precheck.screen_moire.grid_score > 0.06,
+      },
+      {
+        fixture: "reject_screen_grid (2d sinusoid)",
+        grid_score: grid.precheck.screen_moire.grid_score,
+        triad: subpixelTriadScore(grid),
+        fail: grid.precheck.screen_moire.grid_score > 0.06,
+      },
+    ];
+    console.log("cv_prechecks calibration (must_not_reject)", rows);
+    console.log("cv_prechecks calibration (screen)", screenRows);
+    console.log(`false-reject rate: ${falseRejects} of ${MUST_NOT_REJECT_VARIANTS.length}`);
+    expect(MUST_NOT_REJECT_VARIANTS).toHaveLength(7);
+    expect(falseRejects).toBe(0);
+    expect(grid.precheck.screen_moire.grid_score).toBeGreaterThan(0.06);
+    expect(firstFailingReason(grid.precheck, { cv_prechecks: cvPrechecks() })).toBe("precheck_screen");
+    for (const c of cvPrechecks().checks) {
+      expect(c.user_message).not.toMatch(/PSA/i);
     }
-    expect(rejects.screen_detected.metrics.screen_score).toBe(
-      rejects.screen_detected.metrics.subpixel_stripe_score,
-    );
-  });
-
-  it("scores a nested specular holder higher than glare and dark-border cards", () => {
-    const holder = rejects.holder_detected.metrics.holder_score;
-    expect(holder).toBeGreaterThan(real.glare.metrics.holder_score);
-    expect(holder).toBeGreaterThan(real.dark_border.metrics.holder_score);
-    expect(holder).toBeGreaterThan(real.holo_foil.metrics.holder_score);
-    expect(rejects.holder_detected.metrics.specular_ring_score).toBeGreaterThan(0);
-    console.info(
-      "cv_precheck scores",
-      JSON.stringify({
-        rejects: {
-          not_card_like: rejects.not_card_like.metrics.card_like_score,
-          screen: rejects.screen_detected.metrics.screen_score,
-          holder: rejects.holder_detected.metrics.holder_score,
-        },
-        real: Object.fromEntries(
-          MUST_NOT_REJECT_VARIANTS.map((name) => [
-            name,
-            {
-              card_like: real[name].metrics.card_like_score,
-              screen: real[name].metrics.screen_score,
-              holder: real[name].metrics.holder_score,
-            },
-          ]),
-        ),
-      }),
-    );
-  });
-
-  it("does not require a printed border: borderless/full-art stays card-like", () => {
-    expect(real.borderless_full_art.metrics.card_like_score).toBeGreaterThan(
-      rejects.not_card_like.metrics.card_like_score,
-    );
-    expect(real.borderless_full_art.metrics.print_energy).toBeGreaterThan(
-      rejects.not_card_like.metrics.print_energy,
-    );
-  });
-
-  it("true-rejects each check when wiring thresholds sit in the fixture gap", () => {
-    const fire = wiringCvPrechecks(realMetrics, {
-      not_card_like: rejects.not_card_like.metrics,
-      screen_detected: rejects.screen_detected.metrics,
-      holder_detected: rejects.holder_detected.metrics,
-    });
-    expect(cvPrecheckReasons(rejects.not_card_like.metrics, fire)).toContain("not_card_like");
-    expect(cvPrecheckReasons(rejects.screen_detected.metrics, fire)).toContain("screen_detected");
-    expect(cvPrecheckReasons(rejects.holder_detected.metrics, fire)).toContain("holder_detected");
-    for (const name of MUST_NOT_REJECT_VARIANTS) {
-      expect(cvPrecheckReasons(real[name].metrics, fire), name).toEqual([]);
-    }
-    expect(visionCvPrecheckReasons(rejects.screen_detected.result, null, fire)).toContain("screen_detected");
   });
 });

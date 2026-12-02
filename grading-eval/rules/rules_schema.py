@@ -61,6 +61,13 @@ FINDINGS = {
     "photo_quality": {"per_image": ["face", "card_long_side_px", "native_px_per_mm", "blur_laplacian_var", "corner_blur_laplacian_var_min",
                                     "glare_fraction", "glare_in_corner_or_border", "quad_detected", "quad_fit_residual_px",
                                     "max_corner_angle_dev_deg", "rectified_aspect_error_pct", "frame_margin_pct", "occlusion"]},
+    "precheck": {
+        "path": "findings.precheck",
+        "producer": "opencv / card-vision only; the language model never fills this block",
+        "required_for_grade": True,
+        "missing_behavior": "fail_closed",
+        "note": "See the top-level cv_prechecks section for measurements, thresholds, and must_not_reject.",
+    },
 }
 
 _NOT_A_CARD_USER_MESSAGE = (
@@ -120,7 +127,7 @@ for rid, cond, thr, reason in _R:
 ALGORITHM = {
     "summary": "Deterministic. The model reports findings only; this engine computes every grade. Same input => same output.",
     "steps": [
-        "1. Run retake_rules (except range_too_wide). The not_a_card rule runs first, before photo-quality, borderless, or centering checks: if is_trading_card is missing, false, or has confidence below 0.80, return {status:'retake', reasons:['not_a_card']} with no grade, no subgrades, and no range. Boundary is inclusive (value true and confidence >= 0.80 may grade). Any other hit => {status:'retake', reasons:[...]}; no grade.",
+        "1. CV pre-checks first (cv_prechecks, before any Gemini call). If findings.precheck is missing, return {status:'retake', reasons:['precheck_missing']} with no grade, subgrades, or range (fail closed). Otherwise run checks in order card_like, screen_moire, holder_plastic; the first failure returns only that check's reason_id. skip_vision_call_on_fail is true. Then the is_trading_card gate: if is_trading_card is missing, false, or has confidence below 0.80, return reasons:['not_a_card'] with no grade, subgrades, or range (inclusive: value true and confidence >= 0.80 may grade). Then the remaining retake_rules (photo-quality, borderless, centering; except range_too_wide, which is checked after the grade is computed). Any other hit => {status:'retake', reasons:[...]}; no grade.",
         "2. flags.alteration_suspected.value with confidence >= 0.80 => {status:'cannot_grade'}; no numeric grade, no N-code/AA asserted.",
         "3. Face centering = max(lr, tb) per face.",
         "4. Per attribute (centering, corners, edges, surface, cut), cap = the highest step in list order whose block passes (step 1 always passes as the floor). If centering is not_measurable (design_borderless true at confidence >= 0.90), omit centering from the cap set — do not treat it as passing 50/50.",

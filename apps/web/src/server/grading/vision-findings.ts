@@ -1,4 +1,4 @@
-import type { AxisFinding, GradeFindings, PhotoQualityImage } from "@tencheck/shared";
+import type { AxisFinding, FindingsPrecheck, GradeFindings, PhotoQualityImage } from "@tencheck/shared";
 import type { CardVisionOk } from "./cv/card-vision";
 
 function axisFinding(axis: { larger_percent: number | null; confidence: number }, longSide: number): AxisFinding {
@@ -25,12 +25,14 @@ function emptyAxis(): AxisFinding {
 
 /**
  * CV-only findings. Corners/edges/surface/cut/flags wait for Gemini; nothing is seeded as clean.
- * is_trading_card is intentionally omitted — missing means a not_a_card retake, never a default true.
+ * is_trading_card is omitted (missing → not_a_card). precheck is CV-only and is never
+ * defaulted to a passing block; omit it only when measurements were uncomputable.
  */
 export function findingsFromVision(
   front: CardVisionOk,
   back: CardVisionOk | null,
   cardCategory: string | null = null,
+  precheck?: FindingsPrecheck,
 ): GradeFindings {
   const long = Math.max(front.photo.card_long_side_px, back?.photo.card_long_side_px ?? 0);
   const photos: PhotoQualityImage[] = [front.photo];
@@ -53,10 +55,15 @@ export function findingsFromVision(
       alteration_suspected: { value: false, confidence: 0 },
     },
     photo_quality: photos,
+    ...(precheck ? { precheck } : {}),
   };
 }
 
-export function emptyVisionFindings(photos: PhotoQualityImage[], cardCategory: string | null): GradeFindings {
+export function emptyVisionFindings(
+  photos: PhotoQualityImage[],
+  cardCategory: string | null,
+  precheck?: FindingsPrecheck,
+): GradeFindings {
   return {
     centering: {
       front_lr: emptyAxis(),
@@ -75,5 +82,6 @@ export function emptyVisionFindings(photos: PhotoQualityImage[], cardCategory: s
       alteration_suspected: { value: false, confidence: 0 },
     },
     photo_quality: photos,
+    ...(precheck ? { precheck } : {}),
   };
 }

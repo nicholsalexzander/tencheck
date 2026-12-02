@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { PASSING_PRECHECK } from "./cv-prechecks";
 import {
   collectGradeLikePaths,
   defaultFindings,
@@ -25,6 +26,10 @@ describe("defaultFindings", () => {
 
   it("defaults real-card fixtures to is_trading_card true at 0.95", () => {
     expect(defaultFindings().is_trading_card).toEqual({ value: true, confidence: 0.95 });
+  });
+
+  it("includes PASSING_PRECHECK so goldens stay 10s; missing is not a default pass", () => {
+    expect(defaultFindings().precheck).toEqual(PASSING_PRECHECK);
   });
 });
 

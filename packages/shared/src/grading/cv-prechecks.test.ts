@@ -2,92 +2,90 @@ import { describe, expect, it } from "vitest";
 import {
   CV_PRECHECK_MUST_NOT_REJECT,
   CV_PRECHECK_REASON_IDS,
-  PLACEHOLDER_CV_PRECHECKS,
-  compareCvPrecheck,
-  cvPrecheckReasons,
+  PASSING_PRECHECK,
   cvPrecheckUserMessage,
+  firstFailingReason,
   parseCvPrechecks,
-  type CvPrecheckMeasurements,
 } from "./cv-prechecks";
 import { GRADE_RULES, cvPrechecks, retakeUserMessage } from "./grade-rules";
 
-const SAMPLE: CvPrecheckMeasurements = {
-  chroma_std: 20,
-  luma_std: 20,
-  print_energy: 0.4,
-  card_like_score: 0.5,
-  fft_peak_ratio: 4,
-  subpixel_stripe_score: 0.2,
-  screen_score: 0.2,
-  nested_outline_score: 0.1,
-  specular_ring_score: 0.1,
-  holder_score: 0.1,
-};
-
-describe("cv_prechecks plumbing", () => {
-  it("uses the in-code placeholder until grade-rules.json grows a cv_prechecks section", () => {
-    const fromFile = (GRADE_RULES as { cv_prechecks?: unknown }).cv_prechecks;
+describe("cv_prechecks from grade-rules.json", () => {
+  it("types skip_vision_call_on_fail, order, normalization, policy, input, missing_block, checks, must_not_reject", () => {
     const cfg = cvPrechecks();
-    if (fromFile == null) {
-      expect(cfg.placeholder).toBe(true);
-      expect(cfg).toEqual(PLACEHOLDER_CV_PRECHECKS);
-      expect(cfg.checks.not_card_like.threshold).toBe(0);
-      expect(cfg.checks.screen_detected.threshold).toBeGreaterThan(1);
-      expect(cfg.checks.holder_detected.threshold).toBeGreaterThan(1);
-    } else {
-      expect(cfg.placeholder).toBe(false);
-      expect(cfg.checks.not_card_like.reason_id).toBeTruthy();
-    }
-    expect(cfg.must_not_reject).toEqual([...CV_PRECHECK_MUST_NOT_REJECT]);
-    expect(CV_PRECHECK_REASON_IDS).toEqual(["not_card_like", "screen_detected", "holder_detected"]);
-  });
-
-  it("placeholder thresholds never reject a typical printed-card measurement", () => {
-    expect(cvPrecheckReasons(SAMPLE, PLACEHOLDER_CV_PRECHECKS)).toEqual([]);
-    expect(cvPrecheckReasons({ ...SAMPLE, card_like_score: 0 }, PLACEHOLDER_CV_PRECHECKS)).toEqual([]);
-    expect(cvPrecheckReasons({ ...SAMPLE, screen_score: 1, holder_score: 1 }, PLACEHOLDER_CV_PRECHECKS)).toEqual([]);
-  });
-
-  it("reads reason ids, user messages and thresholds from JSON-shaped cv_prechecks", () => {
-    const parsed = parseCvPrechecks({
-      placeholder: false,
-      must_not_reject: ["holo_foil", "tilt"],
-      checks: {
-        not_card_like: {
-          reason_id: "not_card_like",
-          user_message: "Not a card.",
-          min_card_like_score: 0.25,
-          reject_when: "card_like_score < min_card_like_score",
-        },
-        screen_detected: {
-          user_message: "That is a screen.",
-          screen_score_threshold: 0.4,
-        },
-        holder_detected: {
-          user_message: "Take it out of the holder.",
-          threshold: 0.35,
-          reject_if: "holder_score >= threshold",
-        },
-      },
+    expect(cfg.skip_vision_call_on_fail).toBe(true);
+    expect(cfg.order).toEqual(["card_like", "screen_moire", "holder_plastic"]);
+    expect(cfg.normalization.long_edge_px).toBe(512);
+    expect(cfg.normalization.luma_weights).toEqual([0.299, 0.587, 0.114]);
+    expect(cfg.normalization.card_mm).toEqual({ width: 63.5, height: 88.9 });
+    expect(cfg.input.path).toBe("findings.precheck");
+    expect(cfg.input.fields?.card_like).toEqual(["quad_detected", "aspect_error_pct", "print_energy", "colorfulness"]);
+    expect(cfg.missing_block.reason_id).toBe("precheck_missing");
+    expect(cfg.missing_block.user_message).toBeTruthy();
+    expect(cfg.policy.toLowerCase()).toMatch(/false reject of a real card is worse/);
+    const byId = Object.fromEntries(cfg.checks.map((c) => [c.id, c]));
+    expect(byId.card_like?.reason_id).toBe("precheck_not_card_like");
+    expect(byId.screen_moire?.reason_id).toBe("precheck_screen");
+    expect(byId.holder_plastic?.reason_id).toBe("precheck_holder");
+    expect(byId.screen_moire?.threshold).toBe(0.06);
+    expect(byId.screen_moire?.direction).toBe("greater_than");
+    expect(byId.holder_plastic?.threshold).toBe(2);
+    expect(byId.card_like?.threshold).toEqual({
+      aspect_error_pct_max: 20,
+      print_energy_min: 1.5,
+      colorfulness_min: 3,
     });
-    expect(parsed.placeholder).toBe(false);
-    expect(parsed.must_not_reject).toEqual(["holo_foil", "tilt"]);
-    expect(parsed.checks.not_card_like.threshold).toBe(0.25);
-    expect(parsed.checks.not_card_like.op).toBe("lt");
-    expect(parsed.checks.screen_detected.threshold).toBe(0.4);
-    expect(parsed.checks.screen_detected.op).toBe("gte");
-    expect(parsed.checks.holder_detected.threshold).toBe(0.35);
-    expect(cvPrecheckReasons({ ...SAMPLE, card_like_score: 0.1 }, parsed)).toEqual(["not_card_like"]);
-    expect(cvPrecheckReasons({ ...SAMPLE, screen_score: 0.5 }, parsed)).toEqual(["screen_detected"]);
-    expect(cvPrecheckReasons({ ...SAMPLE, holder_score: 0.4 }, parsed)).toEqual(["holder_detected"]);
-    expect(cvPrecheckUserMessage(["screen_detected"], parsed)).toBe("That is a screen.");
+    expect(byId.card_like?.user_message).toMatch(/trading card/);
+    expect(byId.card_like?.user_message).not.toMatch(/PSA/i);
+    expect(cfg.must_not_reject.map((x) => x.case)).toEqual([...CV_PRECHECK_MUST_NOT_REJECT]);
+    expect(CV_PRECHECK_REASON_IDS).toEqual([
+      "precheck_not_card_like",
+      "precheck_screen",
+      "precheck_holder",
+      "precheck_missing",
+    ]);
+    expect(GRADE_RULES.cv_prechecks).toBeTruthy();
   });
 
-  it("prefers cv_precheck user_message over not_a_card in retakeUserMessage", () => {
-    expect(retakeUserMessage(["not_a_card", "screen_detected"])).toBe(
-      PLACEHOLDER_CV_PRECHECKS.checks.screen_detected.user_message,
+  it("does not strip user_message", () => {
+    const parsed = parseCvPrechecks(GRADE_RULES.cv_prechecks);
+    for (const c of parsed.checks) {
+      expect(c.user_message.length).toBeGreaterThan(10);
+    }
+    expect(parsed.missing_block.user_message.length).toBeGreaterThan(10);
+  });
+
+  it("first_failing_reason order matches Python", () => {
+    const rules = { cv_prechecks: cvPrechecks() };
+    const pre = {
+      card_like: { quad_detected: false, aspect_error_pct: 50, print_energy: 0, colorfulness: 0 },
+      screen_moire: { grid_score: 0.5 },
+      holder_plastic: {
+        rigid_outer_edge: true,
+        double_outline: true,
+        edge_specular_bands: true,
+        slab_label: false,
+        signal_count: 3,
+      },
+    };
+    expect(firstFailingReason(pre, rules)).toBe("precheck_not_card_like");
+    pre.card_like = { ...PASSING_PRECHECK.card_like };
+    expect(firstFailingReason(pre, rules)).toBe("precheck_screen");
+    pre.screen_moire = { grid_score: 0.01 };
+    expect(firstFailingReason(pre, rules)).toBe("precheck_holder");
+    expect(firstFailingReason(null, rules)).toBe("precheck_missing");
+    expect(firstFailingReason(undefined, rules)).toBe("precheck_missing");
+    expect(firstFailingReason(PASSING_PRECHECK, rules)).toBeNull();
+  });
+
+  it("exposes JSON user_message for each reason_id", () => {
+    const cfg = cvPrechecks();
+    expect(cvPrecheckUserMessage(["precheck_screen"], cfg)).toBe(
+      cfg.checks.find((c) => c.id === "screen_moire")?.user_message,
     );
-    expect(compareCvPrecheck(0.2, "lt", 0.3)).toBe(true);
-    expect(compareCvPrecheck(0.2, "gte", 0.3)).toBe(false);
+    expect(retakeUserMessage(["precheck_not_card_like"])).toBe(
+      cfg.checks.find((c) => c.id === "card_like")?.user_message,
+    );
+    expect(retakeUserMessage(["precheck_missing"])).toBe(cfg.missing_block.user_message);
+    expect(retakeUserMessage(["precheck_holder"])).not.toMatch(/PSA/i);
   });
 });

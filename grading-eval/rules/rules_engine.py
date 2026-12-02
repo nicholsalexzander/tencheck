@@ -3,6 +3,7 @@
 The language model never chooses a grade; this function does, deterministically.
 TenCheck Engineer may port this to TypeScript; test_grade_rules.py pins its behaviour."""
 import copy, json, os
+from rules_precheck import first_failing_reason
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -212,7 +213,11 @@ class Engine:
 
     def retake_reasons(self, findings):
         R, out = {x["id"]: x["threshold"] for x in self.r["retake_rules"]}, []
-        # Identity gate first: before photo-quality, borderless, and centering checks.
+        # 1. CV pre-checks first, before Gemini / is_trading_card / photo-quality.
+        pre_reason = first_failing_reason(findings.get("precheck"), self.r)
+        if pre_reason:
+            return [pre_reason]
+        # 2. is_trading_card gate, then photo-quality, borderless, and centering.
         if not self._is_confirmed_trading_card(findings):
             return ["not_a_card"]
         imgs = {p["face"]: p for p in findings.get("photo_quality", [])}

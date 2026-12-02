@@ -1,9 +1,9 @@
 import { z } from "zod";
 import rawRules from "./grade-rules.json";
 import {
-  CV_PRECHECK_REASON_IDS,
-  parseCvPrechecks,
   cvPrecheckUserMessage,
+  isCvPrecheckReason,
+  parseCvPrechecks,
   type CvPrechecks,
 } from "./cv-prechecks";
 
@@ -242,6 +242,7 @@ export const gradeRulesFileSchema = z
         cut: z.unknown().optional(),
         flags: z.unknown().optional(),
         photo_quality: z.unknown().optional(),
+        precheck: z.unknown().optional(),
       })
       .passthrough(),
     retake_rules: z.array(retakeRuleSchema).min(1),
@@ -264,7 +265,7 @@ export const gradeRulesFileSchema = z
       })
       .passthrough(),
     disclaimer: z.string(),
-    cv_prechecks: z.unknown().optional(),
+    cv_prechecks: z.unknown(),
   })
   .passthrough();
 
@@ -290,6 +291,7 @@ export function parseGradeRules(input: unknown): GradeRulesFile {
   ) {
     throw new Error("CGC Perfect 10 must not be assignable");
   }
+  parseCvPrechecks(parsed.cv_prechecks);
   return parsed;
 }
 
@@ -314,9 +316,9 @@ export function notACardUserMessage(rules: GradeRulesFile = GRADE_RULES): string
   return retakeRule(rules, "not_a_card")?.user_message ?? "";
 }
 
-/** `grade-rules.json` `cv_prechecks`, or the in-code maximally-permissive placeholder. */
+/** Typed `grade-rules.json` `cv_prechecks`. Throws if the section is missing or malformed. */
 export function cvPrechecks(rules: GradeRulesFile = GRADE_RULES): CvPrechecks {
-  return parseCvPrechecks((rules as GradeRulesFile & { cv_prechecks?: unknown }).cv_prechecks);
+  return parseCvPrechecks(rules.cv_prechecks);
 }
 
 /** Copy for a retake: CV pre-check and not_a_card use JSON user_message; other retakes keep the fallback. */
@@ -331,7 +333,7 @@ export function retakeUserMessage(
     const msg = notACardUserMessage(rules);
     if (msg) return msg;
   }
-  if (reasons?.some((id) => (CV_PRECHECK_REASON_IDS as readonly string[]).includes(id))) {
+  if (reasons?.some((id) => isCvPrecheckReason(id))) {
     const fromRules = reasons
       .map((id) => retakeRule(rules, id)?.user_message)
       .find((m) => m && m.trim());
@@ -356,10 +358,23 @@ export function isConfirmedTradingCard(
   return card.confidence >= threshold;
 }
 
+type ProvenanceBlob = { status?: string; interpretation?: boolean; source_url?: string; checked_date?: string };
+
 export function* provenanceObjects(
   rules: GradeRulesFile,
-): Generator<[string, { status?: string; interpretation?: boolean; source_url?: string; checked_date?: string }]> {
+): Generator<[string, ProvenanceBlob]> {
   yield ["findings_schema.severity_scale", rules.findings_schema.severity_scale];
+  const cv = rules.cv_prechecks as {
+    missing_block?: ProvenanceBlob;
+    checks?: Array<ProvenanceBlob & { id?: string }>;
+  } & ProvenanceBlob;
+  if (cv && typeof cv === "object") {
+    yield ["cv_prechecks", cv];
+    if (cv.missing_block) yield ["cv_prechecks.missing_block", cv.missing_block];
+    for (const c of cv.checks ?? []) {
+      yield [`cv_prechecks.checks.${c.id ?? "?"}`, c];
+    }
+  }
   for (const r of rules.retake_rules) yield [`retake_rules.${r.id}`, r];
   yield ["algorithm.range", rules.algorithm.range];
   yield ["algorithm.confidence", rules.algorithm.confidence as { status?: string; interpretation?: boolean; source_url?: string; checked_date?: string }];

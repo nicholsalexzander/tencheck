@@ -9,20 +9,21 @@
  * and the pipeline match OpenCV so a later swap onto opencv-wasm is localized
  * to this folder.
  */
+import { createHash } from "node:crypto";
 import {
   GRADE_RULES,
   axisFromBorders,
-  cvPrecheckReasonsForFaces,
+  combinePrechecks,
   cvPrechecks,
+  firstFailingReason,
   ratioFromLargerPercent,
   retakeRule,
   type AxisMeasurement,
-  type CvPrecheckMeasurements,
-  type CvPrechecks,
+  type FindingsPrecheck,
   type PhotoQualityImage,
 } from "@tencheck/shared";
 import { decodeImage, encodePng, lumaAt, toGray, type Raster } from "./image";
-import { measureCvPrechecks } from "./prechecks";
+import { failClosedPrecheck, measureFindingsPrecheck } from "./prechecks";
 
 export type Point = { x: number; y: number };
 
@@ -47,13 +48,17 @@ export type CardVisionOk = {
   photo: PhotoQualityImage;
   centering: { lr: AxisMeasurement; tb: AxisMeasurement };
   crops: RegionCrop[];
-  cvPrecheck: CvPrecheckMeasurements;
+  precheck: FindingsPrecheck;
 };
 
 export type CardVisionRetake = {
   ok: false;
   reason: string;
   photo: PhotoQualityImage;
+  /** Decode/inspect threw — omit findings.precheck (fail closed as precheck_missing). */
+  uncomputable?: boolean;
+  /** No outline: measurements are fail-closed (quad_detected false). */
+  precheck?: FindingsPrecheck;
 };
 
 export type CardVisionResult = CardVisionOk | CardVisionRetake;
@@ -107,7 +112,7 @@ function reasonOf(id: string, fallback: string): string {
 
 const SHAPE_RETAKE_IDS = ["quad", "aspect", "framing", "occlusion"] as const;
 
-/** CV identity/shape gates that fire before Gemini is called. */
+/** Tight photo-quality shape gates. Used later in the engine, not as card_like. */
 export function photoShapeRetakeReasons(photo: PhotoQualityImage): string[] {
   const out: string[] = [];
   if (!photo.quad_detected || photo.quad_fit_residual_px > retakeNum("quad")) out.push("quad");
@@ -121,15 +126,27 @@ export function visionShapeFailed(result: CardVisionResult): boolean {
   return !result.ok || photoShapeRetakeReasons(result.photo).length > 0;
 }
 
-export function visionCvPrecheckReasons(
+/** Combined findings.precheck from faces. Undefined only when every inspect is uncomputable. */
+export function visionPrecheckBlock(
   front: CardVisionResult,
   back: CardVisionResult | null,
-  config: CvPrechecks = cvPrechecks(),
-): string[] {
-  return cvPrecheckReasonsForFaces(
-    [front.ok ? front.cvPrecheck : null, back?.ok ? back.cvPrecheck : null],
-    config,
-  );
+): FindingsPrecheck | undefined {
+  const faces = back ? [front, back] : [front];
+  if (faces.every((f) => !f.ok && f.uncomputable)) return undefined;
+  const blocks: FindingsPrecheck[] = [];
+  for (const f of faces) {
+    if (f.ok) blocks.push(f.precheck);
+    else if (f.precheck) blocks.push(f.precheck);
+  }
+  if (!blocks.length) return failClosedPrecheck();
+  return combinePrechecks(blocks);
+}
+
+export function visionPrecheckReason(
+  front: CardVisionResult,
+  back: CardVisionResult | null,
+): string | null {
+  return firstFailingReason(visionPrecheckBlock(front, back), { cv_prechecks: cvPrechecks() });
 }
 
 export { SHAPE_RETAKE_IDS };
@@ -787,7 +804,27 @@ export function makeCrops(warped: Raster, face: "front" | "back"): RegionCrop[] 
   });
 }
 
+const INSPECT_CACHE_MAX = 32;
+const inspectCache = new Map<string, CardVisionResult>();
+
+function inspectCacheKey(buf: Buffer, face: string): string {
+  return `${face}:${createHash("sha256").update(buf).digest("hex")}`;
+}
+
 export function inspectCardImage(buf: Buffer, face: "front" | "back" = "front"): CardVisionResult {
+  const key = inspectCacheKey(buf, face);
+  const hit = inspectCache.get(key);
+  if (hit) return hit;
+  const result = inspectCardImageUncached(buf, face);
+  if (inspectCache.size >= INSPECT_CACHE_MAX) {
+    const oldest = inspectCache.keys().next().value;
+    if (oldest !== undefined) inspectCache.delete(oldest);
+  }
+  inspectCache.set(key, result);
+  return result;
+}
+
+function inspectCardImageUncached(buf: Buffer, face: "front" | "back"): CardVisionResult {
   const raster = decodeImage(buf);
   const { width: canonicalWidth, height: canonicalHeight } = canonicalSize();
   const bg = backgroundLuma(raster);
@@ -797,6 +834,7 @@ export function inspectCardImage(buf: Buffer, face: "front" | "back" = "front"):
       ok: false,
       reason: reasonOf("quad", "Card outline must be found to rectify and measure."),
       photo: emptyPhoto(face, { card_long_side_px: Math.max(raster.width, raster.height) }),
+      precheck: failClosedPrecheck(),
     };
   }
   const cardW = box.maxX - box.minX + 1;
@@ -850,7 +888,14 @@ export function inspectCardImage(buf: Buffer, face: "front" | "back" = "front"):
     occlusion,
   };
   const centering = measureCentering(warped);
-  const cvPrecheck = measureCvPrechecks(warped, raster, box);
+  const precheck = measureFindingsPrecheck({
+    cardRegion: warped,
+    source: raster,
+    quad: fittedQuad,
+    quadWidth: outline?.width ?? cardW,
+    quadHeight: outline?.height ?? cardH,
+    quadDetected: true,
+  });
   return {
     ok: true,
     warped,
@@ -859,7 +904,7 @@ export function inspectCardImage(buf: Buffer, face: "front" | "back" = "front"):
     photo,
     centering,
     crops,
-    cvPrecheck,
+    precheck,
   };
 }
 
@@ -871,6 +916,7 @@ export function inspectCardImageSafe(buf: Buffer, face: "front" | "back"): CardV
       ok: false,
       reason: reasonOf("quad", "Card outline must be found to rectify and measure."),
       photo: emptyPhoto(face),
+      uncomputable: true,
     };
   }
 }

@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { GRADE_RULES, parseGradeRules } from "./grade-rules";
+import { FAIL_CLOSED_PRECHECK, PASSING_PRECHECK } from "./cv-prechecks";
 import { defaultFindings, passingPhoto, type GradeFindings } from "./findings";
 import { RULES_ENGINE, evaluateFindings, estimateFromEngine } from "./engine";
 import { provenanceObjects } from "./grade-rules";
@@ -127,6 +128,7 @@ describe("grade-rules.json 1.0.0", () => {
       "graders",
       "algorithm",
       "disclaimer",
+      "cv_prechecks",
     ]) {
       expect(k in GRADE_RULES).toBe(true);
     }
@@ -1155,6 +1157,117 @@ describe("not-a-card identity gate", () => {
     expect(G("psa", f).label).toMatch(/^GEM-MT 10/);
     expect(G("cgc", f).label).toMatch(/^Pristine 10/);
     expect(G("sgc", f).label).toMatch(/^10 PRI/);
+  });
+});
+
+describe("CV pre-checks first", () => {
+  const cvMsg = (id: string) => {
+    const cfg = GRADE_RULES.cv_prechecks as { checks: Array<{ reason_id: string; user_message: string }>; missing_block: { user_message: string } };
+    if (id === "precheck_missing") return cfg.missing_block.user_message;
+    return cfg.checks.find((c) => c.reason_id === id)?.user_message ?? "";
+  };
+
+  function assertOnly(f: GradeFindings, reason: string) {
+    for (const grader of ["psa", "cgc", "sgc"] as const) {
+      const out = G(grader, f);
+      expect(out.status, grader).toBe("retake");
+      expect(out.reasons, grader).toEqual([reason]);
+      expect(out).not.toHaveProperty("grade");
+      expect(out).not.toHaveProperty("range");
+    }
+  }
+
+  it("missing precheck block fails closed as precheck_missing", () => {
+    const f = clean();
+    delete f.precheck;
+    assertOnly(f, "precheck_missing");
+  });
+
+  it("card_like fail is the only reason even if later gates would fire", () => {
+    const f = clean();
+    f.precheck = {
+      ...PASSING_PRECHECK,
+      card_like: { quad_detected: false, aspect_error_pct: 40, print_energy: 0, colorfulness: 0 },
+    };
+    f.is_trading_card = { value: false, confidence: 0.99 };
+    f.photo_quality.pop();
+    assertOnly(f, "precheck_not_card_like");
+  });
+
+  it("screen and holder fails are exclusive, glare-only does not fail, 0.06 still passes", () => {
+    const screen = clean();
+    screen.precheck = { ...PASSING_PRECHECK, screen_moire: { grid_score: 0.2 } };
+    screen.is_trading_card = { value: false, confidence: 0.99 };
+    assertOnly(screen, "precheck_screen");
+
+    const holder = clean();
+    holder.precheck = {
+      ...PASSING_PRECHECK,
+      holder_plastic: {
+        rigid_outer_edge: true,
+        double_outline: true,
+        edge_specular_bands: false,
+        slab_label: false,
+        signal_count: 2,
+      },
+    };
+    holder.is_trading_card = { value: false, confidence: 0.99 };
+    assertOnly(holder, "precheck_holder");
+
+    const glare = clean();
+    glare.precheck = {
+      ...PASSING_PRECHECK,
+      holder_plastic: {
+        rigid_outer_edge: false,
+        double_outline: false,
+        edge_specular_bands: true,
+        slab_label: false,
+        signal_count: 1,
+      },
+    };
+    expect(G("psa", glare).status).toBe("graded");
+
+    const edge = clean();
+    edge.precheck = { ...PASSING_PRECHECK, screen_moire: { grid_score: 0.06 } };
+    expect(G("psa", edge).status).toBe("graded");
+    edge.precheck = { ...PASSING_PRECHECK, screen_moire: { grid_score: 0.0600001 } };
+    assertOnly(edge, "precheck_screen");
+  });
+
+  it("precheck then not_a_card then photo quality; goldens still 10", () => {
+    const identity = clean();
+    identity.is_trading_card = { value: false, confidence: 0.99 };
+    identity.photo_quality.pop();
+    assertOnly(identity, "not_a_card");
+
+    const blur = clean();
+    blur.photo_quality[0]!.blur_laplacian_var = 1;
+    const out = G("psa", blur);
+    expect(out.status).toBe("retake");
+    expect(out.reasons).toContain("blur_global");
+    expect(out.reasons).not.toContain("precheck_not_card_like");
+    expect(out.reasons).not.toContain("not_a_card");
+
+    expect(G("psa", clean()).grade).toBe(10);
+    expect(clean().precheck).toEqual(PASSING_PRECHECK);
+    expect(FAIL_CLOSED_PRECHECK.card_like.quad_detected).toBe(false);
+  });
+
+  it("estimateFromEngine uses the JSON precheck user_message", () => {
+    const f = clean();
+    f.precheck = { ...PASSING_PRECHECK, screen_moire: { grid_score: 0.2 } };
+    const result = evaluateFindings(f);
+    const est = estimateFromEngine({
+      findings: f,
+      result,
+      grader: "PSA",
+      cardName: "Screen",
+      cardCategory: "sports",
+    });
+    expect(est.retake_reasons).toEqual(["precheck_screen"]);
+    expect(est.photo_quality.summary).toBe(cvMsg("precheck_screen"));
+    expect(est.photo_quality.summary).not.toMatch(/PSA/i);
+    expect(est.grade_range).toBeUndefined();
   });
 });
 

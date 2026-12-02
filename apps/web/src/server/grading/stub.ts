@@ -4,27 +4,21 @@ import {
   cvPrechecks,
   estimateFromEngine,
   evaluateFindings,
+  firstFailingReason,
   gradeWithStub,
-  type CvPrechecks,
   type GradeFindings,
   type PhotoQualityImage,
 } from "@tencheck/shared";
-import { inspectCardImageSafe, visionCvPrecheckReasons, visionShapeFailed } from "./cv/card-vision";
+import { inspectCardImageSafe, visionPrecheckBlock } from "./cv/card-vision";
 import type { GradeInput, GradeOutput, GradingProvider } from "./provider";
 import { emptyVisionFindings, findingsFromVision } from "./vision-findings";
 
-export type StubGradingOptions = {
-  cvPrechecks?: CvPrechecks;
-};
-
 /**
- * Preview stub. Runs the same CV shape gates and cv_prechecks as hybrid first
- * so a non-card never receives a sample grade.
+ * Preview stub. Same flow as hybrid: CV pre-checks first, then the stub
+ * stand-in for Gemini, then identity and photo-quality.
  */
 export class StubGradingProvider implements GradingProvider {
   readonly id = "stub" as const;
-
-  constructor(private readonly opts: StubGradingOptions = {}) {}
 
   async grade(input: GradeInput): Promise<GradeOutput> {
     const front = inspectCardImageSafe(input.front, "front");
@@ -32,17 +26,14 @@ export class StubGradingProvider implements GradingProvider {
     const photos: PhotoQualityImage[] = [front.photo];
     if (back) photos.push(back.photo);
 
-    const precheckCfg = this.opts.cvPrechecks ?? cvPrechecks();
-    const precheckReasons = visionShapeFailed(front) || (back != null && visionShapeFailed(back))
-      ? []
-      : visionCvPrecheckReasons(front, back, precheckCfg);
-
-    if (visionShapeFailed(front) || (back != null && visionShapeFailed(back)) || precheckReasons.length) {
+    const precheck = visionPrecheckBlock(front, back);
+    const preReason = firstFailingReason(precheck, { cv_prechecks: cvPrechecks() });
+    if (preReason) {
       const findings: GradeFindings = front.ok
-        ? { ...findingsFromVision(front, back?.ok ? back : null, input.cardCategory), photo_quality: photos }
-        : emptyVisionFindings(photos, input.cardCategory);
+        ? { ...findingsFromVision(front, back?.ok ? back : null, input.cardCategory, precheck), photo_quality: photos }
+        : emptyVisionFindings(photos, input.cardCategory, precheck);
       const grader = input.grader ?? "PSA";
-      const result = evaluateFindings(findings, GRADE_RULES, precheckReasons, grader);
+      const result = evaluateFindings(findings, GRADE_RULES, [], grader);
       const estimate = estimateFromEngine({
         findings,
         result,

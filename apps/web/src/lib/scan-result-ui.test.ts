@@ -61,9 +61,11 @@ describe("not_a_card retake copy", () => {
     expect(retakeUserMessage(["blur_global"], undefined, "Photo quality is not good enough for a grade.")).toMatch(
       /Photo quality/,
     );
-    expect(retakeUserMessage(["screen_detected"])).toMatch(/screen/i);
-    expect(retakeUserMessage(["holder_detected"])).toMatch(/toploader|slab|sleeve/i);
-    expect(retakeUserMessage(["not_card_like"])).toMatch(/printed trading card/i);
+    expect(retakeUserMessage(["precheck_screen"])).toMatch(/screen/i);
+    expect(retakeUserMessage(["precheck_holder"])).toMatch(/toploader|slab/i);
+    expect(retakeUserMessage(["precheck_not_card_like"])).toMatch(/trading card/i);
+    expect(retakeUserMessage(["precheck_missing"])).toMatch(/check the photo/i);
+    expect(retakeUserMessage(["precheck_screen"])).not.toMatch(/PSA/i);
   });
 });
 

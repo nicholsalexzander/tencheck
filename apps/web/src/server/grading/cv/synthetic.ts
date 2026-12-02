@@ -1,11 +1,21 @@
 import { PNG } from "pngjs";
-import type { CvPrecheckMustNotReject } from "@tencheck/shared";
+
+/** Image fixtures for the JSON must_not_reject cases (names are the short local aliases). */
+export type SyntheticMustNotReject =
+  | "holo_foil"
+  | "borderless_full_art"
+  | "dark_border"
+  | "glare"
+  | "tilt"
+  | "cream_vintage"
+  | "etched_foil";
 
 export type SyntheticCardVariant =
   | "standard"
-  | CvPrecheckMustNotReject
+  | SyntheticMustNotReject
   | "reject_not_card_like"
   | "reject_screen"
+  | "reject_screen_grid"
   | "reject_holder";
 
 export type SyntheticCardOpts = {
@@ -42,7 +52,7 @@ const CARD_W = Math.round((CARD_H * CARD_MM.w) / CARD_MM.h);
 
 export const PHYSICAL_CARD_PX = { width: CARD_W, height: CARD_H };
 
-export const MUST_NOT_REJECT_VARIANTS: CvPrecheckMustNotReject[] = [
+export const MUST_NOT_REJECT_VARIANTS: SyntheticMustNotReject[] = [
   "holo_foil",
   "borderless_full_art",
   "dark_border",
@@ -190,9 +200,17 @@ function printColor(
     if (t === 1) return [20, 230, 20];
     return [20, 20, 230];
   }
+  if (variant === "reject_screen_grid") {
+    const z =
+      128 +
+      40 * Math.sin((2 * Math.PI * 18 * lx) / 512) +
+      40 * Math.sin((2 * Math.PI * 18 * ly) / 512);
+    const v = Math.max(0, Math.min(255, z));
+    return [v, v, v];
+  }
   if (variant === "holo_foil") {
     const sparkle = hash32(Math.floor(lx), Math.floor(ly), 7) % 19 === 0;
-    const hatch = Math.floor(lx) % 9 === 0 || Math.floor(ly) % 6 === 0;
+    const hatch = hash32(Math.floor(lx / 11), Math.floor(ly / 13), 4) % 11 === 0;
     if (sparkle) {
       const h = hash32(Math.floor(lx), Math.floor(ly), 99) % 360;
       const a = (h / 60) % 6;
@@ -221,19 +239,21 @@ function printColor(
   if (variant === "etched_foil") {
     const etch = (Math.floor(lx) + Math.floor(ly)) % 11 < 2;
     if (etch) return [210, 214, 220];
-    const hatch = Math.floor(lx) % 9 === 0 || Math.floor(ly) % 6 === 0;
+    const grain = (hash32(Math.floor(lx), Math.floor(ly), 11) % 31) - 15;
     return [
-      Math.min(255, print[0] + (hatch ? 36 : 0)),
-      Math.min(255, print[1] + (hatch ? 36 : 0)),
-      Math.min(255, print[2] + (hatch ? 36 : 0)),
+      Math.min(255, Math.max(0, print[0] + grain)),
+      Math.min(255, Math.max(0, print[1] + grain)),
+      Math.min(255, Math.max(0, print[2] + grain)),
     ];
   }
-  const hatch = Math.floor(lx) % 9 === 0 || Math.floor(ly) % 6 === 0;
+  // Irregular ink blobs plus unstructured grain — not a periodic 2D ruling.
+  const blob = hash32(Math.floor(lx / 17), Math.floor(ly / 13), 5) % 6 === 0;
   const boost = variant === "cream_vintage" ? 28 : 48;
+  const grain = (hash32(Math.floor(lx), Math.floor(ly), 11) % 31) - 15;
   return [
-    Math.min(255, print[0] + (hatch ? boost : 0)),
-    Math.min(255, print[1] + (hatch ? boost : 0)),
-    Math.min(255, print[2] + (hatch ? boost : 0)),
+    Math.min(255, Math.max(0, print[0] + (blob ? boost : 0) + grain)),
+    Math.min(255, Math.max(0, print[1] + (blob ? Math.round(boost * 0.6) : 0) + grain)),
+    Math.min(255, Math.max(0, print[2] + (blob ? Math.round(boost * 0.3) : 0) + grain)),
   ];
 }
 
@@ -245,28 +265,20 @@ function paintHolderFrame(
   rotateDeg: number,
 ): void {
   if (rotateDeg) return;
-  const outer = 22;
-  const spec = 3;
-  const x0 = margin - outer;
-  const y0 = margin - outer;
-  const x1 = width - margin + outer;
-  const y1 = height - margin + outer;
-  const cx0 = margin - spec;
-  const cy0 = margin - spec;
-  const cx1 = width - margin + spec;
-  const cy1 = height - margin + spec;
-  for (let y = Math.max(0, y0); y < Math.min(height, y1); y++) {
-    for (let x = Math.max(0, x0); x < Math.min(width, x1); x++) {
-      const inCard = x >= margin && x < width - margin && y >= margin && y < height - margin;
-      if (inCard) continue;
-      const onOuter =
-        x < x0 + spec || x >= x1 - spec || y < y0 + spec || y >= y1 - spec;
-      const onInner =
-        x >= cx0 && x < cx1 && y >= cy0 && y < cy1;
-      if (onOuter || onInner) setPx(data, width, x, y, 255, 255, 255);
-      else setPx(data, width, x, y, 52, 58, 66);
-    }
-  }
+  const wall = 48;
+  const spec = 20;
+  const ox0 = margin - wall;
+  const oy0 = margin - wall;
+  const ox1 = width - margin + wall;
+  const oy1 = height - margin + wall;
+  fillRect(data, width, ox0, oy0, ox1, oy1, 170, 175, 180);
+  // inner card edge (dark) so CV can fit the card, not the slab
+  fillRect(data, width, margin - 3, margin - 3, width - margin + 3, height - margin + 3, 25, 25, 25);
+  // specular bands on the four holder edges (long thin, not a hotspot)
+  fillRect(data, width, ox0 + 2, oy0 + 2, ox1 - 2, oy0 + 2 + spec, 255, 255, 255);
+  fillRect(data, width, ox0 + 2, oy1 - 2 - spec, ox1 - 2, oy1 - 2, 255, 255, 255);
+  fillRect(data, width, ox0 + 2, oy0 + 2, ox0 + 2 + spec, oy1 - 2, 255, 255, 255);
+  fillRect(data, width, ox1 - 2 - spec, oy0 + 2, ox1 - 2, oy1 - 2, 255, 255, 255);
 }
 
 /** Deterministic synthetic trading-card PNG for CV and hybrid walkthrough tests. */
@@ -322,14 +334,26 @@ export function syntheticCardPng(opts: SyntheticCardOpts = {}): Buffer {
         if (Math.abs(lx - cardW / 2) > half) continue;
       }
       if (opts.occlude && occludedLocal(lx, ly, cardW, cardH, opts.occlude)) continue;
-      const onPrint =
-        variant === "reject_not_card_like"
-          ? false
-          : lx >= left && lx < cardW - right && ly >= top && ly < cardH - bottom;
+      if (variant === "reject_not_card_like") {
+        setPx(data, width, x, y, 168, 168, 168);
+        continue;
+      }
+      const onPrint = lx >= left && lx < cardW - right && ly >= top && ly < cardH - bottom;
       if (onPrint) {
         const [r, g, b] = printColor(variant, lx, ly, print);
         setPx(data, width, x, y, r, g, b);
-      } else setPx(data, width, x, y, cream[0], cream[1], cream[2]);
+      } else {
+        const grain = (hash32(Math.floor(lx), Math.floor(ly), 13) % 9) - 4;
+        setPx(
+          data,
+          width,
+          x,
+          y,
+          Math.min(255, Math.max(0, cream[0] + grain)),
+          Math.min(255, Math.max(0, cream[1] + grain)),
+          Math.min(255, Math.max(0, cream[2] + grain)),
+        );
+      }
     }
   }
 

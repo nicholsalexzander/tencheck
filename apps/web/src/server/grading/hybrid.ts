@@ -5,12 +5,12 @@ import {
   cvPrechecks,
   estimateFromEngine,
   evaluateFindings,
+  firstFailingReason,
   retakeRule,
-  type CvPrechecks,
   type GradeFindings,
   type PhotoQualityImage,
 } from "@tencheck/shared";
-import { inspectCardImageSafe, visionCvPrecheckReasons, visionShapeFailed, type RegionCrop } from "./cv/card-vision";
+import { inspectCardImageSafe, visionPrecheckBlock, type RegionCrop } from "./cv/card-vision";
 import {
   applyGeminiToFindings,
   estimateGeminiCostUsd,
@@ -33,17 +33,13 @@ export type HybridGradingOptions = {
   transport?: GeminiTransport;
   apiKey?: string;
   model?: string;
-  /** Test injection only. Production reads `grade-rules.json` `cv_prechecks`. */
-  cvPrechecks?: CvPrechecks;
 };
 
 export class HybridGradingProvider implements GradingProvider {
   readonly id = "hybrid" as const;
-  private readonly stub: StubGradingProvider;
+  private readonly stub = new StubGradingProvider();
 
-  constructor(private readonly opts: HybridGradingOptions = {}) {
-    this.stub = new StubGradingProvider({ cvPrechecks: opts.cvPrechecks });
-  }
+  constructor(private readonly opts: HybridGradingOptions = {}) {}
 
   async grade(input: GradeInput): Promise<GradeOutput> {
     const front = inspectCardImageSafe(input.front, "front");
@@ -51,22 +47,15 @@ export class HybridGradingProvider implements GradingProvider {
     const photos: PhotoQualityImage[] = [front.photo];
     if (back) photos.push(back.photo);
 
-    const shapeFailed = visionShapeFailed(front) || (back != null && visionShapeFailed(back));
-    if (shapeFailed) {
-      const findings: GradeFindings = front.ok
-        ? { ...findingsFromVision(front, back?.ok ? back : null, input.cardCategory), photo_quality: photos }
-        : emptyVisionFindings(photos, input.cardCategory);
-      return this.finish(input, findings, 0, 0);
-    }
+    const precheck = visionPrecheckBlock(front, back);
+    const cvFindings: GradeFindings = front.ok
+      ? { ...findingsFromVision(front, back?.ok ? back : null, input.cardCategory, precheck), photo_quality: photos }
+      : { ...emptyVisionFindings(photos, input.cardCategory, precheck) };
 
-    const precheckCfg = this.opts.cvPrechecks ?? cvPrechecks();
-    const precheckReasons = visionCvPrecheckReasons(front, back, precheckCfg);
-    if (precheckReasons.length) {
-      const findings: GradeFindings = front.ok
-        ? { ...findingsFromVision(front, back?.ok ? back : null, input.cardCategory), photo_quality: photos }
-        : emptyVisionFindings(photos, input.cardCategory);
-      return this.finish(input, findings, 0, 0, undefined, precheckReasons);
-    }
+    const skipVision =
+      cvPrechecks().skip_vision_call_on_fail &&
+      firstFailingReason(precheck, { cv_prechecks: cvPrechecks() }) != null;
+    if (skipVision) return this.finish(input, cvFindings, 0, 0);
 
     const key = this.opts.apiKey ?? process.env.GEMINI_API_KEY?.trim();
     if (!key) {
@@ -75,13 +64,10 @@ export class HybridGradingProvider implements GradingProvider {
     }
 
     if (!front.ok || !back || !back.ok) {
-      const findings: GradeFindings = front.ok
-        ? { ...findingsFromVision(front, back?.ok ? back : null, input.cardCategory), photo_quality: photos }
-        : emptyVisionFindings(photos, input.cardCategory);
-      return this.finish(input, findings, 0, 0);
+      return this.finish(input, cvFindings, 0, 0);
     }
 
-    const base = findingsFromVision(front, back, input.cardCategory);
+    const base = findingsFromVision(front, back, input.cardCategory, precheck);
     const crops: RegionCrop[] = [...front.crops, ...(back?.crops ?? [])];
     const model = this.opts.model || process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
     const gemini = await requestGeminiFindings({

@@ -13,6 +13,7 @@ import {
 } from "../grading-schema";
 import {
   GRADE_RULES,
+  cvPrechecks,
   isConfirmedTradingCard,
   retakeRule,
   retakeUserMessage,
@@ -20,6 +21,7 @@ import {
   type GradeStep,
   type RulesGraderId,
 } from "./grade-rules";
+import { firstFailingReason, isCvPrecheckReason } from "./cv-prechecks";
 import type { GradeFindings } from "./findings";
 
 export type AttributeName = "centering" | "corners" | "edges" | "surface" | "cut";
@@ -404,7 +406,12 @@ export class RulesEngine {
     const R: Record<string, number | boolean | null> = {};
     for (const x of this.r.retake_rules) R[x.id] = x.threshold;
     const out: string[] = [];
-    // Identity gate first: before photo-quality, borderless, and centering checks.
+    // 1. CV pre-checks first, before Gemini / is_trading_card / photo-quality.
+    const preReason = firstFailingReason(findings.precheck, {
+      cv_prechecks: cvPrechecks(this.r),
+    });
+    if (preReason) return [preReason];
+    // 2. is_trading_card gate, then photo-quality, borderless, and centering.
     if (!isConfirmedTradingCard(findings, this.r)) {
       return ["not_a_card"];
     }
@@ -887,7 +894,7 @@ export function estimateFromEngine(input: {
       holder_present: findings.flags.holder_present,
       missing_back: missingBack,
       capture_guidance: reshoot
-        ? reasons.includes("not_a_card") || reasons.some((id) => id === "screen_detected" || id === "holder_detected" || id === "not_card_like")
+        ? reasons.includes("not_a_card") || reasons.some((id) => isCvPrecheckReason(id))
           ? [retakeCopy]
           : [
               "Plain contrasting background",

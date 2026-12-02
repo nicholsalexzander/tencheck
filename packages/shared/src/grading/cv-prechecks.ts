@@ -1,272 +1,280 @@
 /**
- * CV identity pre-checks (printed-card-like, phone screen, slab/toploader).
+ * CV pre-checks from grade-rules.json `cv_prechecks`.
  *
- * Thresholds, reason ids, user messages and measurement definitions live on
- * `grade-rules.json` → `cv_prechecks`. Until the Grading Lead's JSON lands,
- * {@link PLACEHOLDER_CV_PRECHECKS} is used: maximally permissive so a real
- * card cannot trip these gates. Those numbers are NOT final and must not be
- * treated as published thresholds.
- *
- * Measurement formulas (so web and a later mobile port compute the same
- * numbers) are documented on each check. The web CV stage implements them
- * in `apps/web/src/server/grading/cv/prechecks.ts`.
+ * Numpy-free pass/fail, matching grading-eval/rules/rules_precheck.py.
+ * Measurement formulas live in apps/web/.../cv/precheck-reference.ts
+ * (a port of precheck_reference.py).
  */
+import { z } from "zod";
 
-export const CV_PRECHECK_REASON_IDS = ["not_card_like", "screen_detected", "holder_detected"] as const;
+export const CV_PRECHECK_REASON_IDS = [
+  "precheck_not_card_like",
+  "precheck_screen",
+  "precheck_holder",
+  "precheck_missing",
+] as const;
 export type CvPrecheckReasonId = (typeof CV_PRECHECK_REASON_IDS)[number];
 
-/** Fixtures that must never fail a pre-check once official thresholds land. */
+/** JSON `must_not_reject[].case` names. */
 export const CV_PRECHECK_MUST_NOT_REJECT = [
   "holo_foil",
-  "borderless_full_art",
-  "dark_border",
-  "glare",
-  "tilt",
-  "cream_vintage",
-  "etched_foil",
+  "borderless_or_full_art",
+  "dark_or_black_borders",
+  "glare_or_hotspots",
+  "slight_perspective_tilt",
+  "off_white_or_cream_vintage_stock",
+  "textured_or_etched_foil",
 ] as const;
 export type CvPrecheckMustNotReject = (typeof CV_PRECHECK_MUST_NOT_REJECT)[number];
 
-export type CvPrecheckCompareOp = "lt" | "gte";
+export const precheckCardLikeSchema = z
+  .object({
+    quad_detected: z.boolean(),
+    aspect_error_pct: z.number(),
+    print_energy: z.number(),
+    colorfulness: z.number(),
+  })
+  .passthrough();
+export type PrecheckCardLike = z.infer<typeof precheckCardLikeSchema>;
 
-export type CvPrecheckCheck = {
-  id: CvPrecheckReasonId;
-  reason_id: string;
-  user_message: string;
-  enabled: boolean;
-  /** Measurement field compared against `threshold`. */
-  metric: keyof CvPrecheckMeasurements;
-  op: CvPrecheckCompareOp;
-  /**
-   * Comparison bound from JSON. Placeholder values are extreme on purpose
-   * (never fire). Do not copy these into a "final" rules file.
-   */
-  threshold: number;
-  measurement_definitions: Record<string, string>;
-};
+export const precheckScreenMoireSchema = z
+  .object({
+    grid_score: z.number(),
+  })
+  .passthrough();
+export type PrecheckScreenMoire = z.infer<typeof precheckScreenMoireSchema>;
 
-export type CvPrechecks = {
-  /** True only for the in-code fallback. JSON from the Grading Lead sets this false/omitted. */
-  placeholder: boolean;
-  must_not_reject: string[];
-  checks: Record<CvPrecheckReasonId, CvPrecheckCheck>;
-};
+export const precheckHolderPlasticSchema = z
+  .object({
+    rigid_outer_edge: z.boolean(),
+    double_outline: z.boolean(),
+    edge_specular_bands: z.boolean(),
+    slab_label: z.boolean(),
+    signal_count: z.number().int(),
+  })
+  .passthrough();
+export type PrecheckHolderPlastic = z.infer<typeof precheckHolderPlasticSchema>;
 
-export type CvPrecheckMeasurements = {
-  chroma_std: number;
-  luma_std: number;
-  print_energy: number;
-  card_like_score: number;
-  fft_peak_ratio: number;
-  subpixel_stripe_score: number;
-  screen_score: number;
-  nested_outline_score: number;
-  specular_ring_score: number;
-  holder_score: number;
-};
+export const findingsPrecheckSchema = z
+  .object({
+    card_like: precheckCardLikeSchema,
+    screen_moire: precheckScreenMoireSchema,
+    holder_plastic: precheckHolderPlasticSchema,
+  })
+  .passthrough();
+export type FindingsPrecheck = z.infer<typeof findingsPrecheckSchema>;
 
-const FALLBACK_MESSAGES: Record<CvPrecheckReasonId, string> = {
-  not_card_like: "This doesn't look like a printed trading card. Please photograph one real card.",
-  screen_detected: "This looks like a photo of a screen. Please photograph the physical card.",
-  holder_detected: "Please take the card out of any sleeve, toploader or slab.",
-};
+export const cvPrecheckThresholdSchema = z.union([z.number(), z.record(z.string(), z.number())]);
 
-/**
- * PLACEHOLDER ONLY — maximally permissive so existing real-card paths keep
- * grading until the Grading Lead's `cv_prechecks` JSON is swapped in.
- * `not_card_like` rejects when score < 0 (never). Screen/holder reject when
- * score >= 1e9 (never, scores are in 0..1).
- */
-export const PLACEHOLDER_CV_PRECHECKS: CvPrechecks = {
-  placeholder: true,
-  must_not_reject: [...CV_PRECHECK_MUST_NOT_REJECT],
-  checks: {
-    not_card_like: {
-      id: "not_card_like",
-      reason_id: "not_card_like",
-      user_message: FALLBACK_MESSAGES.not_card_like,
-      enabled: true,
-      metric: "card_like_score",
-      op: "lt",
-      threshold: 0,
-      measurement_definitions: {
-        chroma_std: "Population std of chroma = hypot(R-G, G-B) over the warped interior (inset 10%).",
-        luma_std: "Population std of Rec.601 luma over the same interior.",
-        print_energy:
-          "Fraction of interior pixels whose |luma - 3x3 neighbourhood mean| > 8 (print/ink texture, not a required border).",
-        card_like_score:
-          "clamp01((chroma_std/40 + luma_std/40 + print_energy) / 3). Does not require a printed border.",
-      },
-    },
-    screen_detected: {
-      id: "screen_detected",
-      reason_id: "screen_detected",
-      user_message: FALLBACK_MESSAGES.screen_detected,
-      enabled: true,
-      metric: "screen_score",
-      op: "gte",
-      threshold: 1e9,
-      measurement_definitions: {
-        subpixel_stripe_score:
-          "Fraction of interior samples that match an R-then-G-then-B (or B-G-R) column triad at period 3 or 4.",
-        fft_peak_ratio:
-          "max(|FFT|) / median(|FFT|) of a 64×64 2D FFT of interior luma, excluding a 3×3 DC neighbourhood.",
-        screen_score:
-          "subpixel_stripe_score only. fft_peak_ratio is recorded so the Grading Lead's formula can use it; luma hatch / foil moire is not treated as a screen by itself.",
-      },
-    },
-    holder_detected: {
-      id: "holder_detected",
-      reason_id: "holder_detected",
-      user_message: FALLBACK_MESSAGES.holder_detected,
-      enabled: true,
-      metric: "holder_score",
-      op: "gte",
-      threshold: 1e9,
-      measurement_definitions: {
-        nested_outline_score:
-          "Max coherent luma jump on a rectangle expanded 6–40px outside the detected card bbox in the source photo (second outline / plastic rim). Not the printed in-card border.",
-        specular_ring_score:
-          "Fraction of very bright, low-chroma pixels on that outer band that appear on at least 3 sides (rim, not an interior glare blob).",
-        holder_score: "max(nested_outline_score, specular_ring_score) if both > 0, else the max. Conservative: interior glare is excluded.",
-      },
-    },
+export const cvPrecheckCheckSchema = z
+  .object({
+    id: z.string(),
+    measurement: z.string(),
+    threshold: cvPrecheckThresholdSchema,
+    direction: z.string(),
+    reason_id: z.string(),
+    user_message: z.string(),
+  })
+  .passthrough();
+export type CvPrecheckCheck = z.infer<typeof cvPrecheckCheckSchema>;
+
+export const cvPrecheckMissingBlockSchema = z
+  .object({
+    reason_id: z.string(),
+    user_message: z.string(),
+    behavior: z.string().optional(),
+    fail_closed: z.boolean().optional(),
+  })
+  .passthrough();
+
+export const cvPrechecksSchema = z
+  .object({
+    skip_vision_call_on_fail: z.boolean(),
+    order: z.array(z.string()).min(1),
+    normalization: z
+      .object({
+        long_edge_px: z.number(),
+        luma_weights: z.array(z.number()),
+        luma: z.string(),
+        resize: z.string(),
+        card_mm: z
+          .object({
+            width: z.number(),
+            height: z.number(),
+          })
+          .passthrough(),
+        target_aspect: z.number(),
+        interior_inset_frac: z.number(),
+      })
+      .passthrough(),
+    policy: z.string(),
+    input: z
+      .object({
+        path: z.string(),
+        producer: z.string().optional(),
+        required_for_grade: z.boolean().optional(),
+        fields: z.record(z.string(), z.array(z.string())).optional(),
+      })
+      .passthrough(),
+    missing_block: cvPrecheckMissingBlockSchema,
+    checks: z.array(cvPrecheckCheckSchema).min(1),
+    must_not_reject: z.array(
+      z
+        .object({
+          case: z.string(),
+          how: z.string().optional(),
+        })
+        .passthrough(),
+    ),
+  })
+  .passthrough();
+export type CvPrechecks = z.infer<typeof cvPrechecksSchema>;
+
+/** Mirrors rules_precheck.PASSING_PRECHECK — goldens include this so grades stay identical. */
+export const PASSING_PRECHECK: FindingsPrecheck = {
+  card_like: {
+    quad_detected: true,
+    aspect_error_pct: 0.4,
+    print_energy: 15.0,
+    colorfulness: 25.0,
+  },
+  screen_moire: { grid_score: 0.002 },
+  holder_plastic: {
+    rigid_outer_edge: false,
+    double_outline: false,
+    edge_specular_bands: false,
+    slab_label: false,
+    signal_count: 0,
   },
 };
+
+export const FAIL_CLOSED_CARD_LIKE: PrecheckCardLike = {
+  quad_detected: false,
+  aspect_error_pct: 999.0,
+  print_energy: 0.0,
+  colorfulness: 0.0,
+};
+
+export const FAIL_CLOSED_SCREEN: PrecheckScreenMoire = { grid_score: 1.0 };
+
+export const FAIL_CLOSED_HOLDER: PrecheckHolderPlastic = {
+  rigid_outer_edge: false,
+  double_outline: false,
+  edge_specular_bands: false,
+  slab_label: false,
+  signal_count: 0,
+};
+
+export const FAIL_CLOSED_PRECHECK: FindingsPrecheck = {
+  card_like: { ...FAIL_CLOSED_CARD_LIKE },
+  screen_moire: { ...FAIL_CLOSED_SCREEN },
+  holder_plastic: { ...FAIL_CLOSED_HOLDER },
+};
+
+export function parseCvPrechecks(raw: unknown): CvPrechecks {
+  return cvPrechecksSchema.parse(raw);
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function asNumber(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
-}
-
-function asString(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim() ? value : undefined;
-}
-
-function asBoolean(value: unknown): boolean | undefined {
-  return typeof value === "boolean" ? value : undefined;
-}
-
-function checkBlob(raw: unknown, id: CvPrecheckReasonId): Record<string, unknown> | undefined {
-  if (!isRecord(raw)) return undefined;
-  if (isRecord(raw.checks)) {
-    const fromMap = raw.checks[id];
-    if (isRecord(fromMap)) return fromMap;
-  }
-  if (Array.isArray(raw.checks)) {
-    const hit = raw.checks.find((c) => isRecord(c) && (c.id === id || c.reason_id === id));
-    if (isRecord(hit)) return hit;
-  }
-  if (isRecord(raw[id])) return raw[id] as Record<string, unknown>;
-  return undefined;
-}
-
-function thresholdFor(id: CvPrecheckReasonId, blob: Record<string, unknown> | undefined, fallback: number): number {
-  if (!blob) return fallback;
-  const named =
-    id === "not_card_like"
-      ? asNumber(blob.min_card_like_score)
-      : id === "screen_detected"
-        ? asNumber(blob.screen_score_threshold)
-        : asNumber(blob.holder_score_threshold);
-  return named ?? asNumber(blob.threshold) ?? fallback;
-}
-
-function opFor(id: CvPrecheckReasonId, blob: Record<string, unknown> | undefined, fallback: CvPrecheckCompareOp): CvPrecheckCompareOp {
-  const when = asString(blob?.reject_when) ?? asString(blob?.reject_if) ?? "";
-  if (when.includes(">=") || when.includes(">") || when.includes("gte")) return "gte";
-  if (when.includes("<") || when.includes("lt")) return "lt";
-  return fallback;
-}
-
-/**
- * Parse `grade-rules.json` `cv_prechecks` when present. Unknown keys are
- * ignored; missing fields fall back to the placeholder check (still
- * permissive) rather than inventing a new threshold.
- */
-export function parseCvPrechecks(raw: unknown): CvPrechecks {
-  if (raw == null) return PLACEHOLDER_CV_PRECHECKS;
-  if (!isRecord(raw)) return PLACEHOLDER_CV_PRECHECKS;
-
-  const must = Array.isArray(raw.must_not_reject)
-    ? raw.must_not_reject.filter((x): x is string => typeof x === "string")
-    : PLACEHOLDER_CV_PRECHECKS.must_not_reject;
-
-  const checks = {} as Record<CvPrecheckReasonId, CvPrecheckCheck>;
-  for (const id of CV_PRECHECK_REASON_IDS) {
-    const base = PLACEHOLDER_CV_PRECHECKS.checks[id];
-    const blob = checkBlob(raw, id);
-    checks[id] = {
-      ...base,
-      reason_id: asString(blob?.reason_id) ?? asString(blob?.id) ?? base.reason_id,
-      user_message: asString(blob?.user_message) ?? base.user_message,
-      enabled: asBoolean(blob?.enabled) ?? base.enabled,
-      op: opFor(id, blob, base.op),
-      threshold: thresholdFor(id, blob, base.threshold),
-    };
-  }
-
-  return {
-    placeholder: raw.placeholder === true,
-    must_not_reject: must.length ? must : PLACEHOLDER_CV_PRECHECKS.must_not_reject,
-    checks,
-  };
-}
-
-export function compareCvPrecheck(value: number, op: CvPrecheckCompareOp, threshold: number): boolean {
-  if (!Number.isFinite(value) || !Number.isFinite(threshold)) return false;
-  return op === "lt" ? value < threshold : value >= threshold;
-}
-
-export function cvPrecheckReasons(
-  metrics: CvPrecheckMeasurements | null | undefined,
-  config: CvPrechecks = PLACEHOLDER_CV_PRECHECKS,
-): string[] {
-  if (!metrics) return [];
-  const out: string[] = [];
-  for (const id of CV_PRECHECK_REASON_IDS) {
-    const check = config.checks[id];
-    if (!check.enabled) continue;
-    const value = metrics[check.metric];
-    if (compareCvPrecheck(value, check.op, check.threshold)) out.push(check.reason_id);
-  }
+function asCheckMap(section: CvPrechecks): Record<string, CvPrecheckCheck> {
+  const out: Record<string, CvPrecheckCheck> = {};
+  for (const c of section.checks) out[c.id] = c;
   return out;
 }
 
-export function cvPrecheckReasonsForFaces(
-  faces: Array<CvPrecheckMeasurements | null | undefined>,
-  config: CvPrechecks = PLACEHOLDER_CV_PRECHECKS,
-): string[] {
-  return [...new Set(faces.flatMap((m) => cvPrecheckReasons(m, config)))];
+function numField(m: Record<string, unknown>, key: string, fallback: number): number {
+  const v = m[key];
+  return typeof v === "number" && Number.isFinite(v) ? v : fallback;
+}
+
+export function cardLikeFails(m: Record<string, unknown>, check: CvPrecheckCheck): boolean {
+  const t = isRecord(check.threshold) ? check.threshold : {};
+  if (!m.quad_detected) return true;
+  if (numField(m, "aspect_error_pct", 999) > Number(t.aspect_error_pct_max ?? 20)) return true;
+  if (numField(m, "print_energy", 0) < Number(t.print_energy_min ?? 1.5) && numField(m, "colorfulness", 0) < Number(t.colorfulness_min ?? 3.0)) {
+    return true;
+  }
+  return false;
+}
+
+export function screenMoireFails(m: Record<string, unknown>, check: CvPrecheckCheck): boolean {
+  const threshold = typeof check.threshold === "number" ? check.threshold : 0.06;
+  return numField(m, "grid_score", 1.0) > threshold;
+}
+
+export function holderPlasticFails(m: Record<string, unknown>, check: CvPrecheckCheck): boolean {
+  const threshold = typeof check.threshold === "number" ? check.threshold : 2;
+  const count = m.signal_count;
+  const n = typeof count === "number" && Number.isFinite(count) ? Math.trunc(count) : 0;
+  return n >= threshold;
+}
+
+const TESTERS: Record<string, (m: Record<string, unknown>, check: CvPrecheckCheck) => boolean> = {
+  card_like: cardLikeFails,
+  screen_moire: screenMoireFails,
+  holder_plastic: holderPlasticFails,
+};
+
+/**
+ * First failing pre-check reason_id, `precheck_missing`, or null if all pass.
+ * Port of rules_precheck.first_failing_reason.
+ */
+export function firstFailingReason(precheck: unknown, rules: { cv_prechecks: CvPrechecks }): string | null {
+  const section = rules.cv_prechecks;
+  if (!isRecord(precheck)) return section.missing_block.reason_id;
+  const cmap = asCheckMap(section);
+  const order = section.order?.length ? section.order : section.checks.map((c) => c.id);
+  for (const cid of order) {
+    const check = cmap[cid];
+    if (!check) continue;
+    const block = precheck[cid];
+    if (!isRecord(block)) return check.reason_id;
+    const tester = TESTERS[cid];
+    if (tester?.(block, check)) return check.reason_id;
+  }
+  return null;
 }
 
 export function cvPrecheckUserMessage(
   reasons: readonly string[] | undefined,
-  config: CvPrechecks = PLACEHOLDER_CV_PRECHECKS,
+  config: CvPrechecks,
 ): string {
   if (!reasons?.length) return "";
-  for (const id of CV_PRECHECK_REASON_IDS) {
-    if (!reasons.includes(id) && !reasons.includes(config.checks[id].reason_id)) continue;
-    const msg = config.checks[id].user_message.trim();
+  for (const id of reasons) {
+    if (id === config.missing_block.reason_id) {
+      const msg = config.missing_block.user_message?.trim();
+      if (msg) return msg;
+    }
+    const check = config.checks.find((c) => c.reason_id === id || c.id === id);
+    const msg = check?.user_message?.trim();
     if (msg) return msg;
   }
   return "";
 }
 
-export function emptyCvPrecheckMeasurements(): CvPrecheckMeasurements {
+export function isCvPrecheckReason(id: string): boolean {
+  return (CV_PRECHECK_REASON_IDS as readonly string[]).includes(id);
+}
+
+/** Conservative merge of per-face CV precheck blocks. Empty → fail-closed. */
+export function combinePrechecks(blocks: FindingsPrecheck[]): FindingsPrecheck {
+  if (!blocks.length) return structuredClone(FAIL_CLOSED_PRECHECK);
+  if (blocks.length === 1) return structuredClone(blocks[0]!);
+  const cards = blocks.map((b) => b.card_like);
+  const screens = blocks.map((b) => b.screen_moire);
+  const holders = blocks.map((b) => b.holder_plastic);
+  const worstHolder = holders.reduce((a, b) => (b.signal_count > a.signal_count ? b : a));
   return {
-    chroma_std: 0,
-    luma_std: 0,
-    print_energy: 0,
-    card_like_score: 0,
-    fft_peak_ratio: 0,
-    subpixel_stripe_score: 0,
-    screen_score: 0,
-    nested_outline_score: 0,
-    specular_ring_score: 0,
-    holder_score: 0,
+    card_like: {
+      quad_detected: cards.every((c) => c.quad_detected),
+      aspect_error_pct: Math.max(...cards.map((c) => c.aspect_error_pct)),
+      print_energy: Math.min(...cards.map((c) => c.print_energy)),
+      colorfulness: Math.min(...cards.map((c) => c.colorfulness)),
+    },
+    screen_moire: { grid_score: Math.max(...screens.map((s) => s.grid_score)) },
+    holder_plastic: { ...worstHolder },
   };
 }
