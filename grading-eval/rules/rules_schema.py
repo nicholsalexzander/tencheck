@@ -4,6 +4,16 @@ from rules_common import SEV, D1, TENCHECK, prov
 DIAMOND = ["none", "very_slight", "slight", "moderate", "extremely_noticeable", "near_miscut", "miscut"]
 
 FINDINGS = {
+    "is_trading_card": {
+        "type": "{value: bool, confidence: 0-1}",
+        "required": True,
+        "definition": (
+            "A loose trading card (sports, non-sports, or TCG) photographed as itself, not in a holder. "
+            "Set value to false when the photo is: a screen or screenshot (a photo of a phone, monitor, or TV); "
+            "a printout or proxy; any other rectangle that is not a card; or a card inside a sleeve, toploader, or slab. "
+            "This finding reports what is in the photo. The vision model must never assign a grade or score."
+        ),
+    },
     "severity_scale": {
         "order": SEV,
         "definitions": {
@@ -53,7 +63,21 @@ FINDINGS = {
                                     "max_corner_angle_dev_deg", "rectified_aspect_error_pct", "frame_margin_pct", "occlusion"]},
 }
 
+_NOT_A_CARD_USER_MESSAGE = (
+    "This doesn't look like a loose trading card. "
+    "Please photograph one real card, out of any sleeve, toploader or slab, "
+    "and not a screen or a printout."
+)
+
 _R = [
+    ("not_a_card",
+     "is_trading_card is missing, value is false, or confidence is below 0.80. "
+     "Boundary is inclusive: value true and confidence >= 0.80 is required to grade. "
+     "Applies to every grader (PSA, SGC, CGC), before any grading, photo-quality, borderless, or centering check.",
+     0.80,
+     "TenCheck will not score a photo that is not a confirmed loose trading card "
+     "(a screen or screenshot, a printout or proxy, any other rectangle that is not a card, "
+     "or a card inside a sleeve, toploader, or slab)."),
     ("missing_face", "front or back image missing", None, "Back centering and reverse stains are graded by all three companies."),
     ("holder", "flags.holder_present == true", True, "Sleeve/toploader hides edge wear and adds false scratches."),
     ("multi", "flags.multiple_cards_or_slab == true", True, "One raw card per photo; slabs are out of domain."),
@@ -77,14 +101,26 @@ _R = [
 ]
 RETAKE = []
 for rid, cond, thr, reason in _R:
+    if rid == "not_a_card":
+        date = "2026-12-02"
+        note = (
+            "TenCheck design assumption (identity gate). Threshold 0.80 is inclusive: "
+            "value true and confidence >= 0.80 may grade. Calibrate on labeled photos "
+            "(loose cards vs screens, printouts, proxies, other objects, and cards in holders)."
+        )
+    else:
+        date = D1
+        note = "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."
     r = {"id": rid, "condition": cond, "threshold": thr, "reason": reason}
-    r.update(prov("assumption", TENCHECK, D1, None, "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."))
+    r.update(prov("assumption", TENCHECK, date, None, note))
+    if rid == "not_a_card":
+        r["user_message"] = _NOT_A_CARD_USER_MESSAGE
     RETAKE.append(r)
 
 ALGORITHM = {
     "summary": "Deterministic. The model reports findings only; this engine computes every grade. Same input => same output.",
     "steps": [
-        "1. Run retake_rules (except range_too_wide). Any hit => {status:'retake', reasons:[...]}; no grade.",
+        "1. Run retake_rules (except range_too_wide). The not_a_card rule runs first, before photo-quality, borderless, or centering checks: if is_trading_card is missing, false, or has confidence below 0.80, return {status:'retake', reasons:['not_a_card']} with no grade, no subgrades, and no range. Boundary is inclusive (value true and confidence >= 0.80 may grade). Any other hit => {status:'retake', reasons:[...]}; no grade.",
         "2. flags.alteration_suspected.value with confidence >= 0.80 => {status:'cannot_grade'}; no numeric grade, no N-code/AA asserted.",
         "3. Face centering = max(lr, tb) per face.",
         "4. Per attribute (centering, corners, edges, surface, cut), cap = the highest step in list order whose block passes (step 1 always passes as the floor). If centering is not_measurable (design_borderless true at confidence >= 0.90), omit centering from the cap set — do not treat it as passing 50/50.",

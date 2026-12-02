@@ -22,6 +22,10 @@ describe("defaultFindings", () => {
   it("includes cut so SGC and CGC can grade without a missing_finding retake", () => {
     expect(defaultFindings().cut).toEqual({ diamond_cut: "none", confidence: 0.95 });
   });
+
+  it("defaults real-card fixtures to is_trading_card true at 0.95", () => {
+    expect(defaultFindings().is_trading_card).toEqual({ value: true, confidence: 0.95 });
+  });
 });
 
 describe("largerPercent", () => {

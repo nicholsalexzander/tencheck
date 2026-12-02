@@ -39,13 +39,16 @@ export const EXPECTED_CROP_IDS = [
   "back_surface",
 ] as const;
 
+const TRADING_CARD_DEFINITION = GRADE_RULES.findings_schema.is_trading_card.definition;
+
 export const GEMINI_FINDINGS_PROMPT = `You are TenCheck's card-condition observer. You only report what you can see in the crops.
 
-You are NOT a grader. You do NOT output, pick, suggest, estimate, or imply a PSA, SGC, CGC, BGS, or numeric grade. You do NOT output grade, grade_range, most_likely, subgrade, score, or company labels.
+You are NOT a grader. You do NOT output, pick, suggest, estimate, or imply a PSA, SGC, CGC, BGS, or numeric grade. You do NOT output grade, grade_range, most_likely, subgrade, score, or company labels. You report observations only and never a grade.
 
 For each crop, emit one or more defects entries (type, severity, location, evidence_crop_id, confidence). Cover every crop id you were given — no extras, no missing ids. A type of "none" is allowed only as that crop's sole entry. If a crop shows more than one defect (for example a scratch and a stain), report each as its own entry.
 
 Also report, with your own 0-1 confidence:
+- is_trading_card: {value, confidence}. ${TRADING_CARD_DEFINITION} Explicitly set value to false for: a card on a screen or screenshot (a photo of a phone, monitor, or TV); a printout or proxy; any other rectangle that is not a card; a card in a sleeve, toploader, or slab.
 - flags.holder_present (card is in a holder, slab, or sleeve)
 - flags.multiple_cards_or_slab (more than one card, or a graded slab)
 - flags.alteration_suspected (trimming, coloring, pressing, or other alteration)
@@ -71,6 +74,7 @@ export const geminiDefectSchema = z.object({
 export const geminiFindingsResponseSchema = z
   .object({
     defects: z.array(geminiDefectSchema),
+    is_trading_card: flagFindingSchema,
     flags: z.object({
       holder_present: flagFindingSchema,
       multiple_cards_or_slab: flagFindingSchema,
@@ -138,8 +142,13 @@ export const GEMINI_RESPONSE_SCHEMA = {
       properties: { value: { type: "boolean" }, confidence: { type: "number" } },
       required: ["value", "confidence"],
     },
+    is_trading_card: {
+      type: "object",
+      properties: { value: { type: "boolean" }, confidence: { type: "number" } },
+      required: ["value", "confidence"],
+    },
   },
-  required: ["defects", "flags", "cut", "design_borderless"],
+  required: ["defects", "flags", "cut", "design_borderless", "is_trading_card"],
 };
 
 export type GeminiCallResult =
@@ -422,6 +431,10 @@ export function applyGeminiToFindings(
       back: scan.back ?? 0,
     },
     cut: { diamond_cut: gemini.cut.diamond_cut, confidence: gemini.cut.confidence },
+    is_trading_card: {
+      value: gemini.is_trading_card.value,
+      confidence: gemini.is_trading_card.confidence,
+    },
     flags: {
       holder_present: gemini.flags.holder_present.value,
       multiple_cards_or_slab: gemini.flags.multiple_cards_or_slab.value,

@@ -1,0 +1,79 @@
+import type { AxisFinding, GradeFindings, PhotoQualityImage } from "@tencheck/shared";
+import type { CardVisionOk } from "./cv/card-vision";
+
+function axisFinding(axis: { larger_percent: number | null; confidence: number }, longSide: number): AxisFinding {
+  if (axis.larger_percent == null) {
+    return { value: null, confidence: 0, uncertainty_points: 99 };
+  }
+  return {
+    value: axis.larger_percent,
+    confidence: axis.confidence,
+    uncertainty_points: Math.max(0.5, 100 / Math.max(longSide, 1)),
+  };
+}
+
+export function findingsCategory(cat: string | null | undefined): "sports" | "non_sports" | "tcg" {
+  const c = (cat ?? "").toLowerCase();
+  if (c === "tcg" || c === "pokemon" || c.includes("pokémon") || c.includes("pokemon")) return "tcg";
+  if (c === "non_sports" || c === "non-sports") return "non_sports";
+  return "sports";
+}
+
+function emptyAxis(): AxisFinding {
+  return { value: null, confidence: 0, uncertainty_points: 99 };
+}
+
+/**
+ * CV-only findings. Corners/edges/surface/cut/flags wait for Gemini; nothing is seeded as clean.
+ * is_trading_card is intentionally omitted — missing means a not_a_card retake, never a default true.
+ */
+export function findingsFromVision(
+  front: CardVisionOk,
+  back: CardVisionOk | null,
+  cardCategory: string | null = null,
+): GradeFindings {
+  const long = Math.max(front.photo.card_long_side_px, back?.photo.card_long_side_px ?? 0);
+  const photos: PhotoQualityImage[] = [front.photo];
+  if (back) photos.push(back.photo);
+  return {
+    centering: {
+      front_lr: axisFinding(front.centering.lr, long),
+      front_tb: axisFinding(front.centering.tb, long),
+      back_lr: back ? axisFinding(back.centering.lr, long) : emptyAxis(),
+      back_tb: back ? axisFinding(back.centering.tb, long) : emptyAxis(),
+    },
+    corners: [],
+    edges: [],
+    surface: [],
+    surface_scan_confidence: { front: 0, back: 0 },
+    flags: {
+      holder_present: false,
+      multiple_cards_or_slab: false,
+      card_category: findingsCategory(cardCategory),
+      alteration_suspected: { value: false, confidence: 0 },
+    },
+    photo_quality: photos,
+  };
+}
+
+export function emptyVisionFindings(photos: PhotoQualityImage[], cardCategory: string | null): GradeFindings {
+  return {
+    centering: {
+      front_lr: emptyAxis(),
+      front_tb: emptyAxis(),
+      back_lr: emptyAxis(),
+      back_tb: emptyAxis(),
+    },
+    corners: [],
+    edges: [],
+    surface: [],
+    surface_scan_confidence: { front: 0, back: 0 },
+    flags: {
+      holder_present: false,
+      multiple_cards_or_slab: false,
+      card_category: findingsCategory(cardCategory),
+      alteration_suspected: { value: false, confidence: 0 },
+    },
+    photo_quality: photos,
+  };
+}

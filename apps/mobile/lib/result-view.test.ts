@@ -9,7 +9,7 @@ import {
   showAttributeTiles,
   viewForScan,
 } from "./result-view";
-import { GRADE_RULES, mapPredictedRange } from "@tencheck/shared";
+import { GRADE_RULES, computeVerdict, mapPredictedRange, notACardUserMessage } from "@tencheck/shared";
 
 describe("per-company result view", () => {
   it("PSA shows TenCheck attribute tiles and never a 9.5", () => {
@@ -85,6 +85,36 @@ describe("compareGraders panel", () => {
       expect(row.verdict.samplePrices).toBe(true);
       expect(row.headline.length).toBeGreaterThan(4);
     }
+  });
+});
+
+describe("not_a_card retake UI", () => {
+  it("shows the JSON user_message on a not_a_card retake, never a sample grade", () => {
+    const base = demoScan("PSA");
+    const estimate = {
+      ...base.estimate,
+      reshoot_required: true,
+      retake_reasons: ["not_a_card"],
+      grade_range: undefined,
+      most_likely: undefined,
+      subgrades: undefined,
+      confidence: undefined,
+    };
+    const verdict = computeVerdict({ estimate, values: base.card, grader: "PSA" });
+    const view = viewForScan({
+      ...base,
+      grade: { low: null, high: null, confidence: null },
+      estimate,
+      verdict,
+    });
+    const msg = notACardUserMessage();
+    expect(msg).toBe(GRADE_RULES.retake_rules.find((r) => r.id === "not_a_card")?.user_message);
+    expect(view.range).toBe("Retake — no grade");
+    expect(view.rangeCaption).toBe(msg);
+    expect(view.verdict.reason).toBe(msg);
+    expect(view.verdict.reason).toMatch(/loose trading card/);
+    expect(view.verdict.reason).not.toMatch(/PSA/);
+    expect(view.verdict.reason).not.toMatch(/Photo quality is not good enough/);
   });
 });
 

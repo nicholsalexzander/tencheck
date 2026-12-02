@@ -112,7 +112,9 @@ export const retakeRuleSchema = z
     condition: z.string(),
     threshold: z.union([z.number(), z.boolean(), z.null()]),
     reason: z.string(),
+    user_message: z.string().optional(),
   })
+  .passthrough()
   .and(provenanceSchema);
 
 export type RetakeRule = z.infer<typeof retakeRuleSchema>;
@@ -203,6 +205,13 @@ export const gradeRulesFileSchema = z
     diamond_cut_order: z.array(z.string()).min(1),
     findings_schema: z
       .object({
+        is_trading_card: z
+          .object({
+            type: z.string(),
+            required: z.boolean(),
+            definition: z.string(),
+          })
+          .passthrough(),
         severity_scale: provenanceSchema,
         centering: z.unknown(),
         corners: z
@@ -291,6 +300,40 @@ export function retakeRule(rules: GradeRulesFile, id: string): RetakeRule | unde
 
 export function retakeThreshold(rules: GradeRulesFile, id: string): number | boolean | null {
   return retakeRule(rules, id)?.threshold ?? null;
+}
+
+/** JSON `retake_rules[id=not_a_card].user_message`. Empty string if the rule is missing. */
+export function notACardUserMessage(rules: GradeRulesFile = GRADE_RULES): string {
+  return retakeRule(rules, "not_a_card")?.user_message ?? "";
+}
+
+/** Copy for a retake: not_a_card uses the JSON user_message; other retakes keep the photo-quality string. */
+export function retakeUserMessage(
+  reasons: readonly string[] | undefined,
+  rules: GradeRulesFile = GRADE_RULES,
+  fallback = "",
+): string {
+  if (reasons?.includes("not_a_card")) {
+    const msg = notACardUserMessage(rules);
+    if (msg) return msg;
+  }
+  return fallback;
+}
+
+/**
+ * True iff is_trading_card.value is true and confidence >= the not_a_card threshold
+ * (inclusive 0.80). Missing fields fail closed.
+ */
+export function isConfirmedTradingCard(
+  findings: { is_trading_card?: { value?: unknown; confidence?: unknown } | null },
+  rules: GradeRulesFile = GRADE_RULES,
+): boolean {
+  const card = findings.is_trading_card;
+  if (!card || card.value !== true || typeof card.confidence !== "number" || !Number.isFinite(card.confidence)) {
+    return false;
+  }
+  const threshold = Number(retakeThreshold(rules, "not_a_card"));
+  return card.confidence >= threshold;
 }
 
 export function* provenanceObjects(

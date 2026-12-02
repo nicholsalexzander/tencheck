@@ -17,6 +17,12 @@ describe("grade-rules.json 1.0.0", () => {
     expect(bundled).toEqual(lead);
     expect(GRADE_RULES.retake_rules.find((r) => r.id === "finding_confidence")?.threshold).toBe(0.8);
     expect(GRADE_RULES.retake_rules.find((r) => r.id === "range_too_wide")?.threshold).toBe(1.0);
+    const notACard = GRADE_RULES.retake_rules.find((r) => r.id === "not_a_card");
+    expect(notACard?.threshold).toBe(0.8);
+    expect(notACard?.user_message).toBe(
+      "This doesn't look like a loose trading card. Please photograph one real card, out of any sleeve, toploader or slab, and not a screen or a printout.",
+    );
+    expect(GRADE_RULES.findings_schema.is_trading_card.required).toBe(true);
     expect(GRADE_RULES.algorithm.range.certain_confidence).toBe(0.9);
     expect(GRADE_RULES.graders.sgc.steps).toHaveLength(15);
     expect(GRADE_RULES.graders.sgc.back_centering?.display_label).toBe(

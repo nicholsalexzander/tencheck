@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { GRADING_UNAVAILABLE_MESSAGE, HYBRID_MODEL_VERSION, STUB_MODEL_VERSION } from "@tencheck/shared";
-import { HybridGradingProvider } from "./hybrid";
+import {
+  GRADE_RULES,
+  GRADING_UNAVAILABLE_MESSAGE,
+  HYBRID_MODEL_VERSION,
+  STUB_MODEL_VERSION,
+  notACardUserMessage,
+} from "@tencheck/shared";
+import { HybridGradingProvider, findingsFromVision } from "./hybrid";
+import { StubGradingProvider } from "./stub";
 import { GradingUnavailableError, isDemoStubAllowed, selectGradingProvider, warnDemoStubInProduction } from "./provider";
+import { inspectCardImage } from "./cv/card-vision";
 import { syntheticCardPng } from "./cv/synthetic";
 import { EXPECTED_CROP_IDS, type GeminiTransport } from "./gemini";
 
@@ -39,12 +47,14 @@ function cleanPayload(
   tweak?: (id: string) => { type: string; severity: string },
   flags = CLEAN_FLAGS,
   design_borderless = { value: false, confidence: 0.95 },
+  is_trading_card = { value: true, confidence: 0.95 },
 ) {
   return {
     defects: defectsFor(ids, tweak),
     flags,
     cut: { diamond_cut: "none" as const, confidence: 0.93 },
     design_borderless,
+    is_trading_card,
   };
 }
 
@@ -70,8 +80,8 @@ describe("HybridGradingProvider", () => {
     delete process.env.GEMINI_API_KEY;
     const provider = new HybridGradingProvider();
     const out = await provider.grade({
-      front: syntheticCardPng(),
-      back: syntheticCardPng({ face: "back" }),
+      front: syntheticCardPng({ ...LARGE, left: 55, right: 45 }),
+      back: syntheticCardPng({ ...LARGE, face: "back", left: 55, right: 45 }),
       cardCategory: "pokemon",
       cardName: "Stub fallback",
     });
@@ -273,9 +283,10 @@ describe("HybridGradingProvider", () => {
       cardName: "Empty frame",
     });
     expect(out.estimate.reshoot_required).toBe(true);
-    expect(out.estimate.retake_reasons?.join(" ") ?? "").toMatch(/missing_face|quad/i);
+    expect(out.estimate.retake_reasons).toEqual(["not_a_card"]);
     expect(out.estimate.grade_range).toBeUndefined();
     expect(out.estimate.most_likely).toBeUndefined();
+    expect(out.estimate.photo_quality.summary).toBe(notACardUserMessage());
   });
 
   it("retakes when the back photo is missing without inventing a grade", async () => {
@@ -290,7 +301,7 @@ describe("HybridGradingProvider", () => {
       cardName: "Front only",
     });
     expect(out.estimate.reshoot_required).toBe(true);
-    expect(out.estimate.retake_reasons?.join(" ")).toMatch(/missing_face/);
+    expect(out.estimate.retake_reasons).toEqual(["not_a_card"]);
     expect(out.estimate.grade_range).toBeUndefined();
     expect(out.estimate.most_likely).toBeUndefined();
   });
@@ -387,18 +398,20 @@ describe("HybridGradingProvider", () => {
       expect(isDemoStubAllowed()).toBe(false);
       expect(selectGradingProvider()).toBe("hybrid");
       const provider = new HybridGradingProvider();
+      const realFront = syntheticCardPng({ ...LARGE, left: 55, right: 45 });
+      const realBack = syntheticCardPng({ ...LARGE, face: "back", left: 55, right: 45 });
       await expect(
         provider.grade({
-          front: syntheticCardPng(),
-          back: syntheticCardPng({ face: "back" }),
+          front: realFront,
+          back: realBack,
           cardCategory: "sports",
           cardName: "Prod no key",
         }),
       ).rejects.toBeInstanceOf(GradingUnavailableError);
       await expect(
         provider.grade({
-          front: syntheticCardPng(),
-          back: syntheticCardPng({ face: "back" }),
+          front: realFront,
+          back: realBack,
           cardCategory: "sports",
           cardName: "Prod no key",
         }),
@@ -433,8 +446,8 @@ describe("HybridGradingProvider", () => {
       expect(isDemoStubAllowed()).toBe(true);
       expect(selectGradingProvider()).toBe("stub");
       const preview = await new HybridGradingProvider().grade({
-        front: syntheticCardPng(),
-        back: syntheticCardPng({ face: "back" }),
+        front: syntheticCardPng({ ...LARGE, left: 55, right: 45 }),
+        back: syntheticCardPng({ ...LARGE, face: "back", left: 55, right: 45 }),
         cardCategory: "sports",
         cardName: "Preview stub",
       });
@@ -446,8 +459,8 @@ describe("HybridGradingProvider", () => {
       expect(isDemoStubAllowed()).toBe(true);
       expect(selectGradingProvider()).toBe("stub");
       const demo = await new HybridGradingProvider().grade({
-        front: syntheticCardPng(),
-        back: syntheticCardPng({ face: "back" }),
+        front: syntheticCardPng({ ...LARGE, left: 55, right: 45 }),
+        back: syntheticCardPng({ ...LARGE, face: "back", left: 55, right: 45 }),
         cardCategory: "sports",
         cardName: "Demo stub",
       });
@@ -502,6 +515,139 @@ describe("HybridGradingProvider", () => {
     expect(out.estimate.grade_range).toBeUndefined();
     expect(out.estimate.company_predictions?.PSA.engine_status).toBe("retake");
     expect(out.estimate.retake_reasons?.join(" ")).toMatch(/centering_confidence/);
+  });
+
+  it("findingsFromVision does not default is_trading_card to true", () => {
+    const frontPng = syntheticCardPng({ ...LARGE, left: 50, right: 50 });
+    const front = inspectCardImage(frontPng, "front");
+    expect(front.ok).toBe(true);
+    if (!front.ok) return;
+    const findings = findingsFromVision(front, front, "sports");
+    expect(findings.is_trading_card).toBeUndefined();
+  });
+
+  it("screen/screenshot Gemini finding gives not_a_card and no grade", async () => {
+    const payload = cleanPayload(EXPECTED_CROP_IDS, undefined, CLEAN_FLAGS, { value: false, confidence: 0.95 }, {
+      value: false,
+      confidence: 0.99,
+    });
+    const provider = new HybridGradingProvider({
+      apiKey: "test-key",
+      transport: transportWith(payload),
+    });
+    const out = await provider.grade({
+      front: syntheticCardPng({ ...LARGE, left: 50, right: 50, top: 50, bottom: 50 }),
+      back: syntheticCardPng({ ...LARGE, face: "back", left: 50, right: 50, top: 50, bottom: 50 }),
+      cardCategory: "sports",
+      cardName: "Phone screenshot",
+      grader: "PSA",
+    });
+    expect(out.estimate.reshoot_required).toBe(true);
+    expect(out.estimate.retake_reasons).toEqual(["not_a_card"]);
+    expect(out.estimate.grade_range).toBeUndefined();
+    expect(out.estimate.subgrades).toBeUndefined();
+    expect(out.estimate.photo_quality.summary).toBe(notACardUserMessage());
+    expect(out.sampleGrade).toBe(false);
+  });
+
+  it("holder or slab gives a retake", async () => {
+    const holder = cleanPayload(
+      EXPECTED_CROP_IDS,
+      undefined,
+      {
+        holder_present: { value: true, confidence: 0.95 },
+        multiple_cards_or_slab: { value: false, confidence: 0.93 },
+        alteration_suspected: { value: false, confidence: 0.93 },
+      },
+      { value: false, confidence: 0.95 },
+      { value: false, confidence: 0.95 },
+    );
+    const slab = cleanPayload(
+      EXPECTED_CROP_IDS,
+      undefined,
+      {
+        holder_present: { value: true, confidence: 0.95 },
+        multiple_cards_or_slab: { value: true, confidence: 0.95 },
+        alteration_suspected: { value: false, confidence: 0.93 },
+      },
+      { value: false, confidence: 0.95 },
+      { value: false, confidence: 0.95 },
+    );
+    for (const payload of [holder, slab]) {
+      const provider = new HybridGradingProvider({
+        apiKey: "test-key",
+        transport: transportWith(payload),
+      });
+      const out = await provider.grade({
+        front: syntheticCardPng({ ...LARGE, left: 50, right: 50, top: 50, bottom: 50 }),
+        back: syntheticCardPng({ ...LARGE, face: "back", left: 50, right: 50, top: 50, bottom: 50 }),
+        cardCategory: "sports",
+        cardName: "In a holder",
+        grader: "PSA",
+      });
+      expect(out.estimate.reshoot_required).toBe(true);
+      expect(out.estimate.grade_range).toBeUndefined();
+      expect(out.estimate.retake_reasons).toEqual(["not_a_card"]);
+    }
+  });
+
+  it("Gemini is not called when a CV shape check fails", async () => {
+    let called = 0;
+    const provider = new HybridGradingProvider({
+      apiKey: "test-key",
+      transport: async () => {
+        called += 1;
+        throw new Error("Gemini must not be called when CV shape checks fail");
+      },
+    });
+    const wrongAspect = syntheticCardPng({
+      width: 1250 + 80 * 2,
+      height: 1500 + 80 * 2,
+      margin: 80,
+      left: 55,
+      right: 45,
+      cornerRadiusMm: 3.175,
+    });
+    const out = await provider.grade({
+      front: wrongAspect,
+      back: wrongAspect,
+      cardCategory: "sports",
+      cardName: "Square printout",
+      grader: "PSA",
+    });
+    expect(called).toBe(0);
+    expect(out.estimate.reshoot_required).toBe(true);
+    expect(out.estimate.retake_reasons).toEqual(["not_a_card"]);
+    expect(out.estimate.grade_range).toBeUndefined();
+  });
+
+  it("the stub on a non-card gives a labeled retake, never a sample grade", async () => {
+    const prev = process.env.GEMINI_API_KEY;
+    delete process.env.GEMINI_API_KEY;
+    try {
+      const hybrid = new HybridGradingProvider();
+      const stub = new StubGradingProvider();
+      const input = {
+        front: syntheticCardPng({ empty: true }),
+        back: syntheticCardPng({ empty: true, face: "back" as const }),
+        cardCategory: "sports",
+        cardName: "Empty frame stub",
+        grader: "PSA" as const,
+      };
+      const fromHybrid = await hybrid.grade(input);
+      const fromStub = await stub.grade(input);
+      for (const out of [fromHybrid, fromStub]) {
+        expect(out.sampleGrade).toBe(false);
+        expect(out.estimate.reshoot_required).toBe(true);
+        expect(out.estimate.retake_reasons).toEqual(["not_a_card"]);
+        expect(out.estimate.grade_range).toBeUndefined();
+        expect(out.estimate.subgrades).toBeUndefined();
+        expect(out.estimate.photo_quality.summary).toBe(notACardUserMessage());
+        expect(out.estimate.photo_quality.summary).toBe(GRADE_RULES.retake_rules.find((r) => r.id === "not_a_card")?.user_message);
+      }
+    } finally {
+      if (prev) process.env.GEMINI_API_KEY = prev;
+    }
   });
 
   it("warns when TENCHECK_DEMO_STUB=1 is set in production", () => {

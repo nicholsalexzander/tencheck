@@ -9,6 +9,7 @@ import {
   backCenteringDisplayLabel,
   compareGraders,
   computeVerdict,
+  notACardUserMessage,
   displayValuesFor,
   mapPredictedRange,
   validationFor,
@@ -26,7 +27,13 @@ export type ScanLike = {
   grade: { low: number | null; high: number | null; confidence: number | null };
   estimate: Pick<
     GradeEstimate,
-    "grade_range" | "reshoot_required" | "confidence" | "subgrades" | "limiting_attribute" | "ungradable_risk"
+    | "grade_range"
+    | "reshoot_required"
+    | "confidence"
+    | "subgrades"
+    | "limiting_attribute"
+    | "ungradable_risk"
+    | "retake_reasons"
   >;
   card: SampleValues;
   verdict: VerdictMath;
@@ -139,7 +146,13 @@ export function viewForScan(scan: ScanLike, graderOverride?: GraderId): ResultVi
       : cannotGrade
         ? "Cannot grade"
         : "Retake — no grade",
-    rangeCaption: mapped ? mapped.high.label : cannotGrade ? "Cannot grade — suspected alteration" : "No grade",
+    rangeCaption: mapped
+      ? mapped.high.label
+      : cannotGrade
+        ? "Cannot grade — suspected alteration"
+        : scan.estimate.retake_reasons?.includes("not_a_card")
+          ? notACardUserMessage()
+          : "No grade",
     low: mapped?.low ?? null,
     high: mapped?.high ?? null,
     confidence: mapped ? (scan.grade.confidence ?? null) : null,

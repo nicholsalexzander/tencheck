@@ -102,6 +102,13 @@ export const gradeFindingsSchema = z.object({
       })
       .optional(),
   }),
+  /** Required to grade. Missing, false, or below the not_a_card threshold is a retake. */
+  is_trading_card: z
+    .object({
+      value: z.boolean(),
+      confidence: z.number().min(0).max(1),
+    })
+    .optional(),
   photo_quality: z.array(photoQualityImageSchema),
 });
 export type GradeFindings = z.infer<typeof gradeFindingsSchema>;
@@ -257,7 +264,11 @@ export function defaultFindings(
       card_category: "sports",
       alteration_suspected: { value: false, confidence },
     },
+    is_trading_card: { value: true, confidence: 0.95 },
     photo_quality: [passingPhoto("front"), passingPhoto("back")],
     ...overrides,
   };
 }
+
+/** Real-card default used by fixtures and goldens. */
+export const CONFIRMED_TRADING_CARD = { value: true as const, confidence: 0.95 };

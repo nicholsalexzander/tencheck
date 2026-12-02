@@ -13,6 +13,8 @@ import {
 } from "../grading-schema";
 import {
   GRADE_RULES,
+  isConfirmedTradingCard,
+  notACardUserMessage,
   retakeRule,
   type GradeRulesFile,
   type GradeStep,
@@ -402,6 +404,10 @@ export class RulesEngine {
     const R: Record<string, number | boolean | null> = {};
     for (const x of this.r.retake_rules) R[x.id] = x.threshold;
     const out: string[] = [];
+    // Identity gate first: before photo-quality, borderless, and centering checks.
+    if (!isConfirmedTradingCard(findings, this.r)) {
+      return ["not_a_card"];
+    }
     const imgs: Record<string, GradeFindings["photo_quality"][number]> = {};
     for (const p of findings.photo_quality ?? []) imgs[p.face] = p;
     if (new Set(Object.keys(imgs)).size !== 2 || !imgs.front || !imgs.back) {
@@ -498,6 +504,9 @@ export class RulesEngine {
       confs.push(c.design_borderless?.confidence || 0);
     } else {
       confs.push(c.front_lr.confidence, c.front_tb.confidence, c.back_lr.confidence, c.back_tb.confidence);
+    }
+    if (findings.is_trading_card?.confidence != null) {
+      confs.push(findings.is_trading_card.confidence);
     }
     let conf = Math.min(...confs);
     if (low !== high) conf *= 0.85;
@@ -866,22 +875,26 @@ export function estimateFromEngine(input: {
     photo_quality: {
       checks,
       summary: reshoot
-        ? `Retake required. ${result.retake.reasons.join(" ")}`.trim()
+        ? reasons.includes("not_a_card") && notACardUserMessage()
+          ? notACardUserMessage()
+          : `Retake required. ${result.retake.reasons.join(" ")}`.trim()
         : cannot
           ? CANNOT_GRADE_USER_MESSAGE
           : `Measured findings mapped through grade-rules.json (${GRADE_RULES.schema_version}). Weakest attribute: ${pred.limiting_attribute}.`,
       holder_present: findings.flags.holder_present,
       missing_back: missingBack,
       capture_guidance: reshoot
-        ? [
-            "Plain contrasting background",
-            "Card out of sleeve and top-loader",
-            "Front and back, one card filling the frame",
-            "Camera square to the card",
-            "Even diffuse light, no flash bounce",
-            "All four corners in frame",
-            ...result.retake.reasons,
-          ]
+        ? reasons.includes("not_a_card") && notACardUserMessage()
+          ? [notACardUserMessage()]
+          : [
+              "Plain contrasting background",
+              "Card out of sleeve and top-loader",
+              "Front and back, one card filling the frame",
+              "Camera square to the card",
+              "Even diffuse light, no flash bounce",
+              "All four corners in frame",
+              ...result.retake.reasons,
+            ]
         : [],
     },
     centering_measurements: result.centering,

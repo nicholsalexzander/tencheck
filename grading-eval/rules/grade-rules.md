@@ -31,6 +31,7 @@ Every threshold object carries `status`, `interpretation`, `source_url` and `che
 
 ## 3. Findings schema (what the model and OpenCV must report)
 
+- **Is a trading card:** `is_trading_card` is required, as `{value: bool, confidence: 0-1}`. It reports whether the photo shows a loose trading card (sports, non-sports, or TCG) photographed as itself, not in a holder. Set `value` to false when the photo is a screen or screenshot (a photo of a phone, monitor, or TV), a printout or proxy, any other rectangle that is not a card, or a card inside a sleeve, toploader, or slab. This finding reports what is in the photo. The vision model must never assign a grade or score.
 - **Centering:** `front_lr`, `front_tb`, `back_lr` and `back_tb` are the larger-border share in percent, so 60 means 60/40. Each comes with a `confidence` and `uncertainty_points`, and OpenCV is the only producer. A face's value is max(lr, tb), following PSA's "most off-center part of the card".
 - **Borderless / full-art:** `centering.design_borderless` is `{value, confidence}`. If it is true at confidence ≥ 0.90, centering is **not measurable**: there is no retake for null axes, the centering cap is omitted (measured ratios are ignored, so a filled 50/50 cannot inflate the grade), half-points that need a centering margin are blocked, the note is `centering not measurable`, and confidence gets the assumption ×0.90. If the flag is true below 0.90, the result is a retake.
 - **Severity enum** (defined once in `findings_schema.severity_scale`), from best to worst:
@@ -65,7 +66,7 @@ Each step has `centering {front_max, back_max, approximately}`, plus `corners`, 
 
 ## 4. Algorithm (deterministic)
 
-1. **Retake check.** Run every retake rule in §5. Any hit returns `status:"retake"` with its reasons, and no grade.
+1. **Retake check.** Run every retake rule in §5. The `not_a_card` rule runs first, before photo-quality, borderless, or centering checks: if `is_trading_card` is missing, false, or has confidence below 0.80, the result is a retake with reason `not_a_card`, and no grade, subgrades, or range. The 0.80 boundary is inclusive (`value` true and confidence ≥ 0.80 may grade). Any other hit returns `status:"retake"` with its reasons, and no grade.
 2. **Alteration.** If `alteration_suspected` is true with confidence ≥ 0.80, return `cannot_grade`. We never assert an N-code or AA from a photo.
 3. **Per-attribute caps.** For each of centering, corners, edges, surface and cut, the cap is the highest step in list order whose block passes.
 4. **Weakest attribute.** The base grade is the highest step at or below min(caps) that passes all attributes still in the cap set. If centering is not measurable, it is omitted from that set. Where two steps share grade 10, the first in the list is the special label (Pristine / 10 PRI) and the second is Gem Mint / 10 GM.
@@ -90,6 +91,7 @@ The weakest-attribute cap and the range method are both TenCheck assumptions. Th
 
 | id | Retake when | Why |
 |---|---|---|
+| not_a_card | `is_trading_card` is missing, `value` is false, or confidence **< 0.80**. Boundary is inclusive: `value` true and confidence **≥ 0.80** may grade. Runs first, before photo-quality, borderless, or centering. Distinct from `holder` / `multi`. | TenCheck will not score a photo that is not a confirmed loose trading card. The 0.80 floor is a TenCheck design assumption (`status: assumption`, `interpretation: true`) and should be calibrated on labeled photos. The app reads the user-facing message from `retake_rules[id=not_a_card].user_message`. |
 | finding_confidence | any corner, edge, surface, cut or alteration confidence **< 0.80**, or a surface_scan_confidence < 0.80 | The Engineer's 0.80 placeholder is **confirmed** (reasoning below). |
 | centering_confidence | any axis confidence < 0.80 | The inner frame wasn't found reliably. |
 | centering_uncertainty | any axis ± > 1.5 points | Published lines are 5 points apart, so a larger error flips grades. |
@@ -230,7 +232,7 @@ Alex 2026-12-02, relayed via Chief: "Fix the SGC issue I don't want it to use PS
 | Diamond cut `slight` / `moderate` | 10 | 7.5 / 6.5 | 7 / 6 |
 | Cut finding missing | graded | retake | retake |
 
-Retake tests cover low finding confidence, corner blur, a holder, corner glare, skew, centering uncertainty, a missing back and a missing edge. There are also tests for cannot_grade on alteration, determinism, CGC TCG centering, borderless cards, and CGC 5/5.5 at 75/25. SGC has its own test class (`SgcOwnRules`): no `proxy_of` or PSA/CGC reference anywhere, every step cites the 2026-12-02 capture verbatim, stated ratios match the capture, plus-grades never output, monotonic limits, and golden cases from SGC's own limits.
+Retake tests cover low finding confidence, corner blur, a holder, corner glare, skew, centering uncertainty, a missing back and a missing edge. There are also tests for cannot_grade on alteration, determinism, CGC TCG centering, borderless cards, and CGC 5/5.5 at 75/25. The `NotACard` class covers the identity gate: false, missing, and confidence 0.79 retake; 0.80 grades normally (inclusive); the check runs before borderless and centering; all three graders share the reason and the user-facing message. SGC has its own test class (`SgcOwnRules`): no `proxy_of` or PSA/CGC reference anywhere, every step cites the 2026-12-02 capture verbatim, stated ratios match the capture, plus-grades never output, monotonic limits, and golden cases from SGC's own limits.
 
 ## 8. Resolved questions (2026-12-01)
 
@@ -257,3 +259,25 @@ Alex, relayed via Chief: "Fix the SGC issue I don't want it to use PSA rules I w
 - **SGC back centering, closed 2026-12-02.** Alex (relayed via Chief): "A: keep the current SGC back centering limits, labeled as our interpretation". Limits stay 50 at 10 PRI, 75 at 10 GM and 9.5, 90 from 9 down to 1.5, all `interpretation: true`. User-facing label: `graders.sgc.back_centering.display_label` = "SGC back centering: TenCheck interpretation". The rejected `same_ratio` alternative is not in the build.
 - `rules_schema.py`: missing-cut retake text now says "CGC and SGC". No engine change.
 - Full interpretation and gap list: section 6, SGC.
+
+## 10. Not a card (identity gate)
+
+Alex, 2026-12-02, relayed via Chief: build the not-a-card safe fail. This is a TenCheck design choice, not a published grader rule.
+
+- **Finding.** `findings_schema.is_trading_card` is required: `{value: bool, confidence: 0-1}`, the same shape as `flags.alteration_suspected` and `centering.design_borderless`. It reports what the photo shows. The vision model must never assign a grade or score from it.
+- **What counts as not a card.** A screen or screenshot (a photo of a phone, monitor, or TV); a printout or proxy; any other rectangle that is not a card; and a card inside a sleeve, toploader, or slab.
+- **Engine rule.** Applied before any grading, for every grader (PSA, SGC, CGC), and before photo-quality, borderless, and centering checks. If `is_trading_card` is false, missing, or has confidence under 0.80, the result is a retake with reason `not_a_card`, and no grade, no subgrades, and no range. The boundary is inclusive: `value` true and confidence ≥ 0.80 may grade.
+- **Threshold.** `retake_rules[id=not_a_card].threshold` is 0.80, with `status: assumption` and `interpretation: true`. It should be calibrated on labeled photos (loose cards vs screens, printouts, proxies, other objects, and cards in holders).
+- **User-facing message.** One short, plain, friendly message covers both "this doesn't look like a trading card" and "take the card out of its sleeve, toploader or slab". The app must read it from `retake_rules[id=not_a_card].user_message`. It is not PSA-branded and is never accusatory. `holder` and `multi` remain separate photo-quality retakes; when the identity gate fires, only `not_a_card` is returned.
+- **Goldens.** Shared default findings set `is_trading_card` to `{value: true, confidence: 0.95}`. Existing real-card golden grades are unchanged.
+
+## 11. Change note, 2026-12-02: not-a-card safe fail
+
+Alex, relayed via Chief: "Yes, build the not-a-card safe fail as a new open PR on top of #13".
+
+- Added required finding `is_trading_card` (`{value, confidence}`) and retake reason `not_a_card`.
+- Threshold 0.80 is inclusive and marked a TenCheck assumption; calibrate on labeled photos.
+- User-facing message lives on the retake rule. One message covers not-a-card and cards still in a sleeve, toploader or slab.
+- The check runs first, before photo-quality, borderless, and centering, for PSA, SGC and CGC. No grade, subgrades, or range on a miss.
+- Real-card goldens now include `is_trading_card: {value: true, confidence: 0.95}` and keep their previous grades.
+- Baseline JSON for this change: `grade-rules.json` ff9acbf9. See `CHANGES-2026-12-02-not-a-card.md` and `CHANGES-2026-12-02-not-a-card.diff`.

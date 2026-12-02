@@ -3,7 +3,9 @@ import { GRADE_RULES, PREVIEW_GRADE_LABEL, STUB_MODEL_VERSION } from "@tencheck/
 import {
   backCenteringDisplayLabel,
   formatCompanyPredictionLine,
+  notACardUserMessage,
   previewGradeVisible,
+  retakeUserMessage,
   shareCardPreviewLabel,
   visibleCompanyPredictions,
 } from "./scan-result-ui";
@@ -40,6 +42,25 @@ describe("backCenteringDisplayLabel", () => {
     expect(backCenteringDisplayLabel("SGC")).toBe(fromJson);
     expect(backCenteringDisplayLabel("PSA")).toBeNull();
     expect(backCenteringDisplayLabel("CGC")).toBeNull();
+  });
+});
+
+describe("not_a_card retake copy", () => {
+  it("shows the JSON user_message, not a hardcoded string", () => {
+    const fromJson = GRADE_RULES.retake_rules.find((r) => r.id === "not_a_card")?.user_message;
+    expect(fromJson).toBeTruthy();
+    expect(notACardUserMessage()).toBe(fromJson);
+    expect(retakeUserMessage(["not_a_card"])).toBe(fromJson);
+    expect(retakeUserMessage(["not_a_card"])).toMatch(/loose trading card/);
+    expect(retakeUserMessage(["not_a_card"])).toMatch(/sleeve/);
+    expect(retakeUserMessage(["not_a_card"])).toMatch(/toploader/);
+    expect(retakeUserMessage(["not_a_card"])).toMatch(/slab/);
+    expect(retakeUserMessage(["not_a_card"])).toMatch(/screen/);
+    expect(retakeUserMessage(["not_a_card"])).toMatch(/printout/);
+    expect(retakeUserMessage(["not_a_card"])).not.toMatch(/PSA/);
+    expect(retakeUserMessage(["blur_global"], undefined, "Photo quality is not good enough for a grade.")).toMatch(
+      /Photo quality/,
+    );
   });
 });
 

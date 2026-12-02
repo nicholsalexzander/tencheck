@@ -24,6 +24,11 @@
     "miscut"
   ],
   "findings_schema": {
+    "is_trading_card": {
+      "type": "{value: bool, confidence: 0-1}",
+      "required": true,
+      "definition": "A loose trading card (sports, non-sports, or TCG) photographed as itself, not in a holder. Set value to false when the photo is: a screen or screenshot (a photo of a phone, monitor, or TV); a printout or proxy; any other rectangle that is not a card; or a card inside a sleeve, toploader, or slab. This finding reports what is in the photo. The vision model must never assign a grade or score."
+    },
     "severity_scale": {
       "order": [
         "none",
@@ -196,6 +201,18 @@
     }
   },
   "retake_rules": [
+    {
+      "id": "not_a_card",
+      "condition": "is_trading_card is missing, value is false, or confidence is below 0.80. Boundary is inclusive: value true and confidence >= 0.80 is required to grade. Applies to every grader (PSA, SGC, CGC), before any grading, photo-quality, borderless, or centering check.",
+      "threshold": 0.8,
+      "reason": "TenCheck will not score a photo that is not a confirmed loose trading card (a screen or screenshot, a printout or proxy, any other rectangle that is not a card, or a card inside a sleeve, toploader, or slab).",
+      "status": "assumption",
+      "interpretation": true,
+      "source_url": "tencheck:design-assumption",
+      "checked_date": "2026-12-02",
+      "notes": "TenCheck design assumption (identity gate). Threshold 0.80 is inclusive: value true and confidence >= 0.80 may grade. Calibrate on labeled photos (loose cards vs screens, printouts, proxies, other objects, and cards in holders).",
+      "user_message": "This doesn't look like a loose trading card. Please photograph one real card, out of any sleeve, toploader or slab, and not a screen or a printout."
+    },
     {
       "id": "missing_face",
       "condition": "front or back image missing",
@@ -5446,7 +5463,7 @@
   "algorithm": {
     "summary": "Deterministic. The model reports findings only; this engine computes every grade. Same input => same output.",
     "steps": [
-      "1. Run retake_rules (except range_too_wide). Any hit => {status:'retake', reasons:[...]}; no grade.",
+      "1. Run retake_rules (except range_too_wide). The not_a_card rule runs first, before photo-quality, borderless, or centering checks: if is_trading_card is missing, false, or has confidence below 0.80, return {status:'retake', reasons:['not_a_card']} with no grade, no subgrades, and no range. Boundary is inclusive (value true and confidence >= 0.80 may grade). Any other hit => {status:'retake', reasons:[...]}; no grade.",
       "2. flags.alteration_suspected.value with confidence >= 0.80 => {status:'cannot_grade'}; no numeric grade, no N-code/AA asserted.",
       "3. Face centering = max(lr, tb) per face.",
       "4. Per attribute (centering, corners, edges, surface, cut), cap = the highest step in list order whose block passes (step 1 always passes as the floor). If centering is not_measurable (design_borderless true at confidence >= 0.90), omit centering from the cap set — do not treat it as passing 50/50.",

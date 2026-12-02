@@ -99,6 +99,24 @@ function reasonOf(id: string, fallback: string): string {
   return retakeRule(GRADE_RULES, id)?.reason ?? fallback;
 }
 
+const SHAPE_RETAKE_IDS = ["quad", "aspect", "framing", "occlusion"] as const;
+
+/** CV identity/shape gates that fire before Gemini is called. */
+export function photoShapeRetakeReasons(photo: PhotoQualityImage): string[] {
+  const out: string[] = [];
+  if (!photo.quad_detected || photo.quad_fit_residual_px > retakeNum("quad")) out.push("quad");
+  if (photo.rectified_aspect_error_pct > retakeNum("aspect")) out.push("aspect");
+  if (photo.frame_margin_pct < retakeNum("framing")) out.push("framing");
+  if (photo.occlusion) out.push("occlusion");
+  return [...new Set(out)];
+}
+
+export function visionShapeFailed(result: CardVisionResult): boolean {
+  return !result.ok || photoShapeRetakeReasons(result.photo).length > 0;
+}
+
+export { SHAPE_RETAKE_IDS };
+
 /** OpenCV-style variance of Laplacian (3×3 kernel [0 1 0; 1 -4 1; 0 1 0]). */
 export function laplacianVariance(gray: Float64Array, width: number, height: number): number {
   let sum = 0;
@@ -824,6 +842,18 @@ export function inspectCardImage(buf: Buffer, face: "front" | "back" = "front"):
     centering,
     crops,
   };
+}
+
+export function inspectCardImageSafe(buf: Buffer, face: "front" | "back"): CardVisionResult {
+  try {
+    return inspectCardImage(buf, face);
+  } catch {
+    return {
+      ok: false,
+      reason: reasonOf("quad", "Card outline must be found to rectify and measure."),
+      photo: emptyPhoto(face),
+    };
+  }
 }
 
 export function formatAxis(axis: AxisMeasurement): string {

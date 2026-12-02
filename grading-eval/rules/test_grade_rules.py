@@ -112,6 +112,7 @@ class Validate(unittest.TestCase):
     def test_retake_floor(self):
         r = {x["id"]: x["threshold"] for x in RULES["retake_rules"]}
         self.assertEqual(r["finding_confidence"], 0.80)
+        self.assertEqual(r["not_a_card"], 0.80)
         self.assertEqual(r["range_too_wide"], 1.0)
         self.assertEqual(RULES["algorithm"]["range"]["certain_confidence"], 0.90)
 
@@ -130,6 +131,7 @@ def clean(front=50.3, back=50.4, conf=0.95):
         "corners": [{"position": p, "severity": "none", "type": "none", "confidence": conf} for p in ("top_left", "top_right", "bottom_left", "bottom_right")],
         "edges": [{"position": p, "severity": "none", "type": "none", "confidence": conf} for p in ("top", "bottom", "left", "right")],
         "surface": [], "surface_scan_confidence": {"front": conf, "back": conf},
+        "is_trading_card": {"value": True, "confidence": 0.95},
         "cut": {"diamond_cut": "none", "confidence": conf},
         "flags": {"holder_present": False, "multiple_cards_or_slab": False, "card_category": "sports",
                   "alteration_suspected": {"value": False, "confidence": 0.95}},
@@ -320,6 +322,99 @@ class Golden(unittest.TestCase):
         outs = {json.dumps(G(g, copy.deepcopy(f)), sort_keys=True) for g in ("psa",) for _ in range(5)}
         self.assertEqual(len(outs), 1)
 
+
+class NotACard(unittest.TestCase):
+    """Identity gate: is_trading_card must be true at confidence >= 0.80 (inclusive) or the result is a retake."""
+
+    def _rule(self):
+        return next(x for x in RULES["retake_rules"] if x["id"] == "not_a_card")
+
+    def _assert_retake(self, f):
+        for grader in ("psa", "cgc", "sgc"):
+            out = G(grader, copy.deepcopy(f))
+            with self.subTest(grader=grader):
+                self.assertEqual(out["status"], "retake", out)
+                self.assertEqual(out["reasons"], ["not_a_card"], out)
+                self.assertNotIn("grade", out)
+                self.assertNotIn("label", out)
+                self.assertNotIn("caps", out)
+                self.assertNotIn("range", out)
+
+    def test_schema_threshold_and_user_message(self):
+        fs = RULES["findings_schema"]["is_trading_card"]
+        self.assertEqual(fs["type"], "{value: bool, confidence: 0-1}")
+        self.assertTrue(fs["required"])
+        defn = fs["definition"].lower()
+        for needle in ("screen", "screenshot", "phone", "monitor", "tv",
+                       "printout", "proxy", "sleeve", "toploader", "slab"):
+            self.assertIn(needle, defn, needle)
+        self.assertIn("never assign a grade", defn)
+        r = self._rule()
+        self.assertEqual(r["threshold"], 0.80)
+        self.assertEqual(r["status"], "assumption")
+        self.assertIs(r["interpretation"], True)
+        self.assertEqual(r["checked_date"], "2026-12-02")
+        self.assertIn("inclusive", r["notes"])
+        self.assertIn("Calibrate on labeled photos", r["notes"])
+        msg = r["user_message"]
+        low = msg.lower()
+        self.assertIn("loose trading card", low)
+        self.assertIn("sleeve", low)
+        self.assertIn("toploader", low)
+        self.assertIn("slab", low)
+        self.assertIn("screen", low)
+        self.assertIn("printout", low)
+        self.assertNotIn("PSA", msg)
+        self.assertNotIn("psa", low)
+
+    def test_false_gives_retake(self):
+        f = clean()
+        f["is_trading_card"] = {"value": False, "confidence": 0.99}
+        self._assert_retake(f)
+
+    def test_missing_gives_retake(self):
+        f = clean()
+        del f["is_trading_card"]
+        self._assert_retake(f)
+        f = clean()
+        f["is_trading_card"] = {"value": True}  # confidence missing
+        self._assert_retake(f)
+
+    def test_confidence_0_79_gives_retake(self):
+        f = clean()
+        f["is_trading_card"] = {"value": True, "confidence": 0.79}
+        self._assert_retake(f)
+
+    def test_confidence_0_80_grades_normally(self):
+        # Inclusive boundary: value true and confidence >= 0.80 may grade.
+        f = clean()
+        f["is_trading_card"] = {"value": True, "confidence": 0.80}
+        for grader in ("psa", "cgc", "sgc"):
+            out = G(grader, f)
+            gold = G(grader, clean())
+            with self.subTest(grader=grader):
+                self.assertEqual(out["status"], "graded", out)
+                self.assertEqual(out["grade"], gold["grade"])
+                self.assertEqual(out["label"], gold["label"])
+                self.assertEqual(out["qualifiers"], gold["qualifiers"])
+                self.assertEqual((out["range"]["low"], out["range"]["high"]),
+                                 (gold["range"]["low"], gold["range"]["high"]))
+
+    def test_runs_before_borderless_and_centering(self):
+        f = clean()
+        f["is_trading_card"] = {"value": False, "confidence": 0.99}
+        f["photo_quality"].pop()
+        for k in ("front_lr", "front_tb", "back_lr", "back_tb"):
+            f["centering"][k] = {"value": None, "confidence": 0, "uncertainty_points": 99}
+        f["centering"]["design_borderless"] = {"value": True, "confidence": 0.5}
+        self._assert_retake(f)
+
+    def test_all_three_graders_share_the_gate(self):
+        # Same reason, no grade, for every grader; message lives on the shared rule.
+        f = clean()
+        f["is_trading_card"] = {"value": False, "confidence": 0.95}
+        self._assert_retake(f)
+        self.assertTrue(self._rule()["user_message"])
 
 
 # ---------------- SGC: own rules only (Alex 2026-12-02) ----------------
