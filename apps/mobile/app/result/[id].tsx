@@ -13,7 +13,7 @@ import { DEMO_SCAN_ID, artForCardName, demoScan, demoScanById } from "../../lib/
 import { errorMessage } from "../../lib/api";
 import { tapSuccess } from "../../lib/haptics";
 import { formatMoney } from "../../lib/ids";
-import { viewForScan } from "../../lib/result-view";
+import { shareResultMessage, viewForScan } from "../../lib/result-view";
 import { getScan, isPreviewMode, markShared } from "../../lib/scan";
 import { findVaultItemForScan, saveScanToVault } from "../../lib/vault/client";
 import { useShotGrader, useShotMode } from "../../lib/shot";
@@ -82,7 +82,7 @@ export default function ResultScreen() {
 
   async function share() {
     await markShared(scan.id);
-    const message = `TenCheck predicted ${shown.range} (${shown.grader}) for ${scan.card.cardName}. ${shown.samplePricesLabel}. ${shown.disclaimer}`;
+    const message = shareResultMessage(shown, scan.card.cardName);
     await Share.share({ message });
   }
 

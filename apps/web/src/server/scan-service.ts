@@ -238,6 +238,7 @@ export async function createScan(
   const png = await renderShareCardPng({
     cardName: values.cardName,
     setLine: `${values.year} · ${values.set}`,
+    grader,
     grade: uiGrade(graded.estimate),
     values,
     verdict,

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getDb } from "@/server/db";
 import { scans } from "@/server/schema";
+import { sharePageCopy } from "./copy";
 
 export default async function SharePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -30,6 +31,7 @@ export default async function SharePage({ params }: { params: Promise<{ id: stri
         ? "Cannot grade — no confidence"
         : "Retake — no confidence"
       : `${Math.round(estimate.confidence * 100)}% confidence`;
+  const { backCenteringNote } = sharePageCopy(row.grader);
 
   return (
     <main className="hero">
@@ -41,6 +43,7 @@ export default async function SharePage({ params }: { params: Promise<{ id: stri
         <p className="banner">{PREVIEW_GRADE_LABEL}</p>
       ) : null}
       <p className="tiny">{DISCLAIMER}</p>
+      {backCenteringNote ? <p className="tiny">{backCenteringNote}</p> : null}
       <img className="share-img" src={`/api/share/${id}/image`} alt="TenCheck share card" />
       <div className="row">
         <Link className="btn" href={`/scan/${id}`}>Back to result</Link>

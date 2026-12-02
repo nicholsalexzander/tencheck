@@ -156,6 +156,15 @@ export function viewForScan(scan: ScanLike, graderOverride?: GraderId): ResultVi
   };
 }
 
+export function shareResultMessage(
+  view: Pick<ResultView, "range" | "grader" | "samplePricesLabel" | "disclaimer">,
+  cardName: string,
+): string {
+  const base = `TenCheck predicted ${view.range} (${view.grader}) for ${cardName}. ${view.samplePricesLabel}. ${view.disclaimer}`;
+  const note = backCenteringDisplayLabel(view.grader);
+  return note ? `${base} ${note}` : base;
+}
+
 export function compareView(scan: ScanLike): GraderComparison[] {
   return compareGraders(scan.card, scan.estimate);
 }
