@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GRADE_RULES, defaultFindings } from "@tencheck/shared";
+import { GRADE_RULES, defaultFindings, hasGradeLikeOutput } from "@tencheck/shared";
 import {
   applyGeminiToFindings,
   estimateGeminiCostUsd,
@@ -13,6 +13,7 @@ const CLEAN_FLAGS = {
   multiple_cards_or_slab: { value: false, confidence: 0.93 },
   alteration_suspected: { value: false, confidence: 0.93 },
 };
+const DESIGN_BORDERLESS = { value: false, confidence: 0.95 };
 
 function defect(id: string, type = "none", severity = "none") {
   return {
@@ -31,11 +32,12 @@ describe("Gemini findings parser", () => {
       defects: EXPECTED_CROP_IDS.map((id) => defect(id)),
       flags: CLEAN_FLAGS,
       cut: { diamond_cut: "none", confidence: 0.93 },
+      design_borderless: DESIGN_BORDERLESS,
     }, EXPECTED_CROP_IDS);
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
     expect(parsed.findings.defects).toHaveLength(18);
-    expect(GEMINI_RESPONSE_SCHEMA.required).toEqual(["defects", "flags", "cut"]);
+    expect(GEMINI_RESPONSE_SCHEMA.required).toEqual(["defects", "flags", "cut", "design_borderless"]);
     expect(estimateGeminiCostUsd(4000, 800)).toBeCloseTo(4000 * 0.75e-6 + 800 * 3.75e-6, 6);
   });
 
@@ -55,6 +57,7 @@ describe("Gemini findings parser", () => {
       defects: [defect("front_tl", "magic_ding", "slight")],
       flags: CLEAN_FLAGS,
       cut: { diamond_cut: "none", confidence: 0.93 },
+      design_borderless: DESIGN_BORDERLESS,
     });
     expect(parsed.ok).toBe(false);
     expect(GRADE_RULES.findings_schema.corners.types).toContain("whitening");
@@ -66,6 +69,7 @@ describe("Gemini findings parser", () => {
         defects: EXPECTED_CROP_IDS.filter((id) => id !== "front_tl").map((id) => defect(id)),
         flags: CLEAN_FLAGS,
         cut: { diamond_cut: "none", confidence: 0.93 },
+        design_borderless: DESIGN_BORDERLESS,
       },
       EXPECTED_CROP_IDS,
     );
@@ -76,7 +80,7 @@ describe("Gemini findings parser", () => {
 
   it("does not treat {defects:[]} as a clean 10", () => {
     const parsed = parseGeminiFindingsPayload(
-      { defects: [], flags: CLEAN_FLAGS, cut: { diamond_cut: "none", confidence: 0.93 } },
+      { defects: [], flags: CLEAN_FLAGS, cut: { diamond_cut: "none", confidence: 0.93 }, design_borderless: DESIGN_BORDERLESS },
       EXPECTED_CROP_IDS,
     );
     expect(parsed.ok).toBe(false);
@@ -87,6 +91,7 @@ describe("Gemini findings parser", () => {
       {
         defects: EXPECTED_CROP_IDS.map((id) => defect(id)),
         flags: CLEAN_FLAGS,
+        design_borderless: DESIGN_BORDERLESS,
       },
       EXPECTED_CROP_IDS,
     );
@@ -102,7 +107,7 @@ describe("Gemini findings parser", () => {
       defect("front_surface", "stain", "slight"),
     ];
     const parsed = parseGeminiFindingsPayload(
-      { defects: extra, flags: CLEAN_FLAGS, cut: { diamond_cut: "none", confidence: 0.93 } },
+      { defects: extra, flags: CLEAN_FLAGS, cut: { diamond_cut: "none", confidence: 0.93 }, design_borderless: DESIGN_BORDERLESS },
       EXPECTED_CROP_IDS,
     );
     expect(parsed.ok).toBe(true);
@@ -123,6 +128,7 @@ describe("Gemini findings parser", () => {
         ],
         flags: CLEAN_FLAGS,
         cut: { diamond_cut: "none", confidence: 0.93 },
+        design_borderless: DESIGN_BORDERLESS,
       },
       EXPECTED_CROP_IDS,
     );
@@ -136,11 +142,41 @@ describe("Gemini findings parser", () => {
       defects: [],
       flags: CLEAN_FLAGS,
       cut: { diamond_cut: "none", confidence: 0.91 },
+      design_borderless: DESIGN_BORDERLESS,
     });
     expect(applied.corners).toEqual([]);
     expect(applied.edges).toEqual([]);
     expect(applied.surface_scan_confidence).toEqual({ front: 0, back: 0 });
     expect(applied.cut?.confidence).toBe(0.91);
     expect(applied.flags.alteration_suspected?.confidence).toBe(0.93);
+  });
+
+  it("requires structured design_borderless and maps it onto findings", () => {
+    const missing = parseGeminiFindingsPayload(
+      {
+        defects: EXPECTED_CROP_IDS.map((id) => defect(id)),
+        flags: CLEAN_FLAGS,
+        cut: { diamond_cut: "none", confidence: 0.93 },
+      },
+      EXPECTED_CROP_IDS,
+    );
+    expect(missing.ok).toBe(false);
+    if (missing.ok) return;
+    expect(missing.reason).toMatch(/design_borderless/i);
+
+    const parsed = parseGeminiFindingsPayload(
+      {
+        defects: EXPECTED_CROP_IDS.map((id) => defect(id)),
+        flags: CLEAN_FLAGS,
+        cut: { diamond_cut: "none", confidence: 0.93 },
+        design_borderless: { value: true, confidence: 0.95 },
+      },
+      EXPECTED_CROP_IDS,
+    );
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    const applied = applyGeminiToFindings(defaultFindings({ corners: [], edges: [] }), parsed.findings);
+    expect(applied.centering.design_borderless).toEqual({ value: true, confidence: 0.95 });
+    expect(hasGradeLikeOutput(parsed.findings)).toBe(false);
   });
 });

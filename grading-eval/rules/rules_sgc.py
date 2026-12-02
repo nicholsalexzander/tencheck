@@ -9,12 +9,14 @@ CAP = {
     "10GM": "55/45 or better centering, sharp focus, four sharp corners, no visible wear; slight print spot under close scrutiny allowed.",
     9.5: "Appears Gem at first glance, tiny flaw(s).",
 }
-FACE_NOTE = ("SGC publishes one ratio per grade and does not say front or back. Per Engineer/Chief direction (2026-12-01) TenCheck applies it "
-             "to the FRONT only; back_max is null (no back limit enforced).")
+FACE_NOTE = ("SGC publishes one ratio per grade and does not say front or back. "
+             "Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. "
+             "Back uses the PSA/CGC pattern as a stricter assumption: 75/25 at Gem (front 55) and 90/10 from Mint 9 down.")
 
 
 def C(r, label):
-    return cent(r, None, "assumption", SGC, D_SGC, f"{label}: {r}/{100 - r} centering (live capture)", FACE_NOTE)
+    back = 75 if r <= 55 else 90
+    return cent(r, back, "assumption", SGC, D_SGC, f"{label}: {r}/{100 - r} centering (live capture)", FACE_NOTE)
 
 
 def sgc():
@@ -34,7 +36,7 @@ def sgc():
     steps = [
         step(10, "10 PRI (Pristine)",
              cent(50, 50, "assumption", SGC, D_SGC, "50/50 centering",
-                  "Face not stated; Pristine applied to BOTH faces (conservative). Engine adds measurement_tolerance_points."),
+                  "Face not stated; Pristine applied to BOTH faces (conservative). Confirmed Alex 2026-12-01. Engine adds measurement_tolerance_points."),
              block(L("none"), SGC, D_SGC, "four sharp corners+ ... no visible wear under magnification", "The '+' has no captured footnote."),
              block(L("none"), SGC, D_SGC, "no visible wear under magnification"),
              surf(SGC, D_SGC, "free of stains, no breaks in surface gloss, no print or refractor lines, crisp focus", L("none")),
@@ -44,7 +46,7 @@ def sgc():
              block(L("slight", slight=1), SGC, D_SGC, "no visible wear", "'Visible' read as naked-eye; one zoom-only edge flaw tolerated."),
              surf(SGC, D_SGC, "slight print spot under close scrutiny allowed", L("none"), {"print_spot": L("slight", slight=1)}),
              quote=CAP["10GM"], url=SGC, date=D_SGC, extra={"special_label": "gem_mint_10"}),
-        step(9.5, "9.5 Mint+", cent(55, None, "assumption", SGC, D_SGC, None, "No ratio published for 9.5; inherits 10 GM front 55 ('appears Gem at first glance')."),
+        step(9.5, "9.5 Mint+", cent(55, 75, "assumption", SGC, D_SGC, None, "No ratio published for 9.5; inherits 10 GM front 55 / back 75 ('appears Gem at first glance')."),
              block(L("slight", slight=2), SGC, D_SGC, CAP[9.5]),
              block(L("slight", slight=2), SGC, D_SGC, CAP[9.5]),
              surf(SGC, D_SGC, "tiny flaw(s)", L("none"),
@@ -83,6 +85,6 @@ def sgc():
         "qualifiers": [],
         "ignore_surface_types": [],
         "cut_handling": "SGC scale page (as captured) does not address cut; not graded by the engine.",
-        "recheck_2026_12_01": "WebFetch https://gosgc.com/card-grading/scale -> HTTP 500 (Cloudflare). 2026-11-28 live capture reused; no scraping.",
+        "recheck_2026_12_01": "Alex approved one public-page read. WebFetch -> HTTP 500; curl -> HTTP 403 Cloudflare challenge. 2026-11-28 live capture reused; PSA defect proxy for 9 and below kept. No scraping, no retry loop.",
         "no_grade_flags": prov("assumption", SGC, D_SGC, None, "SGC no-grade codes not captured; suspected alteration => cannot_grade."),
     }

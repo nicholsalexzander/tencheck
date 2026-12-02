@@ -75,13 +75,18 @@ class Validate(unittest.TestCase):
                 for t in s.get("forbidden_corner_types", []):
                     self.assertIn(t, fs["corners"]["types"])
 
-    def test_sgc_centering_front_only_interpretation(self):
+    def test_sgc_centering_both_faces_assumption(self):
         for s in RULES["graders"]["sgc"]["steps"]:
             c = s["centering"]
             self.assertIs(c["interpretation"], True, s["label"])
             if s["label"].startswith("10 PRI"):
-                continue
-            self.assertIsNone(c["back_max"], s["label"])
+                self.assertEqual((c["front_max"], c["back_max"]), (50, 50), s["label"])
+            elif s["grade"] == 10 or s["grade"] == 9.5:  # 10 GM and 9.5 inherit Gem 55/75
+                self.assertEqual((c["front_max"], c["back_max"]), (55, 75), s["label"])
+            elif s["grade"] == 1:
+                self.assertIsNone(c["front_max"]); self.assertIsNone(c["back_max"])
+            else:
+                self.assertEqual(c["back_max"], 90, s["label"])
 
     def test_published_centering_values(self):
         psa = {s["grade"]: s["centering"] for s in RULES["graders"]["psa"]["steps"]}
@@ -89,8 +94,11 @@ class Validate(unittest.TestCase):
         self.assertEqual((psa[9]["front_max"], psa[9]["back_max"]), (60, 90))
         self.assertEqual((psa[6]["front_max"], psa[5]["front_max"], psa[3]["front_max"]), (80, 85, 90))
         cgc = {s["label"]: s["centering"] for s in RULES["graders"]["cgc"]["steps"]}
-        self.assertEqual((cgc["Gem Mint 10"]["front_max"], cgc["Gem Mint 10"]["back_max"]), (55, 75))
+        self.assertEqual((cgc["Gem Mint 10"]["front_max"], cgc["Gem Mint 10"]["back_max"], cgc["Gem Mint 10"]["status"]), (55, 75, "published"))
+        self.assertEqual((cgc["Pristine 10"]["front_max"], cgc["Pristine 10"]["back_max"]), (50, 50))
         self.assertEqual((cgc["Mint 9"]["front_max"], cgc["Mint 9"]["back_max"], cgc["Mint 9"]["status"]), (60, 90, "published"))
+        self.assertEqual((cgc["Excellent+ 5.5"]["front_max"], cgc["Excellent+ 5.5"]["back_max"]), (75, 90))
+        self.assertEqual((cgc["Excellent 5"]["front_max"], cgc["Excellent 5"]["back_max"]), (75, 90))
         sgc = {s["grade"]: s["centering"]["front_max"] for s in RULES["graders"]["sgc"]["steps"] if s["grade"] != 10}
         self.assertEqual([sgc[g] for g in (9, 8, 7, 6, 5, 4, 3, 2, 1.5)], [60, 65, 70, 75, 80, 85, 90, 90, 90])
 
@@ -104,6 +112,8 @@ class Validate(unittest.TestCase):
     def test_retake_floor(self):
         r = {x["id"]: x["threshold"] for x in RULES["retake_rules"]}
         self.assertEqual(r["finding_confidence"], 0.80)
+        self.assertEqual(r["range_too_wide"], 1.0)
+        self.assertEqual(RULES["algorithm"]["range"]["certain_confidence"], 0.90)
 
 
 # ---------------- golden findings ----------------
@@ -149,9 +159,10 @@ class Golden(unittest.TestCase):
         self.assertGrade(clean(front=54, back=70), {"psa": (10, "GEM-MT 10"), "cgc": (10, "Gem Mint 10"), "sgc": (10, "10 GM")})
 
     def test_back_80_20(self):
-        # PSA/CGC enforce a 75/25 back for 10; CGC 9.5 inherits 75/25 (assumption) -> 9; SGC enforces front only (interpretation) -> 10 GM
+        # PSA/CGC enforce a 75/25 back for 10; CGC 9.5 inherits 75/25 (assumption) -> 9;
+        # SGC now caps the back the same way (Alex 2026-12-01) -> 9, not 10 GM
         f = clean(front=52, back=80)
-        self.assertGrade(f, {"psa": (9, "MINT 9"), "cgc": (9, "Mint 9"), "sgc": (10, "10 GM")})
+        self.assertGrade(f, {"psa": (9, "MINT 9"), "cgc": (9, "Mint 9"), "sgc": (9, "9 Mint")})
 
     def test_front_58(self):
         self.assertGrade(clean(front=58, back=60), {"psa": (9, "MINT 9"), "cgc": (9, "Mint 9"), "sgc": (9, "9 Mint")})
@@ -245,6 +256,63 @@ class Golden(unittest.TestCase):
         tcg = G("cgc", f)
         self.assertEqual(tcg["grade"], 9)
         self.assertAlmostEqual(tcg["range"]["confidence"], round(sports * 0.90, 3))
+
+    def test_cgc_front_80_uses_stricter_75(self):
+        # 5 and 5.5 now take 6's 75/25, so 80/20 is a 4.5 (was 5.5 when they inherited 85)
+        self.assertGrade(clean(front=80, back=60), {"cgc": (4.5, "VG/Ex+")})
+
+    def _borderless(self, front=50.3, back=50.4, flag_conf=0.95, null_axes=False):
+        f = clean(front=front, back=back)
+        f["centering"]["design_borderless"] = {"value": True, "confidence": flag_conf}
+        if null_axes:
+            for k in ("front_lr", "front_tb", "back_lr", "back_tb"):
+                f["centering"][k] = {"value": None, "confidence": 0, "uncertainty_points": 99}
+        return f
+
+    def test_borderless_skips_centering_no_retake(self):
+        f = self._borderless(null_axes=True)
+        for grader, grade, label in (("psa", 10, "GEM-MT 10"), ("cgc", 10, "Pristine 10"), ("sgc", 10, "10 PRI")):
+            out = G(grader, f)
+            with self.subTest(grader=grader):
+                self.assertEqual(out["status"], "graded", out)
+                self.assertEqual(out["grade"], grade)
+                self.assertTrue(out["label"].startswith(label), out)
+                self.assertIn("centering not measurable", out.get("notes", []))
+                self.assertNotIn("centering", out["caps"])
+                self.assertEqual((out["range"]["low"], out["range"]["high"]), (grade, grade))
+
+    def test_borderless_low_confidence_retakes(self):
+        f = self._borderless(flag_conf=0.85, null_axes=True)
+        for grader in ("psa", "cgc", "sgc"):
+            out = G(grader, f)
+            self.assertEqual(out["status"], "retake", out)
+            self.assertTrue(set(out["reasons"]) & {"centering_confidence", "missing_finding"}, out)
+            self.assertNotIn("grade", out)
+
+    def test_borderless_does_not_inflate_from_filled_50_50_or_use_bad_ratio(self):
+        # A terrible measured ratio is ignored, not used to pull the grade down or invent a 50/50 pass.
+        bad = self._borderless(front=80, back=80)
+        measured = G("psa", clean(front=80, back=80))
+        self.assertLess(measured["grade"], 10)
+        out = G("psa", bad)
+        self.assertEqual(out["status"], "graded")
+        self.assertEqual(out["grade"], 10)
+        self.assertIn("centering not measurable", out["notes"])
+        self.assertNotIn("centering", out["caps"])
+        # Findings stay at 0.95; the skip applies the assumption factor once (0.95 * 0.90).
+        self.assertAlmostEqual(out["range"]["confidence"], 0.855)
+
+    def test_borderless_blocks_half_point(self):
+        f = self._borderless(front=52, back=55)
+        f["corners"][0].update(severity="slight", type="whitening")
+        f["corners"][1].update(severity="slight", type="whitening")
+        # Same defects without the flag: PSA 8.5 (half-point). With the flag, no centering margin, so no +0.5.
+        plain = clean(front=52, back=55)
+        for i in (0, 1):
+            plain["corners"][i].update(severity="slight", type="whitening")
+        self.assertEqual(G("psa", plain)["grade"], 8.5)
+        self.assertEqual(G("psa", f)["grade"], 8)
+        self.assertEqual(G("psa", f).get("qualifiers"), [])
 
     def test_deterministic(self):
         f = clean(front=57, back=72); f["surface"].append({"type": "print_spot", "face": "front", "severity": "slight", "count": 2, "confidence": 0.88})

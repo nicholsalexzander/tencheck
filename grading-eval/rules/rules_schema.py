@@ -23,7 +23,8 @@ FINDINGS = {
         "per_axis": {"confidence": "0-1 border/frame detection confidence", "uncertainty_points": "number >= 0 (+/- measurement error)"},
         "producer": "opencv only; the language model never measures centering",
         "design_borderless": {"type": "bool", "confidence": "0-1",
-                              "rule": "if true with confidence >= 0.90 the centering cap is skipped and a note is emitted (open question for Alex)"},
+                              "rule": "If value is true and confidence >= 0.90, centering is not_measurable: no retake for null axes / low centering confidence / high uncertainty; centering is excluded from the attribute cap (it does not pass or fail any step, and measured ratios are ignored so a filled 50/50 cannot inflate the grade); half-points that need a centering margin are blocked; the result note is 'centering not measurable'; confidence gets the assumption x0.90. If value is true but confidence < 0.90, retake (centering_confidence) — the skip is not certain. Alex 2026-12-01, all 7 as recommended."},
+        "not_measurable": "Output note when design_borderless is accepted. It is not a finding the model invents a ratio for.",
     },
     "corners": {
         "count": 4, "positions": ["top_left", "top_right", "bottom_left", "bottom_right"],
@@ -71,7 +72,7 @@ _R = [
     ("centering_uncertainty", "any centering axis uncertainty_points > threshold", 1.5, "Published lines are 5 points apart; more than 1.5 points of error makes the cap unreliable."),
     ("finding_confidence", "any corner/edge/surface/cut/alteration finding confidence < threshold, or any surface_scan_confidence < threshold", 0.80,
      "Engineer placeholder 0.80 CONFIRMED as the hard floor. Findings 0.80-0.89 are accepted but widen the range one severity each way."),
-    ("missing_finding", "fewer than 4 corners or 4 edges, any centering axis null, surface_scan_confidence missing, or flags.alteration_suspected missing; for a grader whose steps limit diamond cut (CGC), cut missing", None, "Never fill a gap with a guess."),
+    ("missing_finding", "fewer than 4 corners or 4 edges, any centering axis null (unless design_borderless is true at confidence >= 0.90), surface_scan_confidence missing, or flags.alteration_suspected missing; for a grader whose steps limit diamond cut (CGC), cut missing", None, "Never fill a gap with a guess. Borderless/full-art cards with a confirmed design_borderless flag skip the centering-axis requirement instead of retaking."),
     ("range_too_wide", "for the chosen grader, high - low > threshold", 1.0, "If uncertainty still spans more than one whole grade, ask for a better photo instead of reporting a guess."),
 ]
 RETAKE = []
@@ -86,7 +87,7 @@ ALGORITHM = {
         "1. Run retake_rules (except range_too_wide). Any hit => {status:'retake', reasons:[...]}; no grade.",
         "2. flags.alteration_suspected.value with confidence >= 0.80 => {status:'cannot_grade'}; no numeric grade, no N-code/AA asserted.",
         "3. Face centering = max(lr, tb) per face.",
-        "4. Per attribute (centering, corners, edges, surface, cut), cap = the highest step in list order whose block passes (step 1 always passes as the floor).",
+        "4. Per attribute (centering, corners, edges, surface, cut), cap = the highest step in list order whose block passes (step 1 always passes as the floor). If centering is not_measurable (design_borderless true at confidence >= 0.90), omit centering from the cap set — do not treat it as passing 50/50.",
         "5. Base = the highest step whose grade <= min(attribute caps) and that passes ALL attributes (weakest-attribute cap). "
         "Where two steps share grade 10, the first in list order is the special label (Pristine / 10 PRI), else the second (Gem Mint / 10 GM).",
         "6. Qualifiers (PSA MK, MC) attach; a qualified card never gets a half-point.",
@@ -96,7 +97,7 @@ ALGORITHM = {
     ],
     "block_pass": {
         "centering": "face value <= front_max / back_max (null = no limit). card_category=='tcg' uses centering.tcg when present. "
-                     "Limits of 50 get + measurement_tolerance_points.",
+                     "Limits of 50 get + measurement_tolerance_points. If not_measurable, this check is skipped and centering is omitted from caps and from the half-point margin test; measured values are ignored.",
         "corners_edges": "every item severity <= max_severity; for each key k in max_counts, #items with severity >= k <= max_counts[k]; "
                          "no item type in the step's forbidden_corner_types / forbidden_edge_types.",
         "surface": "each item uses rule 'type@face' if present, else 'type', else 'default'; checked like corners with item.count as weight. "
@@ -114,7 +115,7 @@ ALGORITHM = {
         **prov("assumption", TENCHECK, D1),
     },
     "confidence": {
-        "value": "min(all finding + centering confidences), x0.85 if low != high, x0.90 if any binding block is an assumption",
+        "value": "min(all finding + centering confidences), x0.85 if low != high, x0.90 if any binding block is an assumption or if centering is not_measurable. When not_measurable, centering-axis confidences are omitted and the design_borderless confidence is used instead.",
         "labels": {"high": ">= 0.85", "medium": ">= 0.70", "low": "< 0.70"},
         "unvalidated_cap": "While a grader has n < 30 official labels scored, the label is capped at 'medium' and validated:false is output.",
         **prov("assumption", TENCHECK, D1),
