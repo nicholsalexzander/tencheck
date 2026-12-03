@@ -1,0 +1,71 @@
+import { describe, expect, it } from "vitest";
+import {
+  SCAN_JPEG_QUALITY,
+  SCAN_MAX_CONTENT_LENGTH,
+  SCAN_MAX_FILE_BYTES,
+  SCAN_MAX_LONG_EDGE_PX,
+  SCAN_MULTIPART_BUDGET_BYTES,
+  VERCEL_BODY_LIMIT_BYTES,
+  combinedUploadBytes,
+  contentLengthOverLimit,
+  downscaleSize,
+  estimateJpegBytes,
+  estimatedMultipartBytes,
+  isUploadOverLimit,
+  multipartWithinBudget,
+  parseContentLength,
+} from "./image-downscale";
+
+describe("image downscale planning", () => {
+  it("shrinks a 12MP iPhone photo to 1600px long edge", () => {
+    const size = downscaleSize(4032, 3024);
+    expect(size).toEqual({ width: 1600, height: 1200, didScale: true });
+    expect(Math.max(size.width, size.height)).toBe(SCAN_MAX_LONG_EDGE_PX);
+  });
+
+  it("shrinks a portrait capture by the long edge", () => {
+    const size = downscaleSize(3024, 4032);
+    expect(size).toEqual({ width: 1200, height: 1600, didScale: true });
+  });
+
+  it("leaves an already-small photo alone", () => {
+    expect(downscaleSize(1200, 900)).toEqual({ width: 1200, height: 900, didScale: false });
+  });
+});
+
+describe("payload-size guard", () => {
+  it("flags two uncompressed iPhone JPEGs as over Vercel's body limit", () => {
+    const front = 2_800_000;
+    const back = 2_600_000;
+    const combined = combinedUploadBytes([front, back]);
+    expect(combined).toBeGreaterThan(VERCEL_BODY_LIMIT_BYTES);
+    expect(isUploadOverLimit(combined)).toBe(true);
+  });
+
+  it("keeps two 1600px JPEG sides under the 3 MB multipart budget", () => {
+    const scaled = downscaleSize(4032, 3024);
+    expect(scaled.width).toBe(SCAN_MAX_LONG_EDGE_PX);
+    const each = estimateJpegBytes(scaled.width, scaled.height, SCAN_JPEG_QUALITY);
+    const combined = combinedUploadBytes([each, each]);
+    const multipart = estimatedMultipartBytes([each, each]);
+    expect(combined).toBeLessThan(SCAN_MAX_FILE_BYTES);
+    expect(multipart).toBeLessThanOrEqual(SCAN_MULTIPART_BUDGET_BYTES);
+    expect(multipartWithinBudget([each, each])).toBe(true);
+    expect(isUploadOverLimit(combined)).toBe(false);
+  });
+
+  it("rejects Content-Length over the 4 MB cap and parses the header", () => {
+    expect(parseContentLength("4500000")).toBe(4_500_000);
+    expect(parseContentLength("nope")).toBeNull();
+    expect(parseContentLength(null)).toBeNull();
+    expect(contentLengthOverLimit(4_500_000)).toBe(true);
+    expect(contentLengthOverLimit(SCAN_MAX_CONTENT_LENGTH)).toBe(false);
+    expect(contentLengthOverLimit(null)).toBe(false);
+  });
+
+  it("sample Kindling Burst PNGs would not trip the 413 guard", () => {
+    const sampleFront = 223_675;
+    const sampleBack = 114_984;
+    expect(isUploadOverLimit(combinedUploadBytes([sampleFront, sampleBack]))).toBe(false);
+  });
+});

@@ -8,6 +8,7 @@ export {
   isDemoStubAllowed,
   warnDemoStubInProduction,
   GradingUnavailableError,
+  GradingBusyError,
 } from "./provider";
 export { StubGradingProvider } from "./stub";
 export { HybridGradingProvider } from "./hybrid";

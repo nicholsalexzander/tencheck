@@ -11,6 +11,8 @@ export * from "./feedback";
 export * from "./conversion";
 export * from "./api-url";
 export * from "./network-error";
+export * from "./scan-errors";
+export * from "./image-downscale";
 export * from "./stub-grader";
 export * from "./grading";
 export * from "./vault";

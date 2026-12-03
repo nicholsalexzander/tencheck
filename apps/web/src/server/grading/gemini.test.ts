@@ -3,11 +3,14 @@ import { GRADE_RULES, defaultFindings, hasGradeLikeOutput } from "@tencheck/shar
 import {
   applyGeminiToFindings,
   estimateGeminiCostUsd,
+  geminiHttpKind,
   parseGeminiFindingsPayload,
+  requestGeminiFindings,
   EXPECTED_CROP_IDS,
   GEMINI_FINDINGS_PROMPT,
   GEMINI_RESPONSE_SCHEMA,
 } from "./gemini";
+import { GradingBusyError } from "./provider";
 
 const CLEAN_FLAGS = {
   holder_present: { value: false, confidence: 0.93 },
@@ -244,5 +247,20 @@ describe("Gemini findings parser", () => {
     expect(prompt).toMatch(/never a grade|not a grader/);
     expect(GEMINI_FINDINGS_PROMPT).toContain("flags.holder_present");
     expect(GEMINI_FINDINGS_PROMPT).toContain("flags.multiple_cards_or_slab");
+  });
+
+  it("classifies Gemini 429/503 as busy and throws GradingBusyError", async () => {
+    expect(geminiHttpKind(429)).toBe("busy");
+    expect(geminiHttpKind(503)).toBe("busy");
+    expect(geminiHttpKind(200)).toBe("ok");
+    expect(geminiHttpKind(500)).toBe("error");
+    await expect(
+      requestGeminiFindings({
+        crops: [{ id: "front_tl", png: Buffer.from("x"), width: 1, height: 1 }],
+        cardName: "Test",
+        key: "test-key",
+        transport: async () => ({ ok: false, json: { error: "quota" }, status: 429 }),
+      }),
+    ).rejects.toBeInstanceOf(GradingBusyError);
   });
 });

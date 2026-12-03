@@ -18,7 +18,9 @@ import {
   type GraderId,
   type PlanId,
 } from "@tencheck/shared";
-import { api, apiBaseUrl, errorMessage, isPreviewMode, toFriendlyError } from "./api";
+import { SCAN_CLIENT_TIMEOUT_MS, api, apiBaseUrl, errorMessage, isPreviewMode, toFriendlyError } from "./api";
+import { prepareScanPhotos } from "./prepare-photo";
+import { scanUploadParts } from "./scan-photos";
 import { readUriBytes } from "./bytes";
 import { newId } from "./ids";
 import {
@@ -173,18 +175,20 @@ export async function createRemoteScan(input: ScanDraft): Promise<ScanPayload> {
     started = {};
   }
 
+  const prepared = await prepareScanPhotos(input);
+  const parts = scanUploadParts(prepared);
   const form = new FormData();
   form.append("cardId", input.cardId);
   form.append("grader", grader);
   if (started.scan_id) form.append("scanId", started.scan_id);
-  form.append("front", { uri: input.frontUri, name: "front.jpg", type: "image/jpeg" } as unknown as Blob);
-  if (input.backUri) {
-    form.append("back", { uri: input.backUri, name: "back.jpg", type: "image/jpeg" } as unknown as Blob);
+  for (const part of parts) {
+    form.append(part.field, { uri: part.uri, name: part.name, type: part.type } as unknown as Blob);
   }
-  const res = await api("/api/scans", { method: "POST", body: form });
+  const res = await api("/api/scans", { method: "POST", body: form, timeoutMs: SCAN_CLIENT_TIMEOUT_MS });
+  const rawText = await res.text();
   let json: Record<string, unknown> = {};
   try {
-    json = (await res.json()) as Record<string, unknown>;
+    json = JSON.parse(rawText) as Record<string, unknown>;
   } catch {
     json = {};
   }
@@ -194,7 +198,7 @@ export async function createRemoteScan(input: ScanDraft): Promise<ScanPayload> {
     );
   }
   if (!res.ok || !json.id) {
-    throw toFriendlyError(new Error("scan failed"), res.status);
+    throw toFriendlyError(new Error("scan failed"), res.status, json, rawText);
   }
   const payload = scanPayloadFromApiJson(json, false, { front: input.frontUri, back: input.backUri });
   await persistScan(payload);

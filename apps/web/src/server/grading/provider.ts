@@ -1,4 +1,9 @@
-import { GRADING_UNAVAILABLE_MESSAGE, type GradeEstimate, type GraderId } from "@tencheck/shared";
+import {
+  FRIENDLY_GRADING_BUSY,
+  GRADING_UNAVAILABLE_MESSAGE,
+  type GradeEstimate,
+  type GraderId,
+} from "@tencheck/shared";
 
 export type GradeInput = {
   front: Buffer;
@@ -27,6 +32,16 @@ export class GradingUnavailableError extends Error {
   constructor(message = GRADING_UNAVAILABLE_MESSAGE) {
     super(message);
     this.name = "GradingUnavailableError";
+  }
+}
+
+export class GradingBusyError extends Error {
+  readonly code = "grading_busy" as const;
+  readonly status: number;
+  constructor(status = 503, message = FRIENDLY_GRADING_BUSY) {
+    super(message);
+    this.name = "GradingBusyError";
+    this.status = status === 429 ? 429 : 503;
   }
 }
 

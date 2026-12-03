@@ -1,12 +1,16 @@
 import Constants from "expo-constants";
 import {
+  SCAN_CLIENT_TIMEOUT_MS,
   friendlyNetworkError,
+  mapScanFailure,
   resolveApiBaseUrl,
   type FriendlyErrorShape,
 } from "@tencheck/shared";
 import { loadOrCreateDeviceId } from "./storage";
 
 const REQUEST_TIMEOUT_MS = 20_000;
+
+export type ApiInit = RequestInit & { timeoutMs?: number };
 
 export class ApiError extends Error {
   readonly code: FriendlyErrorShape["code"];
@@ -46,7 +50,7 @@ export async function getDeviceId(): Promise<string> {
   return loadOrCreateDeviceId();
 }
 
-export async function api(path: string, init: RequestInit = {}): Promise<Response> {
+export async function api(path: string, init: ApiInit = {}): Promise<Response> {
   const base = apiBaseUrl();
   if (!base) {
     throw new ApiError(friendlyNetworkError(new Error("no api"), { offline: false }));
@@ -56,12 +60,13 @@ export async function api(path: string, init: RequestInit = {}): Promise<Respons
   }
 
   const deviceId = await getDeviceId();
-  const headers = new Headers(init.headers);
+  const { timeoutMs, ...rest } = init;
+  const headers = new Headers(rest.headers);
   headers.set("x-device-id", deviceId);
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-  const parentAbort = init.signal;
+  const timeout = setTimeout(() => controller.abort(), timeoutMs ?? REQUEST_TIMEOUT_MS);
+  const parentAbort = rest.signal;
   if (parentAbort) {
     if (parentAbort.aborted) controller.abort();
     else parentAbort.addEventListener("abort", () => controller.abort(), { once: true });
@@ -69,22 +74,24 @@ export async function api(path: string, init: RequestInit = {}): Promise<Respons
 
   try {
     const res = await fetch(`${base}${path}`, {
-      ...init,
+      ...rest,
       headers,
       signal: controller.signal,
     });
     return res;
   } catch (err) {
-    throw new ApiError(friendlyNetworkError(err, { offline: isOffline() }));
+    throw new ApiError(mapScanFailure({ err, offline: isOffline() }));
   } finally {
     clearTimeout(timeout);
   }
 }
 
-export function toFriendlyError(err: unknown, status?: number): ApiError {
+export function toFriendlyError(err: unknown, status?: number, body?: unknown, rawText?: string): ApiError {
   if (err instanceof ApiError) return err;
-  return new ApiError(friendlyNetworkError(err, { status, offline: isOffline() }), status);
+  return new ApiError(mapScanFailure({ err, status, body, rawText, offline: isOffline() }), status);
 }
+
+export { SCAN_CLIENT_TIMEOUT_MS };
 
 export function errorMessage(err: unknown): string {
   return toFriendlyError(err).message;
