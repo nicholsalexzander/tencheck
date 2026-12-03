@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { SCAN_ROUTE_MAX_DURATION_SECONDS, scanErrorBody } from "@tencheck/shared";
 import { ScanTimeoutError } from "@/server/scan-limits";
-import { isAbortOrTimeout, maxDuration, POST, scanCatchResponse } from "./route";
+import { isAbortOrTimeout, scanCatchResponse } from "@/server/scan-route-errors";
+import { maxDuration, POST } from "./route";
 
 describe("scans route payload guard", () => {
   it("returns a 413 JSON body when Content-Length exceeds the cap, without grading", async () => {
