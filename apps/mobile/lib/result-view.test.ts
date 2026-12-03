@@ -6,6 +6,7 @@ import {
   companySubgradesOffered,
   rangeDisplay,
   scaleNotes,
+  shareResultMessage,
   showAttributeTiles,
   viewForScan,
 } from "./result-view";
@@ -53,6 +54,15 @@ describe("per-company result view", () => {
     expect(view.scaleNotes.join(" ")).toMatch(/9\.5/);
     expect(view.displayValues.nineLabel).toBe("SGC 9");
     expect(view.scaleNotes).toContain(GRADE_RULES.graders.sgc.back_centering?.display_label);
+  });
+
+  it("puts the JSON SGC back-centering label on the share message only when SGC is selected", () => {
+    const fromJson = GRADE_RULES.graders.sgc.back_centering?.display_label;
+    expect(fromJson).toBe("SGC back centering: TenCheck interpretation");
+    const sgc = shareResultMessage(viewForScan(demoScan("SGC")), "Ember Drake");
+    expect(sgc).toContain(fromJson);
+    expect(shareResultMessage(viewForScan(demoScan("PSA")), "Ember Drake")).not.toContain(fromJson);
+    expect(shareResultMessage(viewForScan(demoScan("CGC")), "Ember Drake")).not.toContain(fromJson);
   });
 
   it("shows the JSON SGC back-centering label only when SGC is selected", () => {
