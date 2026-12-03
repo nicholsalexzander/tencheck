@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  GEMINI_BUDGET_MS,
   GEMINI_TIMEOUT_MS,
   SCAN_CLIENT_TIMEOUT_MS,
   SCAN_JPEG_QUALITY,
@@ -40,6 +41,7 @@ describe("scan duration ladder", () => {
   it("keeps Gemini under the route cap and the client just under it", () => {
     expect(SCAN_ROUTE_MAX_DURATION_SECONDS).toBe(60);
     expect(GEMINI_TIMEOUT_MS).toBe(45_000);
+    expect(GEMINI_BUDGET_MS).toBe(GEMINI_TIMEOUT_MS);
     expect(SCAN_CLIENT_TIMEOUT_MS).toBe(55_000);
     expect(GEMINI_TIMEOUT_MS).toBeLessThan(SCAN_ROUTE_MAX_DURATION_SECONDS * 1000);
     expect(SCAN_CLIENT_TIMEOUT_MS).toBeLessThan(SCAN_ROUTE_MAX_DURATION_SECONDS * 1000);

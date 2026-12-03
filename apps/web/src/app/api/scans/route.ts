@@ -26,6 +26,7 @@ async function withScanLog(request: Request, run: () => Promise<NextResponse>): 
           status: err.upstreamStatus,
           error: err.upstreamError,
           message: err.upstreamMessage,
+          model: err.model,
         });
       }
       const res = scanCatchResponse(err);
