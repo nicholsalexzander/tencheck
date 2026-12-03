@@ -60,6 +60,7 @@ export default function CompareScreen() {
     return <LoadingScreen label="Loading compare…" />;
   }
   const rows = rowsState.rows;
+  const identity = viewForScan(data);
 
   return (
     <Screen padded={false}>
@@ -67,12 +68,13 @@ export default function CompareScreen() {
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <BackRow title="Compare graders" />
         <Text style={styles.lede}>
-          {data.card?.cardName ?? "Card"} · {data.card?.set ?? ""}
+          {identity.cardName}
+          {identity.hasSamplePrices && data.card?.set ? ` · ${data.card.set}` : ""}
         </Text>
         <View style={{ marginTop: 10 }}>
           <PreviewChip>{PREVIEW_GRADE_LABEL}</PreviewChip>
         </View>
-        <Text style={styles.sample}>{SAMPLE_PRICES_LABEL}</Text>
+        {identity.hasSamplePrices ? <Text style={styles.sample}>{SAMPLE_PRICES_LABEL}</Text> : null}
 
         {rows.map((row) => {
           let view;
@@ -94,12 +96,14 @@ export default function CompareScreen() {
                 </View>
                 <Text style={styles.range}>{view.range}</Text>
                 {view.unvalidated ? <Text style={styles.unval}>unvalidated</Text> : null}
-                <View style={styles.vals}>
-                  <Mini label="Raw" value={formatMoney(view.displayValues.raw)} />
-                  <Mini label={view.displayValues.nineLabel} value={formatMoney(view.displayValues.nine)} />
-                  <Mini label={view.displayValues.tenLabel} value={formatMoney(view.displayValues.ten)} />
-                </View>
-                <Text style={styles.fee}>{view.feeLine}</Text>
+                {view.hasSamplePrices ? (
+                  <View style={styles.vals}>
+                    <Mini label="Raw" value={formatMoney(view.displayValues.raw)} />
+                    <Mini label={view.displayValues.nineLabel} value={formatMoney(view.displayValues.nine)} />
+                    <Mini label={view.displayValues.tenLabel} value={formatMoney(view.displayValues.ten)} />
+                  </View>
+                ) : null}
+                {view.feeLine ? <Text style={styles.fee}>{view.feeLine}</Text> : null}
                 <Text style={styles.net}>
                   Expected net {row.expectedNetUsd == null ? "—" : formatMoney(row.expectedNetUsd)}
                 </Text>

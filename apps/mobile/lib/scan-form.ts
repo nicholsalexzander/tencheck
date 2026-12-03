@@ -95,14 +95,14 @@ export async function appendScanUploadParts(
 }
 
 export async function buildScanUploadForm(input: {
-  cardId: string;
+  cardId?: string;
   grader: string;
   scanId?: string;
   parts: readonly ScanUploadPart[];
   readBytes?: BytesReader;
 }): Promise<FormData> {
   const form = new FormData();
-  form.append("cardId", input.cardId);
+  if (input.cardId) form.append("cardId", input.cardId);
   form.append("grader", input.grader);
   if (input.scanId) form.append("scanId", input.scanId);
   await appendScanUploadParts(form, input.parts, { readBytes: input.readBytes });

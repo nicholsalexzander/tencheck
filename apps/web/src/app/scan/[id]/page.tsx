@@ -1,6 +1,13 @@
 "use client";
 
-import { DISCLAIMER, PREVIEW_GRADE_LABEL, SAMPLE_PRICES_LABEL, displayValuesFor, type GraderId } from "@tencheck/shared";
+import {
+  DISCLAIMER,
+  PREVIEW_GRADE_LABEL,
+  SAMPLE_PRICES_LABEL,
+  displayValuesFor,
+  hasSamplePrices,
+  type GraderId,
+} from "@tencheck/shared";
 import {
   backCenteringDisplayLabel,
   formatCompanyPredictionLine,
@@ -50,6 +57,7 @@ type ScanPayload = {
   };
   grader?: GraderId;
   card: {
+    cardId?: string;
     cardName: string;
     set: string;
     year: number;
@@ -144,12 +152,13 @@ export default function ResultPage() {
     ? feeCopy
     : `${grader} fee (declared up to ${money(data.verdict.fee.declaredUsd)})`;
   const sgcBackNote = backCenteringDisplayLabel(grader);
+  const priced = hasSamplePrices(data.card.cardId);
 
   return (
     <main className="hero">
-      <p className="kicker">{data.card.year} · {data.card.set}</p>
+      {priced ? <p className="kicker">{data.card.year} · {data.card.set}</p> : null}
       <h1>{data.card.cardName}</h1>
-      <p className="banner">{SAMPLE_PRICES_LABEL}</p>
+      {priced ? <p className="banner">{SAMPLE_PRICES_LABEL}</p> : <p className="banner">{data.card.label}</p>}
       {previewGradeVisible(data.sample_grade, data.model_version) ? (
         <p className="banner">{PREVIEW_GRADE_LABEL}</p>
       ) : null}
@@ -218,6 +227,7 @@ export default function ResultPage() {
             )}
           </div>
         </article>
+        {priced ? (
         <article className="card">
           <h3>Sample values</h3>
           <div className="math">
@@ -227,12 +237,13 @@ export default function ResultPage() {
           </div>
           <p className="tiny" style={{ marginTop: 12 }}>{data.card.label}</p>
         </article>
+        ) : null}
       </section>
 
       <section className="card" style={{ marginTop: 16 }}>
         <span className={`pill ${data.verdict.kind}`}>{data.verdict.label}</span>
         <p style={{ marginTop: 12 }}>{data.verdict.reason}</p>
-        {withheld ? null : (
+        {withheld || !priced ? null : (
         <div className="math" style={{ marginTop: 16 }}>
           <div><span>Value at range low</span><span>{money(data.verdict.valueAtLowUsd)}</span></div>
           <div><span>Value at range high</span><span>{money(data.verdict.valueAtHighUsd)}</span></div>

@@ -1,4 +1,4 @@
-import { PREVIEW_GRADE_LABEL, SAMPLE_PRICES_LABEL } from "@tencheck/shared";
+import { PREVIEW_GRADE_LABEL, SAMPLE_PRICES_LABEL, hasSamplePrices } from "@tencheck/shared";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
@@ -180,7 +180,9 @@ export default function Home() {
                     {scan.card.cardName}
                   </Text>
                   <Text style={styles.meta} numberOfLines={1}>
-                    {scan.card.set} · {relativeTime(scan.created_at, shot)}
+                    {hasSamplePrices(scan.card.cardId) && scan.card.set
+                      ? `${scan.card.set} · ${relativeTime(scan.created_at, shot)}`
+                      : relativeTime(scan.created_at, shot)}
                   </Text>
                 </View>
                 <View style={{ alignItems: "flex-end" }}>
@@ -189,7 +191,9 @@ export default function Home() {
                     high={scan.grade.high}
                     tone={gradeTone(scan.grade.low, scan.grade.high)}
                   />
-                  <Text style={styles.raw}>{formatMoney(scan.card.raw)} raw</Text>
+                  {hasSamplePrices(scan.card.cardId) ? (
+                    <Text style={styles.raw}>{formatMoney(scan.card.raw)} raw</Text>
+                  ) : null}
                 </View>
               </Pressable>
             </Entering>

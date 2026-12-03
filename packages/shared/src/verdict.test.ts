@@ -9,7 +9,7 @@ import {
   verdictRangeNote,
 } from "./verdict";
 import { mapInternalGrade } from "./graders/scales";
-import type { SampleValues } from "./sample-prices";
+import { unidentifiedSampleValues, type SampleValues } from "./sample-prices";
 
 const griffin: SampleValues = {
   cardId: "griffey-1989-ud",
@@ -295,5 +295,16 @@ describe("computeVerdict per company", () => {
     expect(v.headline).toMatch(/PSA fee/);
     expect(v.gradeLabels.high).toBe("PSA 10 GEM-MT");
     expect(v.disclaimer).toBe(DISCLAIMER);
+  });
+
+  it("skips catalog prices when the card is unidentified", () => {
+    const v = computeVerdict({ estimate: estimate(8, 9, 0.7), values: unidentifiedSampleValues() });
+    expect(v.label).toBe("Unidentified card");
+    expect(v.rawUsd).toBe(0);
+    expect(v.valueAtLowUsd).toBeNull();
+    expect(v.valueAtHighUsd).toBeNull();
+    expect(v.expectedNetUsd).toBeNull();
+    expect(v.headline).not.toMatch(/Charizard/i);
+    expect(v.reason).not.toMatch(/Charizard/i);
   });
 });

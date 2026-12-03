@@ -1,11 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { SAMPLE_PRICES_LABEL } from "./constants";
 import {
+  NO_SAMPLE_PRICES_LABEL,
   PRICECHARTING_FEED_NOTE,
   SAMPLE_CARDS,
+  UNIDENTIFIED_CARD_NAME,
   displayValuesFor,
+  hasSamplePrices,
+  identifiedSampleCard,
   requireSampleCard,
   sampleValuesFor,
+  scanCardValues,
+  unidentifiedSampleValues,
 } from "./sample-prices";
 
 describe("sample prices", () => {
@@ -36,5 +42,27 @@ describe("sample prices", () => {
   it("notes PriceCharting CGC/SGC fields for a future feed without wiring one", () => {
     expect(PRICECHARTING_FEED_NOTE).toMatch(/PriceCharting/);
     expect(PRICECHARTING_FEED_NOTE).toMatch(/no API keys/i);
+  });
+
+  it("does not invent a Charizard identity when the card id is unknown", () => {
+    expect(identifiedSampleCard({})).toBeUndefined();
+    expect(identifiedSampleCard({ cardId: "not-a-real-card" })).toBeUndefined();
+    expect(identifiedSampleCard({ identification: { notes: "Charizard Holo" } })).toBeUndefined();
+    const values = scanCardValues({});
+    expect(values.cardName).toBe(UNIDENTIFIED_CARD_NAME);
+    expect(values.cardName).not.toMatch(/Charizard/i);
+    expect(values.cardId).toBe("");
+    expect(values.raw).toBe(0);
+    expect(values.grade9).toBe(0);
+    expect(values.grade10).toBe(0);
+    expect(values.label).toBe(NO_SAMPLE_PRICES_LABEL);
+    expect(hasSamplePrices(values.cardId)).toBe(false);
+    expect(unidentifiedSampleValues().cardName).toBe(UNIDENTIFIED_CARD_NAME);
+  });
+
+  it("uses a known sample card id from the request or grader notes", () => {
+    expect(identifiedSampleCard({ cardId: "griffey-1989-ud" })?.name).toBe("Ken Griffey Jr. Rookie");
+    expect(scanCardValues({ identification: { notes: "gengar-fossil-holo" } }).cardName).toBe("Gengar Holo");
+    expect(hasSamplePrices("charizard-base-holo")).toBe(true);
   });
 });

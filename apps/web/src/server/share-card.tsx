@@ -118,12 +118,16 @@ export async function renderShareCardPng(input: ShareCardInput): Promise<Buffer>
             </div>
           ) : null}
         </div>
-        <div style={{ display: "flex", marginTop: 40, gap: 24 }}>
-          <ValueChip label="Raw" value={money(input.values.raw)} />
-          <ValueChip label="At 9" value={money(input.values.grade9)} />
-          <ValueChip label="At 10" value={money(input.values.grade10)} />
-        </div>
-        <div style={{ display: "flex", fontSize: 22, color: "#9a9486", marginTop: 16 }}>{copy.samplePricesLabel}</div>
+        {input.values.raw || input.values.grade9 || input.values.grade10 ? (
+          <div style={{ display: "flex", marginTop: 40, gap: 24 }}>
+            <ValueChip label="Raw" value={money(input.values.raw)} />
+            <ValueChip label="At 9" value={money(input.values.grade9)} />
+            <ValueChip label="At 10" value={money(input.values.grade10)} />
+          </div>
+        ) : null}
+        {input.values.raw || input.values.grade9 || input.values.grade10 ? (
+          <div style={{ display: "flex", fontSize: 22, color: "#9a9486", marginTop: 16 }}>{copy.samplePricesLabel}</div>
+        ) : null}
         <div
           style={{
             display: "flex",

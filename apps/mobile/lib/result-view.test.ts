@@ -10,7 +10,14 @@ import {
   showAttributeTiles,
   viewForScan,
 } from "./result-view";
-import { GRADE_RULES, computeVerdict, mapPredictedRange, notACardUserMessage } from "@tencheck/shared";
+import {
+  GRADE_RULES,
+  UNIDENTIFIED_CARD_NAME,
+  computeVerdict,
+  mapPredictedRange,
+  notACardUserMessage,
+  unidentifiedSampleValues,
+} from "@tencheck/shared";
 
 describe("per-company result view", () => {
   it("PSA shows TenCheck attribute tiles and never a 9.5", () => {
@@ -108,7 +115,23 @@ describe("sparse reshoot payloads", () => {
     expect(view.range).toBe("Retake — no grade");
     expect(view.verdict.kind).toBe("reshoot");
     expect(view.displayValues.raw).toBe(0);
+    expect(view.cardName).toBe(UNIDENTIFIED_CARD_NAME);
+    expect(view.cardName).not.toMatch(/Charizard/i);
+    expect(view.hasSamplePrices).toBe(false);
     expect(view.rangeCaption).toMatch(/trading card/i);
+  });
+
+  it("does not label an unidentified graded scan as Charizard", () => {
+    const view = viewForScan({
+      grader: "PSA",
+      card: unidentifiedSampleValues(),
+      estimate: { grade_range: { low: 8, high: 9 }, confidence: 0.7, reshoot_required: false },
+    });
+    expect(view.cardName).toBe(UNIDENTIFIED_CARD_NAME);
+    expect(view.cardName).not.toMatch(/Charizard/i);
+    expect(view.hasSamplePrices).toBe(false);
+    expect(view.displayValues.raw).toBe(0);
+    expect(view.verdict.valueAtLowUsd).toBeNull();
   });
 
   it("does not throw when grade_range lows are null or card/verdict are omitted", () => {

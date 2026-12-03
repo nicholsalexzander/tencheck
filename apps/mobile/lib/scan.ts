@@ -10,9 +10,11 @@ import {
   mapPredictedRange,
   photoQualityFlags,
   validationFor,
-  requireSampleCard,
+  getSampleCard,
+  gradingCardInput,
   resolveGrader,
   sampleValuesFor,
+  scanCardValues,
   uiGrade,
   type FeedbackCategory,
   type GraderId,
@@ -103,16 +105,19 @@ export async function createPreviewScan(input: ScanDraft): Promise<ScanPayload> 
 
   const front = await readUriBytes(input.frontUri);
   const back = input.backUri ? await readUriBytes(input.backUri) : null;
-  const card = requireSampleCard(input.cardId);
+  const requested = input.cardId ? getSampleCard(input.cardId) : undefined;
   const grader = resolveGrader(input.grader, await loadDefaultGrader());
+  const identity = gradingCardInput(requested);
   const graded = gradeWithStub({
     front,
     back,
-    cardCategory: card.category,
-    cardName: `${card.year} ${card.set} ${card.name}`,
+    cardCategory: identity.cardCategory,
+    cardName: identity.cardName,
     grader,
   });
-  const values = sampleValuesFor(card);
+  const values = requested
+    ? sampleValuesFor(requested)
+    : scanCardValues({ identification: graded.estimate.card_identification });
   const verdict = computeVerdict({ estimate: graded.estimate, values, grader });
   const mapped = graded.estimate.grade_range
     ? mapPredictedRange(graded.estimate.grade_range, grader, graded.estimate.confidence)

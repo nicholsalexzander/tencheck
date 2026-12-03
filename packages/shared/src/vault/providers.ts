@@ -1,7 +1,13 @@
 import { SAMPLE_PRICES_LABEL } from "../constants";
 import type { GraderId } from "../graders/ids";
 import type { CompanyGrade } from "../graders/scales";
-import { SAMPLE_CARDS, getSampleCard, sampleValuesFor, type SampleCard } from "../sample-prices";
+import {
+  SAMPLE_CARDS,
+  UNIDENTIFIED_CARD_NAME,
+  getSampleCard,
+  sampleValuesFor,
+  type SampleCard,
+} from "../sample-prices";
 import { valueAtCompanyGrade } from "../verdict";
 import { localCalendarDate } from "./date";
 import {
@@ -69,21 +75,19 @@ export function sampleCardKey(item: PriceLookupItem): string {
   );
 }
 
-function matchSampleCard(item: PriceLookupItem): SampleCard {
+function matchSampleCard(item: PriceLookupItem): SampleCard | undefined {
   if (item.sampleCardId) {
     const named = getSampleCard(item.sampleCardId);
     if (named) return named;
   }
   const name = item.name.trim().toLowerCase();
+  if (!name || name === UNIDENTIFIED_CARD_NAME.toLowerCase()) return undefined;
   const set = item.set.trim().toLowerCase();
   const exact = SAMPLE_CARDS.find(
     (card) => card.name.toLowerCase() === name && card.set.toLowerCase() === set,
   );
   if (exact) return exact;
-  const byName = SAMPLE_CARDS.find((card) => card.name.toLowerCase() === name);
-  if (byName) return byName;
-  const byCategory = SAMPLE_CARDS.find((card) => card.category === item.gameOrSport);
-  return byCategory ?? SAMPLE_CARDS[0]!;
+  return SAMPLE_CARDS.find((card) => card.name.toLowerCase() === name);
 }
 
 function companyGradeFor(grader: GraderId, grade: number, item: PriceLookupItem): CompanyGrade {
@@ -135,9 +139,8 @@ export class SampleProvider implements PriceProvider {
     return items.map((item) => {
       const card = matchSampleCard(item);
       const mapped = companyGradeFor(grader, grade, item);
-      const values = sampleValuesFor(card);
-      const base = valueAtCompanyGrade(mapped, values);
-      const factor = sampleDriftFactor(asOf, sampleCardKey(item));
+      const base = card ? valueAtCompanyGrade(mapped, sampleValuesFor(card)) : 0;
+      const factor = card ? sampleDriftFactor(asOf, sampleCardKey(item)) : 1;
       return {
         itemId: item.id,
         amount: roundMoney(base * factor),

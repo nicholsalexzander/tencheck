@@ -98,6 +98,32 @@ describe("sample provider determinism", () => {
     expect(sampleDriftFactor("2026-01-01", key)).toBe(sampleDriftFactor("2026-01-01", key));
     expect(sampleDriftFactor("2026-01-01", key)).not.toBe(sampleDriftFactor("2026-01-02", key));
   });
+
+  it("does not quote Charizard prices for an unidentified card", async () => {
+    const [quote] = await new SampleProvider().getQuotes(
+      [
+        {
+          id: "item-unknown",
+          name: "Unidentified card",
+          set: "Unknown",
+          year: null,
+          number: null,
+          variant: null,
+          gameOrSport: "unknown",
+          sampleCardId: null,
+        },
+      ],
+      "PSA",
+      9,
+      { asOf: "2026-11-28" },
+    );
+    expect(quote!.amount).toBe(0);
+    const [charizardQuote] = await new SampleProvider().getQuotes([charizard], "PSA", 9, {
+      asOf: "2026-11-28",
+    });
+    expect(charizardQuote!.amount).toBeGreaterThan(0);
+    expect(quote!.amount).not.toBe(charizardQuote!.amount);
+  });
 });
 
 describe("provider registry", () => {

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { STUB_MODEL_VERSION } from "@tencheck/shared";
+import { STUB_MODEL_VERSION, UNIDENTIFIED_CARD_NAME } from "@tencheck/shared";
 import { openDb, type DbHandles } from "./db";
 import { listEvents } from "./events";
 import { GradingUnavailableError } from "./grading";
@@ -80,6 +80,38 @@ describe("scan API integration", () => {
       confidence: result.grade.confidence,
       reshoot_required: result.estimate.reshoot_required,
     });
+  });
+
+  it("does not label an unknown card as Charizard or attach catalog prices", async () => {
+    const db = setup();
+    const result = await createScan(db, {
+      deviceId: "device-unknown",
+      front: realCardPng(),
+      back: realCardPng("back"),
+    });
+    expect(result.card.cardName).toBe(UNIDENTIFIED_CARD_NAME);
+    expect(result.card.cardName).not.toMatch(/Charizard/i);
+    expect(result.card.cardId).toBe("");
+    expect(result.card.raw).toBe(0);
+    expect(result.card.grade9).toBe(0);
+    expect(result.card.grade10).toBe(0);
+    expect(result.verdict.valueAtLowUsd).toBeNull();
+    expect(result.verdict.valueAtHighUsd).toBeNull();
+    expect(result.verdict.expectedNetUsd).toBeNull();
+    expect(result.sample_prices_label).toMatch(/No sample prices/i);
+  });
+
+  it("still uses a known card id when the client supplies one", async () => {
+    const db = setup();
+    const result = await createScan(db, {
+      deviceId: "device-known",
+      cardId: "gengar-fossil-holo",
+      front: realCardPng(),
+      back: realCardPng("back"),
+    });
+    expect(result.card.cardId).toBe("gengar-fossil-holo");
+    expect(result.card.cardName).toBe("Gengar Holo");
+    expect(result.card.raw).toBeGreaterThan(0);
   });
 
   it("never predicts a 10 without a back photo", async () => {

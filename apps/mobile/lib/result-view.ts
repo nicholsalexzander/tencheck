@@ -6,6 +6,9 @@ import {
   GRADER_META,
   SAMPLE_PRICES_LABEL,
   SGC_SUBGRADES_OFFERED,
+  UNIDENTIFIED_CARD_NAME,
+  hasSamplePrices,
+  unidentifiedSampleValues,
   backCenteringDisplayLabel,
   compareGraders,
   computeVerdict,
@@ -115,6 +118,8 @@ export type ResultView = {
   samplePricesLabel: string;
   disclaimer: string;
   pristine: boolean;
+  hasSamplePrices: boolean;
+  cardName: string;
 };
 
 function feeLine(verdict: VerdictMath): string {
@@ -127,26 +132,7 @@ function feeLine(verdict: VerdictMath): string {
 }
 
 function emptyCard(): SampleValues {
-  return {
-    cardId: "",
-    cardName: "Card",
-    set: "",
-    year: 0,
-    category: "pokemon",
-    raw: 0,
-    grade9: 0,
-    grade10: 0,
-    psa9: 0,
-    psa10: 0,
-    cgc9: 0,
-    cgc10: 0,
-    cgcPristine10: 0,
-    sgc9: 0,
-    sgc10: 0,
-    sgcPristine10: 0,
-    sample: true,
-    label: SAMPLE_PRICES_LABEL,
-  };
+  return unidentifiedSampleValues();
 }
 
 function rangeOrNull(estimate: ScanLike["estimate"]): { low: number; high: number } | null {
@@ -193,6 +179,7 @@ export function viewForScan(scan: ScanLike, graderOverride?: GraderId): ResultVi
       : computeVerdict({ estimate, values: card, grader });
   const validation = validationFor(grader);
   const unvalidated = scan.validation === "unvalidated" || validation.validation === "unvalidated";
+  const priced = hasSamplePrices(card.cardId);
   return {
     grader,
     displayName: GRADER_META[grader].displayName,
@@ -215,10 +202,12 @@ export function viewForScan(scan: ScanLike, graderOverride?: GraderId): ResultVi
     validationLabel: unvalidated ? "unvalidated" : "validated",
     displayValues: displayValuesFor(card, grader),
     verdict,
-    feeLine: feeLine(verdict),
-    samplePricesLabel: scan.sample_prices_label || SAMPLE_PRICES_LABEL,
+    feeLine: priced ? feeLine(verdict) : "",
+    samplePricesLabel: priced ? scan.sample_prices_label || SAMPLE_PRICES_LABEL : card.label,
     disclaimer: scan.disclaimer || DISCLAIMER,
     pristine: mapped ? mapped.high.tier === "pristine" || mapped.low.tier === "pristine" : false,
+    hasSamplePrices: priced,
+    cardName: card.cardName || UNIDENTIFIED_CARD_NAME,
   };
 }
 

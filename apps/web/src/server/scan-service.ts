@@ -12,9 +12,13 @@ import {
   mapPredictedRange,
   photoQualityFlags,
   validationFor,
-  requireSampleCard,
+  getSampleCard,
+  gradingCardInput,
+  hasSamplePrices,
+  identifiedSampleCard,
   resolveGrader,
   sampleValuesFor,
+  scanCardValues,
   shippingFor,
   uiGrade,
   isAnalyticsEventName,
@@ -102,7 +106,7 @@ function toResult(
 ): ScanResult {
   const estimate = JSON.parse(row.estimateJson) as GradeEstimate;
   const verdict = JSON.parse(row.verdictJson) as VerdictMath;
-  const card = sampleValuesFor(requireSampleCard(row.cardId));
+  const card = scanCardValues({ cardId: row.cardId, identification: estimate.card_identification });
   const grader = resolveGrader(row.grader, verdict.grader);
   const mapped = estimate.grade_range
     ? mapPredictedRange(estimate.grade_range, grader, estimate.confidence)
@@ -169,7 +173,7 @@ export async function createScan(
   handles: DbHandles,
   input: {
     deviceId: string;
-    cardId: string;
+    cardId?: string;
     front: Buffer;
     back: Buffer | null;
     scanId?: string;
@@ -188,21 +192,27 @@ export async function createScan(
     throw new PaywallError(entitlement);
   }
 
-  const card = requireSampleCard(input.cardId);
+  const requested = input.cardId ? getSampleCard(input.cardId) : undefined;
   const scanId = input.scanId ?? newId();
   const grader = resolveGrader(input.grader, user.defaultGrader);
+  const identity = gradingCardInput(requested);
   const graded = await getGradingProvider().grade({
     front: input.front,
     back: input.back,
-    cardCategory: card.category,
-    cardName: `${card.year} ${card.set} ${card.name}`,
+    cardCategory: identity.cardCategory,
+    cardName: identity.cardName,
     grader,
   });
   const sampleGrade = isSampleGrade({
     sampleGrade: graded.sampleGrade,
     modelVersion: graded.modelVersion,
   });
-  const values = sampleValuesFor(card);
+  const resolved =
+    identifiedSampleCard({
+      cardId: requested?.id,
+      identification: graded.estimate.card_identification,
+    }) ?? requested;
+  const values = resolved ? sampleValuesFor(resolved) : scanCardValues({});
   const shipping = shippingFor(grader);
   const shippingUsd = Number(process.env.SHIPPING_ESTIMATE_USD ?? shipping.estimateUsd);
   const verdict = computeVerdict({
@@ -222,7 +232,7 @@ export async function createScan(
       event_name: "scan_started",
       user_id: user.id,
       scan_id: scanId,
-      props: { card_id: card.id },
+      props: { card_id: resolved?.id ?? null },
     });
   }
 
@@ -237,7 +247,7 @@ export async function createScan(
   const sharePath = path.join(handles.uploadDir, `${scanId}-share.png`);
   const png = await renderShareCardPng({
     cardName: values.cardName,
-    setLine: `${values.year} · ${values.set}`,
+    setLine: hasSamplePrices(values.cardId) ? `${values.year} · ${values.set}` : "",
     grader,
     grade: uiGrade(graded.estimate),
     values,
@@ -250,7 +260,7 @@ export async function createScan(
   await handles.db.insert(scans).values({
     id: scanId,
     userId: user.id,
-    cardId: card.id,
+    cardId: resolved?.id ?? "",
     grader,
     frontPath,
     backPath,
@@ -295,7 +305,7 @@ export async function createScan(
     {
       id: scanId,
       userId: user.id,
-      cardId: card.id,
+      cardId: resolved?.id ?? "",
       grader,
       frontPath,
       backPath,
