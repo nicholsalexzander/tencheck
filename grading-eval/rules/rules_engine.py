@@ -3,6 +3,7 @@
 The language model never chooses a grade; this function does, deterministically.
 TenCheck Engineer may port this to TypeScript; test_grade_rules.py pins its behaviour."""
 import copy, json, os
+from rules_precheck import first_failing_reason
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -194,8 +195,31 @@ class Engine:
         F["centering_uncertainty"] = max(c[k]["uncertainty_points"] for k in ("front_lr", "front_tb", "back_lr", "back_tb"))
         return F
 
+    def _not_a_card_threshold(self):
+        return next(x["threshold"] for x in self.r["retake_rules"] if x["id"] == "not_a_card")
+
+    def _is_confirmed_trading_card(self, findings):
+        """True iff is_trading_card.value is True and confidence >= the not_a_card threshold (inclusive 0.80)."""
+        card = findings.get("is_trading_card")
+        if not isinstance(card, dict) or "value" not in card or "confidence" not in card:
+            return False
+        if card["value"] is not True:
+            return False
+        try:
+            conf = float(card["confidence"])
+        except (TypeError, ValueError):
+            return False
+        return conf >= self._not_a_card_threshold()
+
     def retake_reasons(self, findings):
         R, out = {x["id"]: x["threshold"] for x in self.r["retake_rules"]}, []
+        # 1. CV pre-checks first, before Gemini / is_trading_card / photo-quality.
+        pre_reason = first_failing_reason(findings.get("precheck"), self.r)
+        if pre_reason:
+            return [pre_reason]
+        # 2. is_trading_card gate, then photo-quality, borderless, and centering.
+        if not self._is_confirmed_trading_card(findings):
+            return ["not_a_card"]
         imgs = {p["face"]: p for p in findings.get("photo_quality", [])}
         if set(imgs) != {"front", "back"}:
             return ["missing_face"]
@@ -262,6 +286,9 @@ class Engine:
             confs.append((c.get("design_borderless") or {}).get("confidence") or 0)
         else:
             confs += [c[k]["confidence"] for k in ("front_lr", "front_tb", "back_lr", "back_tb")]
+        card = findings.get("is_trading_card") or {}
+        if card.get("confidence") is not None:
+            confs.append(card["confidence"])
         conf = min(confs)
         if low != high: conf *= 0.85
         if "assumption" in point["binding_status"] or F.get("design_borderless"): conf *= 0.90

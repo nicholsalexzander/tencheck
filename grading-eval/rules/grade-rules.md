@@ -31,6 +31,8 @@ Every threshold object carries `status`, `interpretation`, `source_url` and `che
 
 ## 3. Findings schema (what the model and OpenCV must report)
 
+- **CV pre-check block:** `findings.precheck` is filled only by OpenCV / card-vision, never by the language model. It is required to grade. If the block is missing, the result is a fail-closed retake (`precheck_missing`). Measurements and thresholds live in the top-level `cv_prechecks` section (§12).
+- **Is a trading card:** `is_trading_card` is required, as `{value: bool, confidence: 0-1}`. It reports whether the photo shows a loose trading card (sports, non-sports, or TCG) photographed as itself, not in a holder. Set `value` to false when the photo is a screen or screenshot (a photo of a phone, monitor, or TV), a printout or proxy, any other rectangle that is not a card, or a card inside a sleeve, toploader, or slab. This finding reports what is in the photo. The vision model must never assign a grade or score.
 - **Centering:** `front_lr`, `front_tb`, `back_lr` and `back_tb` are the larger-border share in percent, so 60 means 60/40. Each comes with a `confidence` and `uncertainty_points`, and OpenCV is the only producer. A face's value is max(lr, tb), following PSA's "most off-center part of the card".
 - **Borderless / full-art:** `centering.design_borderless` is `{value, confidence}`. If it is true at confidence ≥ 0.90, centering is **not measurable**: there is no retake for null axes, the centering cap is omitted (measured ratios are ignored, so a filled 50/50 cannot inflate the grade), half-points that need a centering margin are blocked, the note is `centering not measurable`, and confidence gets the assumption ×0.90. If the flag is true below 0.90, the result is a retake.
 - **Severity enum** (defined once in `findings_schema.severity_scale`), from best to worst:
@@ -65,7 +67,7 @@ Each step has `centering {front_max, back_max, approximately}`, plus `corners`, 
 
 ## 4. Algorithm (deterministic)
 
-1. **Retake check.** Run every retake rule in §5. Any hit returns `status:"retake"` with its reasons, and no grade.
+1. **Retake check.** First run the three CV pre-checks in `cv_prechecks` (§12), before any Gemini call. A failure returns only that pre-check's reason, with no grade, subgrades, or range; `skip_vision_call_on_fail` is true. A missing `findings.precheck` block fails closed (`precheck_missing`). Then the `not_a_card` gate: if `is_trading_card` is missing, false, or has confidence below 0.80, the result is a retake with reason `not_a_card`, and no grade, subgrades, or range. The 0.80 boundary is inclusive (`value` true and confidence ≥ 0.80 may grade). Then the remaining retake rules in §5 (photo-quality, borderless, centering). `range_too_wide` is checked after the grade is computed. Any other hit returns `status:"retake"` with its reasons, and no grade.
 2. **Alteration.** If `alteration_suspected` is true with confidence ≥ 0.80, return `cannot_grade`. We never assert an N-code or AA from a photo.
 3. **Per-attribute caps.** For each of centering, corners, edges, surface and cut, the cap is the highest step in list order whose block passes.
 4. **Weakest attribute.** The base grade is the highest step at or below min(caps) that passes all attributes still in the cap set. If centering is not measurable, it is omitted from that set. Where two steps share grade 10, the first in the list is the special label (Pristine / 10 PRI) and the second is Gem Mint / 10 GM.
@@ -90,6 +92,7 @@ The weakest-attribute cap and the range method are both TenCheck assumptions. Th
 
 | id | Retake when | Why |
 |---|---|---|
+| not_a_card | `is_trading_card` is missing, `value` is false, or confidence **< 0.80**. Boundary is inclusive: `value` true and confidence **≥ 0.80** may grade. Runs first, before photo-quality, borderless, or centering. Distinct from `holder` / `multi`. | TenCheck will not score a photo that is not a confirmed loose trading card. The 0.80 floor is a TenCheck design assumption (`status: assumption`, `interpretation: true`) and should be calibrated on labeled photos. The app reads the user-facing message from `retake_rules[id=not_a_card].user_message`. |
 | finding_confidence | any corner, edge, surface, cut or alteration confidence **< 0.80**, or a surface_scan_confidence < 0.80 | The Engineer's 0.80 placeholder is **confirmed** (reasoning below). |
 | centering_confidence | any axis confidence < 0.80 | The inner frame wasn't found reliably. |
 | centering_uncertainty | any axis ± > 1.5 points | Published lines are 5 points apart, so a larger error flips grades. |
@@ -230,7 +233,7 @@ Alex 2026-12-02, relayed via Chief: "Fix the SGC issue I don't want it to use PS
 | Diamond cut `slight` / `moderate` | 10 | 7.5 / 6.5 | 7 / 6 |
 | Cut finding missing | graded | retake | retake |
 
-Retake tests cover low finding confidence, corner blur, a holder, corner glare, skew, centering uncertainty, a missing back and a missing edge. There are also tests for cannot_grade on alteration, determinism, CGC TCG centering, borderless cards, and CGC 5/5.5 at 75/25. SGC has its own test class (`SgcOwnRules`): no `proxy_of` or PSA/CGC reference anywhere, every step cites the 2026-12-02 capture verbatim, stated ratios match the capture, plus-grades never output, monotonic limits, and golden cases from SGC's own limits.
+Retake tests cover low finding confidence, corner blur, a holder, corner glare, skew, centering uncertainty, a missing back and a missing edge. There are also tests for cannot_grade on alteration, determinism, CGC TCG centering, borderless cards, and CGC 5/5.5 at 75/25. The `NotACard` class covers the identity gate: false, missing, and confidence 0.79 retake; 0.80 grades normally (inclusive); the check runs before borderless and centering; all three graders share the reason and the user-facing message. SGC has its own test class (`SgcOwnRules`): no `proxy_of` or PSA/CGC reference anywhere, every step cites the 2026-12-02 capture verbatim, stated ratios match the capture, plus-grades never output, monotonic limits, and golden cases from SGC's own limits.
 
 ## 8. Resolved questions (2026-12-01)
 
@@ -257,3 +260,73 @@ Alex, relayed via Chief: "Fix the SGC issue I don't want it to use PSA rules I w
 - **SGC back centering, closed 2026-12-02.** Alex (relayed via Chief): "A: keep the current SGC back centering limits, labeled as our interpretation". Limits stay 50 at 10 PRI, 75 at 10 GM and 9.5, 90 from 9 down to 1.5, all `interpretation: true`. User-facing label: `graders.sgc.back_centering.display_label` = "SGC back centering: TenCheck interpretation". The rejected `same_ratio` alternative is not in the build.
 - `rules_schema.py`: missing-cut retake text now says "CGC and SGC". No engine change.
 - Full interpretation and gap list: section 6, SGC.
+
+## 10. Not a card (identity gate)
+
+Alex, 2026-12-02, relayed via Chief: build the not-a-card safe fail. This is a TenCheck design choice, not a published grader rule.
+
+- **Finding.** `findings_schema.is_trading_card` is required: `{value: bool, confidence: 0-1}`, the same shape as `flags.alteration_suspected` and `centering.design_borderless`. It reports what the photo shows. The vision model must never assign a grade or score from it.
+- **What counts as not a card.** A screen or screenshot (a photo of a phone, monitor, or TV); a printout or proxy; any other rectangle that is not a card; and a card inside a sleeve, toploader, or slab.
+- **Engine rule.** Applied after the CV pre-checks (§12) and before any grading, for every grader (PSA, SGC, CGC), and before photo-quality, borderless, and centering checks. If `is_trading_card` is false, missing, or has confidence under 0.80, the result is a retake with reason `not_a_card`, and no grade, no subgrades, and no range. The boundary is inclusive: `value` true and confidence ≥ 0.80 may grade.
+- **Threshold.** `retake_rules[id=not_a_card].threshold` is 0.80, with `status: assumption` and `interpretation: true`. It should be calibrated on labeled photos (loose cards vs screens, printouts, proxies, other objects, and cards in holders).
+- **User-facing message.** One short, plain, friendly message covers both "this doesn't look like a trading card" and "take the card out of its sleeve, toploader or slab". The app must read it from `retake_rules[id=not_a_card].user_message`. It is not PSA-branded and is never accusatory. `holder` and `multi` remain separate photo-quality retakes; when the identity gate fires, only `not_a_card` is returned.
+- **Goldens.** Shared default findings set `is_trading_card` to `{value: true, confidence: 0.95}`. Existing real-card golden grades are unchanged.
+
+## 11. Change note, 2026-12-02: not-a-card safe fail
+
+Alex, relayed via Chief: "Yes, build the not-a-card safe fail as a new open PR on top of #13".
+
+- Added required finding `is_trading_card` (`{value, confidence}`) and retake reason `not_a_card`.
+- Threshold 0.80 is inclusive and marked a TenCheck assumption; calibrate on labeled photos.
+- User-facing message lives on the retake rule. One message covers not-a-card and cards still in a sleeve, toploader or slab.
+- The check runs first, before photo-quality, borderless, and centering, for PSA, SGC and CGC. No grade, subgrades, or range on a miss.
+- Real-card goldens now include `is_trading_card: {value: true, confidence: 0.95}` and keep their previous grades.
+- Baseline JSON for this change: `grade-rules.json` ff9acbf9. See `CHANGES-2026-12-02-not-a-card.md` and `CHANGES-2026-12-02-not-a-card.diff`.
+
+## 12. CV pre-checks (before Gemini)
+
+Alex, 2026-12-02, relayed via Chief: "Can we do all bullets but that?" This approves three free, deterministic CV pre-checks with no ML model. They run on the photo before any Gemini call. Any failure is a retake with no grade, and Gemini is skipped (`cv_prechecks.skip_vision_call_on_fail: true`). Gemini's `is_trading_card` gate remains the backup, after the pre-checks and before grading.
+
+Policy, also written in the JSON: a false reject of a real card is worse than a missed non-card, because Gemini still backs this up. Every threshold is a labeled, uncalibrated TenCheck assumption (`status: assumption`, `interpretation: true`, `checked_date: 2026-12-02`) and should be calibrated on labeled photos. The values lean toward letting photos through.
+
+The shipping section is the top-level key `cv_prechecks`. Each check is `cv_prechecks.checks[]` with `id`, `measurement`, `threshold`, `direction`, `reason_id`, `user_message`, and provenance. `must_not_reject[]` (case and how each check avoids rejecting it) lives inside `cv_prechecks` as well.
+
+### Checks
+
+1. **card_like** (`precheck_not_card_like`). A fitted quadrilateral whose short/long ratio is near a standard card (63.5 × 88.9 mm, the same millimetres as `retake_rules.aspect`; informal 63 × 88 ≈ 0.716 is not used), plus printed-ink texture **or** color. A visible border is not required, so borderless and full-art cards pass on shape and print alone. Fail if `quad_detected` is false, or `aspect_error_pct` > 20, or both `print_energy` < 1.5 and `colorfulness` < 3.0. The 20% aspect allowance is loose on purpose (slight perspective). It does **not** reuse the tight 1.5% `retake_rules.aspect` or 2.0 px `retake_rules.quad` residual, so those later photo-quality reasons are not stolen or contradicted. PR #15 already reads those tight limits via `retakeNum()`; leave them there for the later pass.
+
+2. **screen_moire** (`precheck_screen`). A phone or monitor pixel grid: regular periodic high-frequency 2D peaks in an FFT of the card region. The low-frequency disk (r < 16 cycles/image) is ignored so rainbow holo banding does not score. A single-direction texture (etched foil) has no 60–120° companion peak and scores 0. Fail if `grid_score` > 0.06 (equal to 0.06 still passes).
+
+3. **holder_plastic** (`precheck_holder`). A slab or toploader, detected by a continuous outer rigid edge, a double outline (the fitted card quad is the inner contour; the outer contour must lie *outside* the card, with a roughly uniform gap on at least three sides in a toploader/slab range, and a low-print-energy, low-colorfulness band between them), specular reflection bands along the edges, and an optional slab-label area. A printed inner border or art box inside the card is not a double outline. Fail if `signal_count` ≥ 2 **and** at least one of those signals is `rigid_outer_edge` or `slab_label`. `double_outline` plus `edge_specular_bands` alone must not fail a loose card. A bright spot or glare alone must never fail (one signal is not enough; a compact hotspot is not a band). Screen_moire is unchanged (Engineer's screen fixtures already fail with good margin).
+
+User-facing messages are on each check (`user_message`). They are short, plain, friendly, and not PSA-branded. If a pre-check fails, the result carries only that pre-check's reason.
+
+### must_not_reject
+
+holo/foil; borderless or full-art; dark or black borders; glare or hotspots; slight perspective tilt; off-white or cream vintage stock; textured or etched foil. Each case has a `how` string in the JSON explaining how the checks avoid rejecting it.
+
+### Input and missing block
+
+Measurements live on `findings.precheck`, computed by CV, kept apart from vision findings. If the block is missing, the engine fails closed with `precheck_missing` (a retake, not a guessed pass). Real-card golden fixtures include passing measurements, so existing grades stay byte-identical.
+
+Reference algorithms (for identical web and mobile numbers) are in `precheck_reference.py`, labeled uncalibrated.
+
+## 13. Change note, 2026-12-02: CV pre-checks
+
+Alex, relayed via Chief: "Can we do all bullets but that?"
+
+- Added top-level `cv_prechecks` with `skip_vision_call_on_fail`, `checks[]`, `must_not_reject[]`, and a fail-closed `missing_block`.
+- Engine order is now: CV pre-checks, then `is_trading_card`, then photo-quality / borderless / centering, then grading.
+- Thresholds are conservative, uncalibrated assumptions. Python reference plus synthetic tests live in `precheck_reference.py` and `test_precheck_reference.py`.
+- Real-card goldens include passing `findings.precheck` measurements and keep their previous grades. PSA, CGC and SGC grader blocks are unchanged.
+- Baseline JSON for this change: `grade-rules.json` d529abe1. See `CHANGES-2026-12-02-precheck.md` and `CHANGES-2026-12-02-precheck.diff`.
+
+## 14. Change note, 2026-12-02: holder margin
+
+Engineer's must_not_reject run of PR #15 showed every real-card fixture passing, but with `double_outline` firing on all seven (`signal_count` 1). One more spurious signal (for example edge glare read as `edge_specular_bands`) would have false-rejected a loose card as `precheck_holder`. The cause was the old search, which accepted a second ridge *inward* of the fitted card quad — the printed border's inner frame, or the art box.
+
+- Tightened `double_outline` (and the band test on `rigid_outer_edge`) so the outer contour must lie outside the fitted card quad, with a uniform gap in a conservative toploader/slab range, and low print energy / colorfulness in the inter-contour band. Threshold keys are labeled assumptions; justifications are in the JSON notes and in `CHANGES-2026-12-02-holder-margin.md`.
+- Fail rule is now `signal_count >= min_signals` **and** at least one of `rigid_outer_edge` or `slab_label` (`require_outer_or_label`). `double_outline` plus `edge_specular_bands` alone cannot fail a card.
+- `screen_moire` is unchanged. Engineer's `reject_screen` / `reject_screen_grid` already fail with good margin.
+- New synthetics: a printed inner border frame alone is not `double_outline`; a real card plus edge glare stays under the holder threshold. Holder synthetics still fail. 35 real-card goldens stay byte-identical.
+- Baseline JSON for this change: `grade-rules.json` f21d5b02. See `CHANGES-2026-12-02-holder-margin.md` and `CHANGES-2026-12-02-holder-margin.diff`.

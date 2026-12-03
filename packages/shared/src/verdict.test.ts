@@ -104,6 +104,22 @@ describe("computeVerdict", () => {
     expect(v.reason).not.toMatch(/alteration/i);
   });
 
+  it("uses the JSON not_a_card user_message, not hardcoded photo-quality copy", () => {
+    const v = computeVerdict({
+      estimate: {
+        reshoot_required: true,
+        retake_reasons: ["not_a_card"],
+      },
+      values: griffin,
+    });
+    expect(v.kind).toBe("reshoot");
+    expect(v.reason).toBe(
+      "This doesn't look like a loose trading card. Please photograph one real card, out of any sleeve, toploader or slab, and not a screen or a printout.",
+    );
+    expect(v.reason).not.toMatch(/Photo quality/i);
+    expect(v.reason).not.toMatch(/PSA/i);
+  });
+
   it("uses distinct cannot_grade copy and no dollar figures", () => {
     const v = computeVerdict({
       estimate: {

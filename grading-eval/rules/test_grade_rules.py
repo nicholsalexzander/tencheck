@@ -2,6 +2,7 @@
 """Validator + golden tests for grade-rules.json.  Run: python3 test_grade_rules.py -v"""
 import copy, json, os, re, unittest
 from rules_engine import Engine, load
+from rules_precheck import PASSING_PRECHECK
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RULES = load()
@@ -14,6 +15,11 @@ def provenance_objects(rules):
     yield "findings_schema.severity_scale", rules["findings_schema"]["severity_scale"]
     for r in rules["retake_rules"]:
         yield f"retake_rules.{r['id']}", r
+    if "cv_prechecks" in rules:
+        yield "cv_prechecks", rules["cv_prechecks"]
+        yield "cv_prechecks.missing_block", rules["cv_prechecks"]["missing_block"]
+        for c in rules["cv_prechecks"]["checks"]:
+            yield f"cv_prechecks.checks.{c['id']}", c
     yield "algorithm.range", rules["algorithm"]["range"]
     yield "algorithm.confidence", rules["algorithm"]["confidence"]
     for gk, g in rules["graders"].items():
@@ -32,7 +38,7 @@ def provenance_objects(rules):
 
 class Validate(unittest.TestCase):
     def test_top_level(self):
-        for k in ("schema_version", "generated_date", "findings_schema", "retake_rules", "graders", "algorithm", "severity_order", "diamond_cut_order"):
+        for k in ("schema_version", "generated_date", "findings_schema", "retake_rules", "cv_prechecks", "graders", "algorithm", "severity_order", "diamond_cut_order"):
             self.assertIn(k, RULES)
         self.assertEqual(set(RULES["graders"]), {"psa", "cgc", "sgc"})
         self.assertIn("Not affiliated with PSA/Collectors, CGC or SGC", RULES["disclaimer"])
@@ -112,6 +118,7 @@ class Validate(unittest.TestCase):
     def test_retake_floor(self):
         r = {x["id"]: x["threshold"] for x in RULES["retake_rules"]}
         self.assertEqual(r["finding_confidence"], 0.80)
+        self.assertEqual(r["not_a_card"], 0.80)
         self.assertEqual(r["range_too_wide"], 1.0)
         self.assertEqual(RULES["algorithm"]["range"]["certain_confidence"], 0.90)
 
@@ -130,10 +137,12 @@ def clean(front=50.3, back=50.4, conf=0.95):
         "corners": [{"position": p, "severity": "none", "type": "none", "confidence": conf} for p in ("top_left", "top_right", "bottom_left", "bottom_right")],
         "edges": [{"position": p, "severity": "none", "type": "none", "confidence": conf} for p in ("top", "bottom", "left", "right")],
         "surface": [], "surface_scan_confidence": {"front": conf, "back": conf},
+        "is_trading_card": {"value": True, "confidence": 0.95},
         "cut": {"diamond_cut": "none", "confidence": conf},
         "flags": {"holder_present": False, "multiple_cards_or_slab": False, "card_category": "sports",
                   "alteration_suspected": {"value": False, "confidence": 0.95}},
         "photo_quality": [photo("front"), photo("back")],
+        "precheck": copy.deepcopy(PASSING_PRECHECK),
     }
 
 
@@ -320,6 +329,277 @@ class Golden(unittest.TestCase):
         outs = {json.dumps(G(g, copy.deepcopy(f)), sort_keys=True) for g in ("psa",) for _ in range(5)}
         self.assertEqual(len(outs), 1)
 
+
+class NotACard(unittest.TestCase):
+    """Identity gate: is_trading_card must be true at confidence >= 0.80 (inclusive) or the result is a retake."""
+
+    def _rule(self):
+        return next(x for x in RULES["retake_rules"] if x["id"] == "not_a_card")
+
+    def _assert_retake(self, f):
+        for grader in ("psa", "cgc", "sgc"):
+            out = G(grader, copy.deepcopy(f))
+            with self.subTest(grader=grader):
+                self.assertEqual(out["status"], "retake", out)
+                self.assertEqual(out["reasons"], ["not_a_card"], out)
+                self.assertNotIn("grade", out)
+                self.assertNotIn("label", out)
+                self.assertNotIn("caps", out)
+                self.assertNotIn("range", out)
+
+    def test_schema_threshold_and_user_message(self):
+        fs = RULES["findings_schema"]["is_trading_card"]
+        self.assertEqual(fs["type"], "{value: bool, confidence: 0-1}")
+        self.assertTrue(fs["required"])
+        defn = fs["definition"].lower()
+        for needle in ("screen", "screenshot", "phone", "monitor", "tv",
+                       "printout", "proxy", "sleeve", "toploader", "slab"):
+            self.assertIn(needle, defn, needle)
+        self.assertIn("never assign a grade", defn)
+        r = self._rule()
+        self.assertEqual(r["threshold"], 0.80)
+        self.assertEqual(r["status"], "assumption")
+        self.assertIs(r["interpretation"], True)
+        self.assertEqual(r["checked_date"], "2026-12-02")
+        self.assertIn("inclusive", r["notes"])
+        self.assertIn("Calibrate on labeled photos", r["notes"])
+        msg = r["user_message"]
+        low = msg.lower()
+        self.assertIn("loose trading card", low)
+        self.assertIn("sleeve", low)
+        self.assertIn("toploader", low)
+        self.assertIn("slab", low)
+        self.assertIn("screen", low)
+        self.assertIn("printout", low)
+        self.assertNotIn("PSA", msg)
+        self.assertNotIn("psa", low)
+
+    def test_false_gives_retake(self):
+        f = clean()
+        f["is_trading_card"] = {"value": False, "confidence": 0.99}
+        self._assert_retake(f)
+
+    def test_missing_gives_retake(self):
+        f = clean()
+        del f["is_trading_card"]
+        self._assert_retake(f)
+        f = clean()
+        f["is_trading_card"] = {"value": True}  # confidence missing
+        self._assert_retake(f)
+
+    def test_confidence_0_79_gives_retake(self):
+        f = clean()
+        f["is_trading_card"] = {"value": True, "confidence": 0.79}
+        self._assert_retake(f)
+
+    def test_confidence_0_80_grades_normally(self):
+        # Inclusive boundary: value true and confidence >= 0.80 may grade.
+        f = clean()
+        f["is_trading_card"] = {"value": True, "confidence": 0.80}
+        for grader in ("psa", "cgc", "sgc"):
+            out = G(grader, f)
+            gold = G(grader, clean())
+            with self.subTest(grader=grader):
+                self.assertEqual(out["status"], "graded", out)
+                self.assertEqual(out["grade"], gold["grade"])
+                self.assertEqual(out["label"], gold["label"])
+                self.assertEqual(out["qualifiers"], gold["qualifiers"])
+                self.assertEqual((out["range"]["low"], out["range"]["high"]),
+                                 (gold["range"]["low"], gold["range"]["high"]))
+
+    def test_runs_before_borderless_and_centering(self):
+        f = clean()
+        f["is_trading_card"] = {"value": False, "confidence": 0.99}
+        f["photo_quality"].pop()
+        for k in ("front_lr", "front_tb", "back_lr", "back_tb"):
+            f["centering"][k] = {"value": None, "confidence": 0, "uncertainty_points": 99}
+        f["centering"]["design_borderless"] = {"value": True, "confidence": 0.5}
+        self._assert_retake(f)
+
+    def test_all_three_graders_share_the_gate(self):
+        # Same reason, no grade, for every grader; message lives on the shared rule.
+        f = clean()
+        f["is_trading_card"] = {"value": False, "confidence": 0.95}
+        self._assert_retake(f)
+        self.assertTrue(self._rule()["user_message"])
+
+
+class CvPrecheck(unittest.TestCase):
+    """Deterministic CV pre-checks run before is_trading_card and before grading."""
+
+    def _assert_only(self, f, reason):
+        for grader in ("psa", "cgc", "sgc"):
+            out = G(grader, copy.deepcopy(f))
+            with self.subTest(grader=grader, reason=reason):
+                self.assertEqual(out["status"], "retake", out)
+                self.assertEqual(out["reasons"], [reason], out)
+                self.assertNotIn("grade", out)
+                self.assertNotIn("label", out)
+                self.assertNotIn("caps", out)
+                self.assertNotIn("range", out)
+
+    def test_schema_paths_and_messages(self):
+        sec = RULES["cv_prechecks"]
+        self.assertIs(sec["skip_vision_call_on_fail"], True)
+        self.assertEqual(sec["order"], ["card_like", "screen_moire", "holder_plastic"])
+        self.assertIn("false reject of a real card is worse", sec["policy"].lower())
+        ids = [c["id"] for c in sec["checks"]]
+        self.assertEqual(ids, ["card_like", "screen_moire", "holder_plastic"])
+        reasons = {c["id"]: c["reason_id"] for c in sec["checks"]}
+        self.assertEqual(reasons["card_like"], "precheck_not_card_like")
+        self.assertEqual(reasons["screen_moire"], "precheck_screen")
+        self.assertEqual(reasons["holder_plastic"], "precheck_holder")
+        self.assertEqual(sec["checks"][1]["threshold"], 0.06)
+        self.assertEqual(sec["checks"][1]["direction"], "greater_than")
+        ht = sec["checks"][2]["threshold"]
+        self.assertIsInstance(ht, dict)
+        self.assertEqual(ht["min_signals"], 2)
+        self.assertEqual(ht["require_outer_or_label"], 1)
+        self.assertEqual(ht["inner_peak_abs_frac"], 0.01)
+        self.assertEqual(ht["gap_frac_min"], 0.018)
+        self.assertEqual(ht["gap_frac_max"], 0.25)
+        self.assertEqual(ht["gap_std_max_frac"], 0.04)
+        self.assertEqual(ht["min_sides"], 3)
+        self.assertEqual(ht["band_print_energy_max"], 12.0)
+        self.assertEqual(ht["band_colorfulness_max"], 15.0)
+        self.assertEqual(ht["peak_grad_min"], 4.0)
+        self.assertIn("outside the fitted card", sec["checks"][2]["measurement"].lower())
+        self.assertIn("require_outer_or_label", sec["checks"][2]["fail_if"])
+        self.assertEqual(sec["missing_block"]["reason_id"], "precheck_missing")
+        self.assertEqual(sec["missing_block"]["behavior"], "fail_closed")
+        for c in sec["checks"] + [sec["missing_block"]]:
+            self.assertEqual(c["status"], "assumption")
+            self.assertIs(c["interpretation"], True)
+            self.assertEqual(c["checked_date"], "2026-12-02")
+            self.assertIn("Calibrate on labeled photos", c["notes"])
+        for c in sec["checks"]:
+            msg = c["user_message"]
+            self.assertTrue(msg)
+            self.assertNotIn("PSA", msg)
+            self.assertNotIn("psa", msg.lower())
+        cases = [x["case"] for x in sec["must_not_reject"]]
+        self.assertEqual(cases, [
+            "holo_foil", "borderless_or_full_art", "dark_or_black_borders",
+            "glare_or_hotspots", "slight_perspective_tilt",
+            "off_white_or_cream_vintage_stock", "textured_or_etched_foil",
+        ])
+        self.assertIn("double outline", sec["checks"][2]["measurement"].lower())
+
+    def test_missing_block_fails_closed(self):
+        f = clean()
+        del f["precheck"]
+        self._assert_only(f, "precheck_missing")
+
+    def test_card_like_fail_is_only_reason(self):
+        f = clean()
+        f["precheck"]["card_like"] = {
+            "quad_detected": False, "aspect_error_pct": 40, "print_energy": 0, "colorfulness": 0,
+        }
+        # Also trip later gates; pre-check must win and be the only reason.
+        f["is_trading_card"] = {"value": False, "confidence": 0.99}
+        f["photo_quality"].pop()
+        for k in ("front_lr", "front_tb", "back_lr", "back_tb"):
+            f["centering"][k] = {"value": None, "confidence": 0, "uncertainty_points": 99}
+        self._assert_only(f, "precheck_not_card_like")
+
+    def test_screen_moire_fail_is_only_reason(self):
+        f = clean()
+        f["precheck"]["screen_moire"] = {"grid_score": 0.20}
+        f["is_trading_card"] = {"value": False, "confidence": 0.99}
+        self._assert_only(f, "precheck_screen")
+
+    def test_holder_plastic_fail_is_only_reason(self):
+        f = clean()
+        f["precheck"]["holder_plastic"] = {
+            "rigid_outer_edge": True, "double_outline": True,
+            "edge_specular_bands": False, "slab_label": False, "signal_count": 2,
+        }
+        f["is_trading_card"] = {"value": False, "confidence": 0.99}
+        self._assert_only(f, "precheck_holder")
+
+    def test_holder_one_signal_does_not_fail(self):
+        f = clean()
+        f["precheck"]["holder_plastic"] = {
+            "rigid_outer_edge": False, "double_outline": False,
+            "edge_specular_bands": True, "slab_label": False, "signal_count": 1,
+        }
+        for grader in ("psa", "cgc", "sgc"):
+            self.assertEqual(G(grader, f)["status"], "graded")
+
+    def test_double_outline_plus_specular_does_not_fail(self):
+        # require_outer_or_label: these two signals alone must not fail a loose card.
+        f = clean()
+        f["precheck"]["holder_plastic"] = {
+            "rigid_outer_edge": False, "double_outline": True,
+            "edge_specular_bands": True, "slab_label": False, "signal_count": 2,
+        }
+        for grader in ("psa", "cgc", "sgc"):
+            self.assertEqual(G(grader, f)["status"], "graded", G(grader, f))
+
+    def test_screen_boundary_0_06_passes(self):
+        f = clean()
+        f["precheck"]["screen_moire"] = {"grid_score": 0.06}  # greater_than, not >=
+        self.assertEqual(G("psa", f)["status"], "graded")
+        f["precheck"]["screen_moire"] = {"grid_score": 0.0600001}
+        self._assert_only(f, "precheck_screen")
+
+    def test_order_precheck_then_not_a_card_then_photo_quality(self):
+        # All pre-checks pass, identity fails: not_a_card, not a pre-check reason.
+        f = clean()
+        f["is_trading_card"] = {"value": False, "confidence": 0.99}
+        f["photo_quality"].pop()
+        self._assert_only(f, "not_a_card")
+        # Pre-checks and identity pass, photo-quality fails.
+        f = clean()
+        f["photo_quality"][0]["blur_laplacian_var"] = 1
+        out = G("psa", f)
+        self.assertEqual(out["status"], "retake")
+        self.assertIn("blur_global", out["reasons"])
+        self.assertNotIn("precheck_not_card_like", out["reasons"])
+        self.assertNotIn("not_a_card", out["reasons"])
+
+    def test_passing_prechecks_flow_on_and_grade(self):
+        f = clean()
+        gold = G("psa", f)
+        self.assertEqual(gold["status"], "graded")
+        self.assertEqual(gold["grade"], 10)
+
+    def test_must_not_reject_cases_are_represented(self):
+        # Measurements that stand in for each must_not_reject case still grade.
+        cases = {
+            "holo_foil": {"screen_moire": {"grid_score": 0.004}},
+            "borderless_or_full_art": {"card_like": {
+                "quad_detected": True, "aspect_error_pct": 1.0,
+                "print_energy": 12.0, "colorfulness": 30.0,
+            }},
+            "dark_or_black_borders": {"card_like": {
+                "quad_detected": True, "aspect_error_pct": 0.8,
+                "print_energy": 10.0, "colorfulness": 40.0,
+            }},
+            "glare_or_hotspots": {"holder_plastic": {
+                "rigid_outer_edge": False, "double_outline": False,
+                "edge_specular_bands": True, "slab_label": False, "signal_count": 1,
+            }},
+            "slight_perspective_tilt": {"card_like": {
+                "quad_detected": True, "aspect_error_pct": 12.0,
+                "print_energy": 8.0, "colorfulness": 15.0,
+            }},
+            "off_white_or_cream_vintage_stock": {"card_like": {
+                "quad_detected": True, "aspect_error_pct": 0.5,
+                "print_energy": 2.0, "colorfulness": 4.0,
+            }},
+            "textured_or_etched_foil": {"screen_moire": {"grid_score": 0.0}},
+        }
+        documented = {x["case"] for x in RULES["cv_prechecks"]["must_not_reject"]}
+        self.assertEqual(documented, set(cases))
+        for name, patch in cases.items():
+            f = clean()
+            for k, v in patch.items():
+                f["precheck"][k] = v
+            with self.subTest(case=name):
+                out = G("psa", f)
+                self.assertEqual(out["status"], "graded", out)
+                self.assertEqual(out["grade"], 10)
 
 
 # ---------------- SGC: own rules only (Alex 2026-12-02) ----------------

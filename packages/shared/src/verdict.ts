@@ -1,4 +1,5 @@
 import { CANNOT_GRADE_USER_MESSAGE, RETAKE_USER_MESSAGE } from "./constants";
+import { retakeUserMessage } from "./grading/grade-rules";
 import { DEFAULT_GRADER, disclaimerFor, type GraderId } from "./graders/ids";
 import {
   feesUnverifiedCopy,
@@ -216,7 +217,10 @@ function withheldMoney(
 }
 
 export function computeVerdict(input: {
-  estimate: Pick<GradeEstimate, "grade_range" | "reshoot_required" | "confidence" | "ungradable_risk">;
+  estimate: Pick<
+    GradeEstimate,
+    "grade_range" | "reshoot_required" | "confidence" | "ungradable_risk" | "retake_reasons"
+  >;
   values: SampleValues;
   shipping?: ShippingConfig;
   grader?: GraderId;
@@ -242,7 +246,7 @@ export function computeVerdict(input: {
     return {
       kind: "reshoot",
       label: "Reshoot",
-      reason: RETAKE_USER_MESSAGE,
+      reason: retakeUserMessage(input.estimate.retake_reasons, undefined, RETAKE_USER_MESSAGE),
       headline: "Reshoot the photos",
       rangeNote: "",
       ...withheld,

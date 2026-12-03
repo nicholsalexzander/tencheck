@@ -7,7 +7,18 @@ import { openDb, type DbHandles } from "./db";
 import { listEvents } from "./events";
 import { GradingUnavailableError } from "./grading";
 import { tinyPng } from "./image-meta";
+import { syntheticCardPng } from "./grading/cv/synthetic";
 import { createScan, getMe, PaywallError, purchasePlan, setDefaultGrader } from "./scan-service";
+
+const CARD_MM = { w: 63.5, h: 88.9 };
+const CARD_H = 1760;
+const CARD_W = Math.round((CARD_H * CARD_MM.w) / CARD_MM.h);
+const MARGIN = 80;
+const LARGE = { width: CARD_W + MARGIN * 2, height: CARD_H + MARGIN * 2, margin: MARGIN };
+
+function realCardPng(face: "front" | "back" = "front") {
+  return syntheticCardPng({ ...LARGE, face, left: 55, right: 45, top: 52, bottom: 48 });
+}
 
 let handles: DbHandles | null = null;
 let tmp = "";
@@ -27,8 +38,8 @@ afterEach(() => {
 describe("scan API integration", () => {
   it("grades a front+back scan, stores cost, and writes required events", async () => {
     const db = setup();
-    const front = tinyPng(64, 88, 160);
-    const back = tinyPng(64, 88, 90);
+    const front = realCardPng();
+    const back = realCardPng("back");
     const result = await createScan(db, {
       deviceId: "device-a",
       cardId: "griffey-1989-ud",
@@ -76,7 +87,7 @@ describe("scan API integration", () => {
     const result = await createScan(db, {
       deviceId: "device-back",
       cardId: "charizard-base-holo",
-      front: tinyPng(80, 110, 200),
+      front: realCardPng(),
       back: null,
     });
     expect(result.estimate.reshoot_required).toBe(true);
@@ -138,8 +149,8 @@ describe("scan API integration", () => {
     const result = await createScan(db, {
       deviceId: "device-psa",
       cardId: "griffey-1989-ud",
-      front: tinyPng(64, 88, 160),
-      back: tinyPng(64, 88, 90),
+      front: realCardPng(),
+      back: realCardPng("back"),
     });
     expect(result.grader).toBe("PSA");
     expect(result.verdict.grader).toBe("PSA");
@@ -157,8 +168,8 @@ describe("scan API integration", () => {
     const result = await createScan(db, {
       deviceId: "device-cgc",
       cardId: "griffey-1989-ud",
-      front: tinyPng(64, 88, 160),
-      back: tinyPng(64, 88, 90),
+      front: realCardPng(),
+      back: realCardPng("back"),
       grader: "CGC",
     });
     expect(result.grader).toBe("CGC");
@@ -182,8 +193,8 @@ describe("scan API integration", () => {
     const result = await createScan(db, {
       deviceId: "device-pref",
       cardId: "gengar-fossil-holo",
-      front: tinyPng(48, 68, 140),
-      back: tinyPng(48, 68, 100),
+      front: realCardPng(),
+      back: realCardPng("back"),
     });
     expect(result.grader).toBe("SGC");
     expect(result.verdict.headline).toMatch(/SGC fee/);
@@ -213,8 +224,8 @@ describe("scan API integration", () => {
         createScan(db, {
           deviceId: "device-503",
           cardId: "griffey-1989-ud",
-          front: tinyPng(64, 88, 160),
-          back: tinyPng(64, 88, 90),
+          front: realCardPng(),
+          back: realCardPng("back"),
         }),
       ).rejects.toBeInstanceOf(GradingUnavailableError);
       const events = await listEvents(db.db, 50);

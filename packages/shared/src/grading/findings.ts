@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { GRADE_RULES, type GradeRulesFile } from "./grade-rules";
+import { PASSING_PRECHECK, findingsPrecheckSchema } from "./cv-prechecks";
 
 const axisSchema = z.object({
   value: z.number().min(50).max(100).nullable(),
@@ -102,6 +103,18 @@ export const gradeFindingsSchema = z.object({
       })
       .optional(),
   }),
+  /** Required to grade. Missing, false, or below the not_a_card threshold is a retake. */
+  is_trading_card: z
+    .object({
+      value: z.boolean(),
+      confidence: z.number().min(0).max(1),
+    })
+    .optional(),
+  /**
+   * CV-only. Never default this to a passing block: missing means precheck_missing.
+   * Fixtures and goldens use PASSING_PRECHECK so existing grades stay identical.
+   */
+  precheck: findingsPrecheckSchema.optional(),
   photo_quality: z.array(photoQualityImageSchema),
 });
 export type GradeFindings = z.infer<typeof gradeFindingsSchema>;
@@ -257,7 +270,12 @@ export function defaultFindings(
       card_category: "sports",
       alteration_suspected: { value: false, confidence },
     },
+    is_trading_card: { value: true, confidence: 0.95 },
+    precheck: structuredClone(PASSING_PRECHECK),
     photo_quality: [passingPhoto("front"), passingPhoto("back")],
     ...overrides,
   };
 }
+
+/** Real-card default used by fixtures and goldens. */
+export const CONFIRMED_TRADING_CARD = { value: true as const, confidence: 0.95 };

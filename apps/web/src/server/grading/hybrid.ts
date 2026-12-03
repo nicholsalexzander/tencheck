@@ -2,14 +2,15 @@ import {
   DEFAULT_GEMINI_MODEL,
   GRADE_RULES,
   HYBRID_MODEL_VERSION,
+  cvPrechecks,
   estimateFromEngine,
   evaluateFindings,
+  firstFailingReason,
   retakeRule,
-  type AxisFinding,
   type GradeFindings,
   type PhotoQualityImage,
 } from "@tencheck/shared";
-import { inspectCardImage, type CardVisionOk, type CardVisionResult, type RegionCrop } from "./cv/card-vision";
+import { inspectCardImageSafe, visionPrecheckBlock, type RegionCrop } from "./cv/card-vision";
 import {
   applyGeminiToFindings,
   estimateGeminiCostUsd,
@@ -25,90 +26,14 @@ import {
   type GradeOutput,
   type GradingProvider,
 } from "./provider";
+import { emptyVisionFindings, findingsFromVision } from "./vision-findings";
+export { findingsCategory, findingsFromVision } from "./vision-findings";
 
 export type HybridGradingOptions = {
   transport?: GeminiTransport;
   apiKey?: string;
   model?: string;
 };
-
-function axisFinding(axis: { larger_percent: number | null; confidence: number }, longSide: number): AxisFinding {
-  if (axis.larger_percent == null) {
-    return { value: null, confidence: 0, uncertainty_points: 99 };
-  }
-  return {
-    value: axis.larger_percent,
-    confidence: axis.confidence,
-    uncertainty_points: Math.max(0.5, 100 / Math.max(longSide, 1)),
-  };
-}
-
-export function findingsCategory(cat: string | null | undefined): "sports" | "non_sports" | "tcg" {
-  const c = (cat ?? "").toLowerCase();
-  if (c === "tcg" || c === "pokemon" || c.includes("pokémon") || c.includes("pokemon")) return "tcg";
-  if (c === "non_sports" || c === "non-sports") return "non_sports";
-  return "sports";
-}
-
-function emptyAxis(): AxisFinding {
-  return { value: null, confidence: 0, uncertainty_points: 99 };
-}
-
-/** CV-only findings. Corners/edges/surface/cut/flags wait for Gemini; nothing is seeded as clean. */
-export function findingsFromVision(
-  front: CardVisionOk,
-  back: CardVisionOk | null,
-  cardCategory: string | null = null,
-): GradeFindings {
-  const long = Math.max(front.photo.card_long_side_px, back?.photo.card_long_side_px ?? 0);
-  const photos: PhotoQualityImage[] = [front.photo];
-  if (back) photos.push(back.photo);
-  return {
-    centering: {
-      front_lr: axisFinding(front.centering.lr, long),
-      front_tb: axisFinding(front.centering.tb, long),
-      back_lr: back ? axisFinding(back.centering.lr, long) : emptyAxis(),
-      back_tb: back ? axisFinding(back.centering.tb, long) : emptyAxis(),
-    },
-    corners: [],
-    edges: [],
-    surface: [],
-    surface_scan_confidence: { front: 0, back: 0 },
-    flags: {
-      holder_present: false,
-      multiple_cards_or_slab: false,
-      card_category: findingsCategory(cardCategory),
-      alteration_suspected: { value: false, confidence: 0 },
-    },
-    photo_quality: photos,
-  };
-}
-
-function inspectSafe(buf: Buffer, face: "front" | "back"): CardVisionResult {
-  try {
-    return inspectCardImage(buf, face);
-  } catch {
-    return {
-      ok: false,
-      reason: retakeRule(GRADE_RULES, "quad")?.reason ?? "Card outline must be found to rectify and measure.",
-      photo: {
-        face,
-        card_long_side_px: 0,
-        native_px_per_mm: 0,
-        blur_laplacian_var: 0,
-        corner_blur_laplacian_var_min: 0,
-        glare_fraction: 0,
-        glare_in_corner_or_border: false,
-        quad_detected: false,
-        quad_fit_residual_px: 99,
-        max_corner_angle_dev_deg: 0,
-        rectified_aspect_error_pct: 99,
-        frame_margin_pct: 0,
-        occlusion: false,
-      },
-    };
-  }
-}
 
 export class HybridGradingProvider implements GradingProvider {
   readonly id = "hybrid" as const;
@@ -117,43 +42,32 @@ export class HybridGradingProvider implements GradingProvider {
   constructor(private readonly opts: HybridGradingOptions = {}) {}
 
   async grade(input: GradeInput): Promise<GradeOutput> {
+    const front = inspectCardImageSafe(input.front, "front");
+    const back = input.back ? inspectCardImageSafe(input.back, "back") : null;
+    const photos: PhotoQualityImage[] = [front.photo];
+    if (back) photos.push(back.photo);
+
+    const precheck = visionPrecheckBlock(front, back);
+    const cvFindings: GradeFindings = front.ok
+      ? { ...findingsFromVision(front, back?.ok ? back : null, input.cardCategory, precheck), photo_quality: photos }
+      : { ...emptyVisionFindings(photos, input.cardCategory, precheck) };
+
+    const skipVision =
+      cvPrechecks().skip_vision_call_on_fail &&
+      firstFailingReason(precheck, { cv_prechecks: cvPrechecks() }) != null;
+    if (skipVision) return this.finish(input, cvFindings, 0, 0);
+
     const key = this.opts.apiKey ?? process.env.GEMINI_API_KEY?.trim();
     if (!key) {
       if (isDemoStubAllowed()) return this.stub.grade(input);
       throw new GradingUnavailableError();
     }
 
-    const front = inspectSafe(input.front, "front");
-    const back = input.back ? inspectSafe(input.back, "back") : null;
-    const photos: PhotoQualityImage[] = [front.photo];
-    if (back) photos.push(back.photo);
-
     if (!front.ok || !back || !back.ok) {
-      const findings: GradeFindings = front.ok
-        ? { ...findingsFromVision(front, back?.ok ? back : null, input.cardCategory), photo_quality: photos }
-        : {
-            centering: {
-              front_lr: emptyAxis(),
-              front_tb: emptyAxis(),
-              back_lr: emptyAxis(),
-              back_tb: emptyAxis(),
-            },
-            corners: [],
-            edges: [],
-            surface: [],
-            surface_scan_confidence: { front: 0, back: 0 },
-            flags: {
-              holder_present: false,
-              multiple_cards_or_slab: false,
-              card_category: findingsCategory(input.cardCategory),
-              alteration_suspected: { value: false, confidence: 0 },
-            },
-            photo_quality: photos,
-          };
-      return this.finish(input, findings, 0, 0);
+      return this.finish(input, cvFindings, 0, 0);
     }
 
-    const base = findingsFromVision(front, back, input.cardCategory);
+    const base = findingsFromVision(front, back, input.cardCategory, precheck);
     const crops: RegionCrop[] = [...front.crops, ...(back?.crops ?? [])];
     const model = this.opts.model || process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
     const gemini = await requestGeminiFindings({

@@ -13,11 +13,15 @@ import {
 } from "../grading-schema";
 import {
   GRADE_RULES,
+  cvPrechecks,
+  isConfirmedTradingCard,
   retakeRule,
+  retakeUserMessage,
   type GradeRulesFile,
   type GradeStep,
   type RulesGraderId,
 } from "./grade-rules";
+import { firstFailingReason, isCvPrecheckReason } from "./cv-prechecks";
 import type { GradeFindings } from "./findings";
 
 export type AttributeName = "centering" | "corners" | "edges" | "surface" | "cut";
@@ -402,6 +406,15 @@ export class RulesEngine {
     const R: Record<string, number | boolean | null> = {};
     for (const x of this.r.retake_rules) R[x.id] = x.threshold;
     const out: string[] = [];
+    // 1. CV pre-checks first, before Gemini / is_trading_card / photo-quality.
+    const preReason = firstFailingReason(findings.precheck, {
+      cv_prechecks: cvPrechecks(this.r),
+    });
+    if (preReason) return [preReason];
+    // 2. is_trading_card gate, then photo-quality, borderless, and centering.
+    if (!isConfirmedTradingCard(findings, this.r)) {
+      return ["not_a_card"];
+    }
     const imgs: Record<string, GradeFindings["photo_quality"][number]> = {};
     for (const p of findings.photo_quality ?? []) imgs[p.face] = p;
     if (new Set(Object.keys(imgs)).size !== 2 || !imgs.front || !imgs.back) {
@@ -498,6 +511,9 @@ export class RulesEngine {
       confs.push(c.design_borderless?.confidence || 0);
     } else {
       confs.push(c.front_lr.confidence, c.front_tb.confidence, c.back_lr.confidence, c.back_tb.confidence);
+    }
+    if (findings.is_trading_card?.confidence != null) {
+      confs.push(findings.is_trading_card.confidence);
     }
     let conf = Math.min(...confs);
     if (low !== high) conf *= 0.85;
@@ -816,6 +832,11 @@ export function estimateFromEngine(input: {
   const missingBack = has("missing_face");
   const cannot = result.cannot_grade;
   const withholdNumbers = reshoot || cannot;
+  const retakeCopy = retakeUserMessage(
+    reasons,
+    GRADE_RULES,
+    `Retake required. ${result.retake.reasons.join(" ")}`.trim(),
+  );
   const selectedRange =
     !withholdNumbers && pred.engine_status === "graded" && pred.low != null && pred.high != null
       ? { low: pred.low, high: pred.high }
@@ -866,22 +887,24 @@ export function estimateFromEngine(input: {
     photo_quality: {
       checks,
       summary: reshoot
-        ? `Retake required. ${result.retake.reasons.join(" ")}`.trim()
+        ? retakeCopy
         : cannot
           ? CANNOT_GRADE_USER_MESSAGE
           : `Measured findings mapped through grade-rules.json (${GRADE_RULES.schema_version}). Weakest attribute: ${pred.limiting_attribute}.`,
       holder_present: findings.flags.holder_present,
       missing_back: missingBack,
       capture_guidance: reshoot
-        ? [
-            "Plain contrasting background",
-            "Card out of sleeve and top-loader",
-            "Front and back, one card filling the frame",
-            "Camera square to the card",
-            "Even diffuse light, no flash bounce",
-            "All four corners in frame",
-            ...result.retake.reasons,
-          ]
+        ? reasons.includes("not_a_card") || reasons.some((id) => isCvPrecheckReason(id))
+          ? [retakeCopy]
+          : [
+              "Plain contrasting background",
+              "Card out of sleeve and top-loader",
+              "Front and back, one card filling the frame",
+              "Camera square to the card",
+              "Even diffuse light, no flash bounce",
+              "All four corners in frame",
+              ...result.retake.reasons,
+            ]
         : [],
     },
     centering_measurements: result.centering,
