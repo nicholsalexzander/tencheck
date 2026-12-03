@@ -4,6 +4,16 @@ from rules_common import SEV, D1, TENCHECK, prov
 DIAMOND = ["none", "very_slight", "slight", "moderate", "extremely_noticeable", "near_miscut", "miscut"]
 
 FINDINGS = {
+    "is_trading_card": {
+        "type": "{value: bool, confidence: 0-1}",
+        "required": True,
+        "definition": (
+            "A loose trading card (sports, non-sports, or TCG) photographed as itself, not in a holder. "
+            "Set value to false when the photo is: a screen or screenshot (a photo of a phone, monitor, or TV); "
+            "a printout or proxy; any other rectangle that is not a card; or a card inside a sleeve, toploader, or slab. "
+            "This finding reports what is in the photo. The vision model must never assign a grade or score."
+        ),
+    },
     "severity_scale": {
         "order": SEV,
         "definitions": {
@@ -51,9 +61,30 @@ FINDINGS = {
     "photo_quality": {"per_image": ["face", "card_long_side_px", "native_px_per_mm", "blur_laplacian_var", "corner_blur_laplacian_var_min",
                                     "glare_fraction", "glare_in_corner_or_border", "quad_detected", "quad_fit_residual_px",
                                     "max_corner_angle_dev_deg", "rectified_aspect_error_pct", "frame_margin_pct", "occlusion"]},
+    "precheck": {
+        "path": "findings.precheck",
+        "producer": "opencv / card-vision only; the language model never fills this block",
+        "required_for_grade": True,
+        "missing_behavior": "fail_closed",
+        "note": "See the top-level cv_prechecks section for measurements, thresholds, and must_not_reject.",
+    },
 }
 
+_NOT_A_CARD_USER_MESSAGE = (
+    "This doesn't look like a loose trading card. "
+    "Please photograph one real card, out of any sleeve, toploader or slab, "
+    "and not a screen or a printout."
+)
+
 _R = [
+    ("not_a_card",
+     "is_trading_card is missing, value is false, or confidence is below 0.80. "
+     "Boundary is inclusive: value true and confidence >= 0.80 is required to grade. "
+     "Applies to every grader (PSA, SGC, CGC), before any grading, photo-quality, borderless, or centering check.",
+     0.80,
+     "TenCheck will not score a photo that is not a confirmed loose trading card "
+     "(a screen or screenshot, a printout or proxy, any other rectangle that is not a card, "
+     "or a card inside a sleeve, toploader, or slab)."),
     ("missing_face", "front or back image missing", None, "Back centering and reverse stains are graded by all three companies."),
     ("holder", "flags.holder_present == true", True, "Sleeve/toploader hides edge wear and adds false scratches."),
     ("multi", "flags.multiple_cards_or_slab == true", True, "One raw card per photo; slabs are out of domain."),
@@ -77,14 +108,26 @@ _R = [
 ]
 RETAKE = []
 for rid, cond, thr, reason in _R:
+    if rid == "not_a_card":
+        date = "2026-12-02"
+        note = (
+            "TenCheck design assumption (identity gate). Threshold 0.80 is inclusive: "
+            "value true and confidence >= 0.80 may grade. Calibrate on labeled photos "
+            "(loose cards vs screens, printouts, proxies, other objects, and cards in holders)."
+        )
+    else:
+        date = D1
+        note = "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."
     r = {"id": rid, "condition": cond, "threshold": thr, "reason": reason}
-    r.update(prov("assumption", TENCHECK, D1, None, "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."))
+    r.update(prov("assumption", TENCHECK, date, None, note))
+    if rid == "not_a_card":
+        r["user_message"] = _NOT_A_CARD_USER_MESSAGE
     RETAKE.append(r)
 
 ALGORITHM = {
     "summary": "Deterministic. The model reports findings only; this engine computes every grade. Same input => same output.",
     "steps": [
-        "1. Run retake_rules (except range_too_wide). Any hit => {status:'retake', reasons:[...]}; no grade.",
+        "1. CV pre-checks first (cv_prechecks, before any Gemini call). If findings.precheck is missing, return {status:'retake', reasons:['precheck_missing']} with no grade, subgrades, or range (fail closed). Otherwise run checks in order card_like, screen_moire, holder_plastic; the first failure returns only that check's reason_id. skip_vision_call_on_fail is true. Then the is_trading_card gate: if is_trading_card is missing, false, or has confidence below 0.80, return reasons:['not_a_card'] with no grade, subgrades, or range (inclusive: value true and confidence >= 0.80 may grade). Then the remaining retake_rules (photo-quality, borderless, centering; except range_too_wide, which is checked after the grade is computed). Any other hit => {status:'retake', reasons:[...]}; no grade.",
         "2. flags.alteration_suspected.value with confidence >= 0.80 => {status:'cannot_grade'}; no numeric grade, no N-code/AA asserted.",
         "3. Face centering = max(lr, tb) per face.",
         "4. Per attribute (centering, corners, edges, surface, cut), cap = the highest step in list order whose block passes (step 1 always passes as the floor). If centering is not_measurable (design_borderless true at confidence >= 0.90), omit centering from the cap set — do not treat it as passing 50/50.",

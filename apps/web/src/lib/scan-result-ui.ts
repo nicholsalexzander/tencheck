@@ -1,6 +1,12 @@
-import { PREVIEW_GRADE_LABEL, backCenteringDisplayLabel, isSampleGrade } from "@tencheck/shared";
+import {
+  PREVIEW_GRADE_LABEL,
+  backCenteringDisplayLabel,
+  isSampleGrade,
+  notACardUserMessage,
+  retakeUserMessage,
+} from "@tencheck/shared";
 
-export { backCenteringDisplayLabel };
+export { backCenteringDisplayLabel, notACardUserMessage, retakeUserMessage };
 
 export type CompanyPredictionLine = {
   grader: string;

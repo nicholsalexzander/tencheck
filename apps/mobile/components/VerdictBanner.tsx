@@ -31,9 +31,12 @@ export function VerdictBanner({ verdict, compact }: { verdict: VerdictMath; comp
         </View>
         <Text style={styles.expected}>{expectedLabel}</Text>
       </View>
-      {compact ? null : (
+      {compact ? (
+        verdict.reason ? <Text style={styles.headline}>{verdict.reason}</Text> : null
+      ) : (
         <>
           <Text style={styles.headline}>{verdict.headline}.</Text>
+          {verdict.reason ? <Text style={styles.range}>{verdict.reason}</Text> : null}
           {verdict.rangeNote ? <Text style={styles.range}>{verdict.rangeNote}</Text> : null}
         </>
       )}

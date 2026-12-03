@@ -1,5 +1,11 @@
 import { z } from "zod";
 import rawRules from "./grade-rules.json";
+import {
+  cvPrecheckUserMessage,
+  isCvPrecheckReason,
+  parseCvPrechecks,
+  type CvPrechecks,
+} from "./cv-prechecks";
 
 export const gradeRulesStatusSchema = z.enum(["published", "assumption"]);
 export type GradeRulesStatus = z.infer<typeof gradeRulesStatusSchema>;
@@ -112,7 +118,9 @@ export const retakeRuleSchema = z
     condition: z.string(),
     threshold: z.union([z.number(), z.boolean(), z.null()]),
     reason: z.string(),
+    user_message: z.string().optional(),
   })
+  .passthrough()
   .and(provenanceSchema);
 
 export type RetakeRule = z.infer<typeof retakeRuleSchema>;
@@ -203,6 +211,13 @@ export const gradeRulesFileSchema = z
     diamond_cut_order: z.array(z.string()).min(1),
     findings_schema: z
       .object({
+        is_trading_card: z
+          .object({
+            type: z.string(),
+            required: z.boolean(),
+            definition: z.string(),
+          })
+          .passthrough(),
         severity_scale: provenanceSchema,
         centering: z.unknown(),
         corners: z
@@ -227,6 +242,7 @@ export const gradeRulesFileSchema = z
         cut: z.unknown().optional(),
         flags: z.unknown().optional(),
         photo_quality: z.unknown().optional(),
+        precheck: z.unknown().optional(),
       })
       .passthrough(),
     retake_rules: z.array(retakeRuleSchema).min(1),
@@ -249,6 +265,7 @@ export const gradeRulesFileSchema = z
       })
       .passthrough(),
     disclaimer: z.string(),
+    cv_prechecks: z.unknown(),
   })
   .passthrough();
 
@@ -274,6 +291,7 @@ export function parseGradeRules(input: unknown): GradeRulesFile {
   ) {
     throw new Error("CGC Perfect 10 must not be assignable");
   }
+  parseCvPrechecks(parsed.cv_prechecks);
   return parsed;
 }
 
@@ -293,10 +311,70 @@ export function retakeThreshold(rules: GradeRulesFile, id: string): number | boo
   return retakeRule(rules, id)?.threshold ?? null;
 }
 
+/** JSON `retake_rules[id=not_a_card].user_message`. Empty string if the rule is missing. */
+export function notACardUserMessage(rules: GradeRulesFile = GRADE_RULES): string {
+  return retakeRule(rules, "not_a_card")?.user_message ?? "";
+}
+
+/** Typed `grade-rules.json` `cv_prechecks`. Throws if the section is missing or malformed. */
+export function cvPrechecks(rules: GradeRulesFile = GRADE_RULES): CvPrechecks {
+  return parseCvPrechecks(rules.cv_prechecks);
+}
+
+/** Copy for a retake: CV pre-check and not_a_card use JSON user_message; other retakes keep the fallback. */
+export function retakeUserMessage(
+  reasons: readonly string[] | undefined,
+  rules: GradeRulesFile = GRADE_RULES,
+  fallback = "",
+): string {
+  const cvMsg = cvPrecheckUserMessage(reasons, cvPrechecks(rules));
+  if (cvMsg) return cvMsg;
+  if (reasons?.includes("not_a_card")) {
+    const msg = notACardUserMessage(rules);
+    if (msg) return msg;
+  }
+  if (reasons?.some((id) => isCvPrecheckReason(id))) {
+    const fromRules = reasons
+      .map((id) => retakeRule(rules, id)?.user_message)
+      .find((m) => m && m.trim());
+    if (fromRules) return fromRules;
+  }
+  return fallback;
+}
+
+/**
+ * True iff is_trading_card.value is true and confidence >= the not_a_card threshold
+ * (inclusive 0.80). Missing fields fail closed.
+ */
+export function isConfirmedTradingCard(
+  findings: { is_trading_card?: { value?: unknown; confidence?: unknown } | null },
+  rules: GradeRulesFile = GRADE_RULES,
+): boolean {
+  const card = findings.is_trading_card;
+  if (!card || card.value !== true || typeof card.confidence !== "number" || !Number.isFinite(card.confidence)) {
+    return false;
+  }
+  const threshold = Number(retakeThreshold(rules, "not_a_card"));
+  return card.confidence >= threshold;
+}
+
+type ProvenanceBlob = { status?: string; interpretation?: boolean; source_url?: string; checked_date?: string };
+
 export function* provenanceObjects(
   rules: GradeRulesFile,
-): Generator<[string, { status?: string; interpretation?: boolean; source_url?: string; checked_date?: string }]> {
+): Generator<[string, ProvenanceBlob]> {
   yield ["findings_schema.severity_scale", rules.findings_schema.severity_scale];
+  const cv = rules.cv_prechecks as {
+    missing_block?: ProvenanceBlob;
+    checks?: Array<ProvenanceBlob & { id?: string }>;
+  } & ProvenanceBlob;
+  if (cv && typeof cv === "object") {
+    yield ["cv_prechecks", cv];
+    if (cv.missing_block) yield ["cv_prechecks.missing_block", cv.missing_block];
+    for (const c of cv.checks ?? []) {
+      yield [`cv_prechecks.checks.${c.id ?? "?"}`, c];
+    }
+  }
   for (const r of rules.retake_rules) yield [`retake_rules.${r.id}`, r];
   yield ["algorithm.range", rules.algorithm.range];
   yield ["algorithm.confidence", rules.algorithm.confidence as { status?: string; interpretation?: boolean; source_url?: string; checked_date?: string }];

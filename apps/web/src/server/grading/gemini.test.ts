@@ -5,6 +5,7 @@ import {
   estimateGeminiCostUsd,
   parseGeminiFindingsPayload,
   EXPECTED_CROP_IDS,
+  GEMINI_FINDINGS_PROMPT,
   GEMINI_RESPONSE_SCHEMA,
 } from "./gemini";
 
@@ -14,6 +15,7 @@ const CLEAN_FLAGS = {
   alteration_suspected: { value: false, confidence: 0.93 },
 };
 const DESIGN_BORDERLESS = { value: false, confidence: 0.95 };
+const TRADING_CARD = { value: true, confidence: 0.95 };
 
 function defect(id: string, type = "none", severity = "none") {
   return {
@@ -33,11 +35,18 @@ describe("Gemini findings parser", () => {
       flags: CLEAN_FLAGS,
       cut: { diamond_cut: "none", confidence: 0.93 },
       design_borderless: DESIGN_BORDERLESS,
+      is_trading_card: TRADING_CARD,
     }, EXPECTED_CROP_IDS);
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
     expect(parsed.findings.defects).toHaveLength(18);
-    expect(GEMINI_RESPONSE_SCHEMA.required).toEqual(["defects", "flags", "cut", "design_borderless"]);
+    expect(GEMINI_RESPONSE_SCHEMA.required).toEqual([
+      "defects",
+      "flags",
+      "cut",
+      "design_borderless",
+      "is_trading_card",
+    ]);
     expect(estimateGeminiCostUsd(4000, 800)).toBeCloseTo(4000 * 0.75e-6 + 800 * 3.75e-6, 6);
   });
 
@@ -70,6 +79,7 @@ describe("Gemini findings parser", () => {
         flags: CLEAN_FLAGS,
         cut: { diamond_cut: "none", confidence: 0.93 },
         design_borderless: DESIGN_BORDERLESS,
+        is_trading_card: TRADING_CARD,
       },
       EXPECTED_CROP_IDS,
     );
@@ -80,7 +90,7 @@ describe("Gemini findings parser", () => {
 
   it("does not treat {defects:[]} as a clean 10", () => {
     const parsed = parseGeminiFindingsPayload(
-      { defects: [], flags: CLEAN_FLAGS, cut: { diamond_cut: "none", confidence: 0.93 }, design_borderless: DESIGN_BORDERLESS },
+      { defects: [], flags: CLEAN_FLAGS, cut: { diamond_cut: "none", confidence: 0.93 }, design_borderless: DESIGN_BORDERLESS, is_trading_card: TRADING_CARD },
       EXPECTED_CROP_IDS,
     );
     expect(parsed.ok).toBe(false);
@@ -107,7 +117,7 @@ describe("Gemini findings parser", () => {
       defect("front_surface", "stain", "slight"),
     ];
     const parsed = parseGeminiFindingsPayload(
-      { defects: extra, flags: CLEAN_FLAGS, cut: { diamond_cut: "none", confidence: 0.93 }, design_borderless: DESIGN_BORDERLESS },
+      { defects: extra, flags: CLEAN_FLAGS, cut: { diamond_cut: "none", confidence: 0.93 }, design_borderless: DESIGN_BORDERLESS, is_trading_card: TRADING_CARD },
       EXPECTED_CROP_IDS,
     );
     expect(parsed.ok).toBe(true);
@@ -129,6 +139,7 @@ describe("Gemini findings parser", () => {
         flags: CLEAN_FLAGS,
         cut: { diamond_cut: "none", confidence: 0.93 },
         design_borderless: DESIGN_BORDERLESS,
+        is_trading_card: TRADING_CARD,
       },
       EXPECTED_CROP_IDS,
     );
@@ -143,6 +154,7 @@ describe("Gemini findings parser", () => {
       flags: CLEAN_FLAGS,
       cut: { diamond_cut: "none", confidence: 0.91 },
       design_borderless: DESIGN_BORDERLESS,
+      is_trading_card: TRADING_CARD,
     });
     expect(applied.corners).toEqual([]);
     expect(applied.edges).toEqual([]);
@@ -170,6 +182,7 @@ describe("Gemini findings parser", () => {
         flags: CLEAN_FLAGS,
         cut: { diamond_cut: "none", confidence: 0.93 },
         design_borderless: { value: true, confidence: 0.95 },
+        is_trading_card: TRADING_CARD,
       },
       EXPECTED_CROP_IDS,
     );
@@ -178,5 +191,58 @@ describe("Gemini findings parser", () => {
     const applied = applyGeminiToFindings(defaultFindings({ corners: [], edges: [] }), parsed.findings);
     expect(applied.centering.design_borderless).toEqual({ value: true, confidence: 0.95 });
     expect(hasGradeLikeOutput(parsed.findings)).toBe(false);
+  });
+
+  it("requires is_trading_card {value, confidence} and maps it without defaulting true", () => {
+    const missing = parseGeminiFindingsPayload(
+      {
+        defects: EXPECTED_CROP_IDS.map((id) => defect(id)),
+        flags: CLEAN_FLAGS,
+        cut: { diamond_cut: "none", confidence: 0.93 },
+        design_borderless: DESIGN_BORDERLESS,
+      },
+      EXPECTED_CROP_IDS,
+    );
+    expect(missing.ok).toBe(false);
+    if (missing.ok) return;
+    expect(missing.reason).toMatch(/is_trading_card/i);
+
+    const parsed = parseGeminiFindingsPayload(
+      {
+        defects: EXPECTED_CROP_IDS.map((id) => defect(id)),
+        flags: CLEAN_FLAGS,
+        cut: { diamond_cut: "none", confidence: 0.93 },
+        design_borderless: DESIGN_BORDERLESS,
+        is_trading_card: { value: false, confidence: 0.99 },
+      },
+      EXPECTED_CROP_IDS,
+    );
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    const applied = applyGeminiToFindings(defaultFindings({ corners: [], edges: [], is_trading_card: undefined }), parsed.findings);
+    expect(applied.is_trading_card).toEqual({ value: false, confidence: 0.99 });
+  });
+
+  it("prompt covers screens, printouts, proxies, non-card rectangles, and holders, and never a grade", () => {
+    const prompt = GEMINI_FINDINGS_PROMPT.toLowerCase();
+    for (const needle of [
+      "screen",
+      "screenshot",
+      "printout",
+      "proxy",
+      "sleeve",
+      "toploader",
+      "slab",
+      "phone",
+      "monitor",
+      "tv",
+    ]) {
+      expect(prompt, needle).toContain(needle);
+    }
+    expect(prompt).toContain("is_trading_card");
+    expect(prompt).toContain(GRADE_RULES.findings_schema.is_trading_card.definition.toLowerCase());
+    expect(prompt).toMatch(/never a grade|not a grader/);
+    expect(GEMINI_FINDINGS_PROMPT).toContain("flags.holder_present");
+    expect(GEMINI_FINDINGS_PROMPT).toContain("flags.multiple_cards_or_slab");
   });
 });
