@@ -123,7 +123,12 @@ export function prepareFailureDetail(err: unknown, uri?: string): string {
 
 export function isFormDataPartFailure(err: unknown): boolean {
   const blob = `${err instanceof Error ? err.message : String(err ?? "")}`.toLowerCase();
-  return blob.includes("formdatapart") || blob.includes("unsupported formdata");
+  return (
+    blob.includes("formdatapart") ||
+    blob.includes("unsupported formdata") ||
+    blob.includes("creating blobs from") ||
+    blob.includes("formdata")
+  );
 }
 
 export function scanErrorCodeFromHttp(

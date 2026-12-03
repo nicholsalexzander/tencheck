@@ -82,11 +82,13 @@ describe("remote scan client timeout", () => {
 });
 
 describe("Expo fetch FormData", () => {
-  it("does not append React Native {uri,name,type} parts", () => {
+  it("does not append React Native {uri,name,type} parts or construct Blobs from bytes", () => {
     const src = readFileSync(fileURLToPath(new URL("./scan.ts", import.meta.url)), "utf8");
-    expect(src).not.toMatch(/as unknown as Blob/);
     expect(src).not.toMatch(/uri:\s*part\.uri/);
     expect(src).toContain("buildScanUploadForm");
+    const formSrc = readFileSync(fileURLToPath(new URL("./scan-form.ts", import.meta.url)), "utf8");
+    expect(formSrc).not.toMatch(/new Blob\s*\(/);
+    expect(formSrc).toContain("bytes:");
   });
 });
 

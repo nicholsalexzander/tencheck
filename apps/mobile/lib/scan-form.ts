@@ -2,9 +2,15 @@ import type { ScanUploadPart } from "./scan-photos";
 
 export const SCAN_JPEG_TYPE = "image/jpeg";
 
+export type ExpoJpegFormPart = {
+  name: string;
+  type: typeof SCAN_JPEG_TYPE;
+  bytes: () => Promise<Uint8Array>;
+};
+
 type BytesReader = (uri: string) => Promise<Uint8Array>;
 
-function asUint8(data: Uint8Array | ArrayBuffer): Uint8Array<ArrayBuffer> {
+function asUint8(data: Uint8Array | ArrayBuffer): Uint8Array {
   if (data instanceof ArrayBuffer) return new Uint8Array(data);
   const copy = new Uint8Array(data.byteLength);
   copy.set(data);
@@ -12,25 +18,29 @@ function asUint8(data: Uint8Array | ArrayBuffer): Uint8Array<ArrayBuffer> {
 }
 
 /**
- * Expo SDK 58 fetch (convertFormDataAsync) accepts Blob, File, or objects
- * with bytes(). It throws "Unsupported FormDataPart implementation" for the
- * React Native `{ uri, name, type }` shape.
+ * Expo SDK 58 convertFormDataAsync accepts Blob, or a plain object with
+ * string `name`, string `type`, and `bytes()`. It throws
+ * "Unsupported FormDataPart implementation" for `{ uri, name, type }`.
+ * React Native Blob rejects ArrayBuffer / typed-array parts, so we never
+ * construct a Blob from JPEG bytes.
  */
-export function isExpoFetchFormPart(value: unknown): boolean {
-  if (typeof Blob !== "undefined" && value instanceof Blob) return true;
-  if (typeof File !== "undefined" && value instanceof File) return true;
-  if (!value || typeof value !== "object") return false;
-  const rec = value as { bytes?: unknown; arrayBuffer?: unknown; uri?: unknown };
-  if (typeof rec.bytes === "function") return true;
-  if (typeof rec.arrayBuffer === "function") return true;
-  return false;
+export function isExpoFetchFormPart(value: unknown): value is ExpoJpegFormPart {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const rec = value as { name?: unknown; type?: unknown; bytes?: unknown; uri?: unknown };
+  if (typeof rec.uri === "string" && typeof rec.bytes !== "function") return false;
+  return (
+    typeof rec.name === "string" &&
+    rec.name.length > 0 &&
+    typeof rec.type === "string" &&
+    rec.type.length > 0 &&
+    typeof rec.bytes === "function"
+  );
 }
 
 export function isReactNativeUriFormPart(value: unknown): boolean {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  if (isExpoFetchFormPart(value)) return false;
-  const rec = value as { uri?: unknown; name?: unknown; type?: unknown };
-  return typeof rec.uri === "string";
+  if (typeof (value as { bytes?: unknown }).bytes === "function") return false;
+  return typeof (value as { uri?: unknown }).uri === "string";
 }
 
 async function bytesFromExpoFile(uri: string): Promise<Uint8Array> {
@@ -39,40 +49,47 @@ async function bytesFromExpoFile(uri: string): Promise<Uint8Array> {
   return asUint8(await file.bytes());
 }
 
-async function bytesFromFetch(uri: string): Promise<Uint8Array> {
+async function bytesFromFetchBuffer(uri: string): Promise<Uint8Array> {
   const res = await fetch(uri);
-  const blob = await res.blob();
-  return asUint8(await blob.arrayBuffer());
+  return asUint8(await res.arrayBuffer());
 }
 
-/**
- * Read a local JPEG as a real Blob so Expo fetch FormData can encode it.
- * Prefers `new File(uri)` from expo-file-system (has bytes()); falls back to
- * `fetch(uri).blob()`.
- */
-export async function jpegBlobFromUri(
+export async function readJpegBytes(
   uri: string,
   opts?: { readBytes?: BytesReader },
-): Promise<Blob> {
-  const raw = opts?.readBytes
-    ? await opts.readBytes(uri)
-    : await bytesFromExpoFile(uri).catch(() => bytesFromFetch(uri));
-  return new Blob([asUint8(raw)], { type: SCAN_JPEG_TYPE });
+): Promise<Uint8Array> {
+  if (opts?.readBytes) return asUint8(await opts.readBytes(uri));
+  return bytesFromExpoFile(uri).catch(() => bytesFromFetchBuffer(uri));
+}
+
+export function expoJpegFormPart(name: string, bytes: Uint8Array): ExpoJpegFormPart {
+  const copy = asUint8(bytes);
+  return {
+    name,
+    type: SCAN_JPEG_TYPE,
+    bytes: async () => copy,
+  };
+}
+
+export async function jpegFormPartFromUri(
+  uri: string,
+  name: string,
+  opts?: { readBytes?: BytesReader },
+): Promise<ExpoJpegFormPart> {
+  return expoJpegFormPart(name, await readJpegBytes(uri, opts));
 }
 
 export async function appendScanUploadParts(
   form: FormData,
   parts: readonly ScanUploadPart[],
-  opts?: { readBytes?: BytesReader; blobFromUri?: (uri: string) => Promise<Blob> },
+  opts?: { readBytes?: BytesReader },
 ): Promise<FormData> {
   for (const part of parts) {
-    const body = opts?.blobFromUri
-      ? await opts.blobFromUri(part.uri)
-      : await jpegBlobFromUri(part.uri, { readBytes: opts?.readBytes });
-    if (isReactNativeUriFormPart(body) || !isExpoFetchFormPart(body)) {
+    const body = await jpegFormPartFromUri(part.uri, part.name, opts);
+    if (!isExpoFetchFormPart(body) || isReactNativeUriFormPart(body)) {
       throw new Error("Unsupported FormDataPart implementation");
     }
-    form.append(part.field, body, part.name);
+    form.append(part.field, body as unknown as Blob);
   }
   return form;
 }
@@ -83,15 +100,11 @@ export async function buildScanUploadForm(input: {
   scanId?: string;
   parts: readonly ScanUploadPart[];
   readBytes?: BytesReader;
-  blobFromUri?: (uri: string) => Promise<Blob>;
 }): Promise<FormData> {
   const form = new FormData();
   form.append("cardId", input.cardId);
   form.append("grader", input.grader);
   if (input.scanId) form.append("scanId", input.scanId);
-  await appendScanUploadParts(form, input.parts, {
-    readBytes: input.readBytes,
-    blobFromUri: input.blobFromUri,
-  });
+  await appendScanUploadParts(form, input.parts, { readBytes: input.readBytes });
   return form;
 }

@@ -1,73 +1,133 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   appendScanUploadParts,
   buildScanUploadForm,
   isExpoFetchFormPart,
   isReactNativeUriFormPart,
-  jpegBlobFromUri,
+  jpegFormPartFromUri,
   SCAN_JPEG_TYPE,
 } from "./scan-form";
 import { scanUploadParts } from "./scan-photos";
 
 const FRONT = "file:///tmp/ImageManipulator/front-out.jpg";
 const BACK = "file:///tmp/ImageManipulator/back-out.jpg";
+const RN_BLOB_ERROR = "Creating blobs from 'ArrayBuffer' and 'ArrayBufferView' are not supported";
 
 function jpegBytes() {
   return new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
 }
 
+const NativeBlob = globalThis.Blob;
+
+beforeEach(() => {
+  globalThis.Blob = class RnBlob {
+    constructor(parts: unknown[] = []) {
+      for (const part of parts) {
+        if (part instanceof ArrayBuffer || ArrayBuffer.isView(part)) {
+          throw new Error(RN_BLOB_ERROR);
+        }
+      }
+    }
+  } as unknown as typeof Blob;
+});
+
+afterEach(() => {
+  globalThis.Blob = NativeBlob;
+});
+
+function capturingForm() {
+  const appended: { name: string; value: unknown }[] = [];
+  const form = {
+    append(name: string, value: unknown) {
+      appended.push({ name, value });
+    },
+    get(name: string) {
+      return appended.find((row) => row.name === name)?.value ?? null;
+    },
+  };
+  return { form: form as unknown as FormData, appended };
+}
+
 describe("Expo fetch FormData parts", () => {
-  it("rejects the React Native {uri,name,type} shape that throws Unsupported FormDataPart", () => {
+  it("stubs RN Blob so ArrayBuffer / typed-array parts throw", () => {
+    expect(() => new Blob([jpegBytes()])).toThrow(/Creating blobs from/);
+    expect(() => new Blob([jpegBytes().buffer])).toThrow(/Creating blobs from/);
+  });
+
+  it("rejects the React Native {uri,name,type} shape", () => {
     const rn = { uri: FRONT, name: "front.jpg", type: SCAN_JPEG_TYPE };
     expect(isReactNativeUriFormPart(rn)).toBe(true);
     expect(isExpoFetchFormPart(rn)).toBe(false);
-    expect(isExpoFetchFormPart(new Blob([jpegBytes()], { type: SCAN_JPEG_TYPE }))).toBe(true);
   });
 
-  it("builds a JPEG Blob from bytes, never a plain uri object", async () => {
-    const blob = await jpegBlobFromUri(FRONT, { readBytes: async () => jpegBytes() });
-    expect(blob).toBeInstanceOf(Blob);
-    expect(blob.type).toBe(SCAN_JPEG_TYPE);
-    expect(isReactNativeUriFormPart(blob)).toBe(false);
+  it("builds a {name, type, bytes} part with JPEG magic, never a Blob", async () => {
+    const part = await jpegFormPartFromUri(FRONT, "front.jpg", { readBytes: async () => jpegBytes() });
+    expect(part.name).toBe("front.jpg");
+    expect(typeof part.name).toBe("string");
+    expect(part.type).toBe(SCAN_JPEG_TYPE);
+    expect(typeof part.type).toBe("string");
+    expect(typeof part.bytes).toBe("function");
+    const bytes = await part.bytes();
+    expect(bytes).toBeInstanceOf(Uint8Array);
+    expect(bytes[0]).toBe(0xff);
+    expect(bytes[1]).toBe(0xd8);
+    expect(isExpoFetchFormPart(part)).toBe(true);
+    expect(isReactNativeUriFormPart(part)).toBe(false);
+    expect(part instanceof Blob).toBe(false);
   });
 
-  it("appends Blob/File parts named front.jpg/back.jpg on fields front/back", async () => {
-    const parts = scanUploadParts({ frontUri: FRONT, backUri: BACK });
-    const form = new FormData();
-    await appendScanUploadParts(form, parts, { readBytes: async () => jpegBytes() });
+  it("appends front/back parts with name, type, and bytes() — not {uri} or Blob", async () => {
+    const { form, appended } = capturingForm();
+    await appendScanUploadParts(form, scanUploadParts({ frontUri: FRONT, backUri: BACK }), {
+      readBytes: async () => jpegBytes(),
+    });
 
-    const front = form.get("front");
-    const back = form.get("back");
-    expect(front).toBeInstanceOf(Blob);
-    expect(back).toBeInstanceOf(Blob);
-    expect(isReactNativeUriFormPart(front)).toBe(false);
-    expect(isReactNativeUriFormPart(back)).toBe(false);
-    expect(isExpoFetchFormPart(front)).toBe(true);
-    expect(isExpoFetchFormPart(back)).toBe(true);
-
-    expect(front).toBeInstanceOf(File);
-    expect(back).toBeInstanceOf(File);
-    const frontFile = front as File;
-    const backFile = back as File;
-    expect(frontFile.name).toBe("front.jpg");
-    expect(backFile.name).toBe("back.jpg");
-    expect(frontFile.type).toBe(SCAN_JPEG_TYPE);
-    expect(backFile.type).toBe(SCAN_JPEG_TYPE);
-    expect("uri" in frontFile).toBe(false);
+    const front = appended.find((row) => row.name === "front")?.value as {
+      name: string;
+      type: string;
+      bytes: () => Promise<Uint8Array>;
+    };
+    const back = appended.find((row) => row.name === "back")?.value as {
+      name: string;
+      type: string;
+      bytes: () => Promise<Uint8Array>;
+    };
+    expect(front).toBeTruthy();
+    expect(back).toBeTruthy();
+    for (const part of [front, back]) {
+      expect(typeof part.name).toBe("string");
+      expect(typeof part.type).toBe("string");
+      expect(part.type).toBe(SCAN_JPEG_TYPE);
+      expect(typeof part.bytes).toBe("function");
+      expect("uri" in part).toBe(false);
+      expect(part instanceof Blob).toBe(false);
+      expect(isExpoFetchFormPart(part)).toBe(true);
+      const bytes = await part.bytes();
+      expect(bytes[0]).toBe(0xff);
+      expect(bytes[1]).toBe(0xd8);
+    }
+    expect(front.name).toBe("front.jpg");
+    expect(back.name).toBe("back.jpg");
   });
 
-  it("includes cardId/grader/scanId string fields next to the JPEG files", async () => {
-    const form = await buildScanUploadForm({
+  it("includes cardId/grader/scanId string fields next to the JPEG parts", async () => {
+    const { form, appended } = capturingForm();
+    const built = await buildScanUploadForm({
       cardId: "charizard-base-holo",
       grader: "PSA",
       scanId: "scan-1",
       parts: scanUploadParts({ frontUri: FRONT, backUri: null }),
       readBytes: async () => jpegBytes(),
     });
-    expect(form.get("cardId")).toBe("charizard-base-holo");
-    expect(form.get("grader")).toBe("PSA");
-    expect(form.get("scanId")).toBe("scan-1");
-    expect(form.get("front")).toBeInstanceOf(Blob);
-    expect(form.get("back")).toBeNull();
+    expect(built).toBeInstanceOf(FormData);
+    expect(built.get("cardId")).toBe("charizard-base-holo");
+    expect(built.get("grader")).toBe("PSA");
+    expect(built.get("scanId")).toBe("scan-1");
+
+    await appendScanUploadParts(form, scanUploadParts({ frontUri: FRONT, backUri: null }), {
+      readBytes: async () => jpegBytes(),
+    });
+    expect(appended[0]?.name).toBe("front");
+    expect(isExpoFetchFormPart(appended[0]?.value)).toBe(true);
   });
 });

@@ -125,6 +125,17 @@ describe("scan error mapping", () => {
     expect(mapped.debug).toBe("upload · upload_failed · Error: Unsupported FormDataPart implementation");
   });
 
+  it("maps Creating blobs from ArrayBuffer to upload_failed, not unknown", () => {
+    const err = new Error(
+      "Creating blobs from 'ArrayBuffer' and 'ArrayBufferView' are not supported",
+    );
+    const mapped = mapScanFailure({ stage: "upload", err });
+    expect(mapped.code).toBe("upload_failed");
+    expect(mapped.message).toBe(FRIENDLY_UPLOAD);
+    expect(mapped.debug).toContain("Creating blobs from");
+    expect(mapped.debug).toMatch(/^upload · upload_failed ·/);
+  });
+
   it("never returns a bare generic debug line for a non-HTTP throw", () => {
     const mapped = mapScanFailure({ stage: "grade", err: new Error("boom") });
     expect(mapped.code).toBe("unknown");
