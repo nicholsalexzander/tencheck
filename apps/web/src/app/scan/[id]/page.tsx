@@ -1,6 +1,7 @@
 "use client";
 
-import { DISCLAIMER, SAMPLE_PRICES_LABEL, displayValuesFor, type GraderId } from "@tencheck/shared";
+import { DISCLAIMER, PREVIEW_GRADE_LABEL, SAMPLE_PRICES_LABEL, displayValuesFor, type GraderId } from "@tencheck/shared";
+import { formatCompanyPredictionLine, previewGradeVisible, visibleCompanyPredictions } from "@/lib/scan-result-ui";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -8,15 +9,39 @@ import { deviceHeaders } from "@/lib/device-id";
 
 type ScanPayload = {
   id: string;
-  grade: { low: number; high: number; confidence: number };
+  grade: { low: number | null; high: number | null; confidence: number | null };
   limiting_factor: string;
   photo_quality: string[];
   model_version: string;
   cost_usd: number;
+  company_predictions?: Record<
+    string,
+    {
+      grader: string;
+      engine_status?: "graded" | "retake" | "cannot_grade";
+      low?: number;
+      high?: number;
+      confidence?: number;
+      limiting_factors: string[];
+    }
+  >;
   estimate: {
     reshoot_required: boolean;
-    subgrades: Record<string, { score: number; evidence: string }>;
+    ungradable_risk?: { flagged: boolean };
+    subgrades?: Record<string, { score: number; evidence: string }>;
     photo_quality: { capture_guidance?: string[]; summary: string };
+    confidence?: number;
+    company_predictions?: Record<
+      string,
+      {
+        grader: string;
+        engine_status?: "graded" | "retake" | "cannot_grade";
+        low?: number;
+        high?: number;
+        confidence?: number;
+        limiting_factors: string[];
+      }
+    >;
   };
   grader?: GraderId;
   card: {
@@ -33,32 +58,34 @@ type ScanPayload = {
     label: string;
   };
   verdict: {
-    kind: "submit" | "dont_submit" | "borderline" | "reshoot";
+    kind: "submit" | "dont_submit" | "borderline" | "reshoot" | "cannot_grade";
     label: string;
     reason: string;
     grader?: GraderId;
     rawUsd: number;
-    valueAtLowUsd: number;
-    valueAtHighUsd: number;
-    expectedGradedUsd: number;
+    valueAtLowUsd: number | null;
+    valueAtHighUsd: number | null;
+    expectedGradedUsd: number | null;
     fee: {
       tier: { name: string; feeUsd: number } | null;
       exceedsPreviewCaps: boolean;
-      declaredUsd: number;
+      declaredUsd: number | null;
       feeStatus?: "ok" | "unverified";
     };
     feeStatus?: "ok" | "unverified";
     shipping: { estimateUsd: number; label: string };
-    totalCostUsd: number;
-    netAtLowUsd: number;
-    netAtHighUsd: number;
-    expectedNetUsd: number;
+    totalCostUsd: number | null;
+    netAtLowUsd: number | null;
+    netAtHighUsd: number | null;
+    expectedNetUsd: number | null;
   };
   share_image_url: string;
   entitlement: { scansUsed: number; scansRemaining: number; paid: boolean; canScan: boolean };
+  sample_grade?: boolean;
 };
 
-function money(n: number) {
+function money(n: number | null | undefined) {
+  if (n == null) return "—";
   return n >= 1000 ? `$${n.toLocaleString("en-US", { maximumFractionDigits: 0 })}` : `$${n.toFixed(2)}`;
 }
 
@@ -81,7 +108,15 @@ export default function ResultPage() {
   if (error) return <main className="hero"><p className="banner">{error}</p></main>;
   if (!data) return <main className="hero"><p className="muted">Loading result…</p></main>;
 
-  const range = `${data.grade.low}–${data.grade.high}`;
+  const cannotGrade =
+    data.verdict.kind === "cannot_grade" || data.estimate.ungradable_risk?.flagged === true;
+  const range =
+    data.grade.low == null || data.grade.high == null
+      ? cannotGrade
+        ? "Cannot grade"
+        : "Retake — no grade"
+      : `${data.grade.low}–${data.grade.high}`;
+  const withheld = cannotGrade || data.estimate.reshoot_required || data.grade.low == null;
   const grader = data.verdict.grader ?? data.grader ?? "PSA";
   const display = displayValuesFor(
     {
@@ -109,20 +144,53 @@ export default function ResultPage() {
       <p className="kicker">{data.card.year} · {data.card.set}</p>
       <h1>{data.card.cardName}</h1>
       <p className="banner">{SAMPLE_PRICES_LABEL}</p>
+      {previewGradeVisible(data.sample_grade, data.model_version) ? (
+        <p className="banner">{PREVIEW_GRADE_LABEL}</p>
+      ) : null}
       <p className="tiny">{DISCLAIMER}</p>
 
       <section className="card" style={{ marginTop: 24 }}>
         <p className="tiny">Predicted range</p>
         <div className="range">{range}</div>
-        <p style={{ color: "var(--gold)", marginTop: 8 }}>
-          {Math.round(data.grade.confidence * 100)}% confidence that a returned overall grade falls inside this range
+        {withheld || data.grade.confidence == null ? null : (
+          <p style={{ color: "var(--gold)", marginTop: 8 }}>
+            {Math.round(data.grade.confidence * 100)}% confidence that a returned overall grade falls inside this range
+          </p>
+        )}
+        <p className="muted">
+          {withheld
+            ? data.estimate.photo_quality.summary
+            : `Never a single guaranteed number. Limiting factor: ${data.limiting_factor}.`}
         </p>
-        <p className="muted">Never a single guaranteed number. Limiting factor: {data.limiting_factor}.</p>
-        {data.estimate.reshoot_required ? (
+        {cannotGrade ? (
+          <p className="banner">{data.estimate.photo_quality.summary}</p>
+        ) : data.estimate.reshoot_required ? (
           <p className="banner">Reshoot required. {data.estimate.photo_quality.summary}</p>
         ) : null}
         {data.photo_quality.length ? (
           <p className="tiny">Photo flags: {data.photo_quality.join(", ")}</p>
+        ) : null}
+        {(data.company_predictions ?? data.estimate.company_predictions) ? (
+          <div className="math" style={{ marginTop: 16 }}>
+            {(() => {
+              const preds = data.company_predictions ?? data.estimate.company_predictions ?? {};
+              const selected = preds[grader];
+              const selectedRetake =
+                data.estimate.reshoot_required || selected?.engine_status === "retake";
+              const shown = visibleCompanyPredictions(preds, grader, selectedRetake);
+              return (
+                <>
+                  {shown.note ? <p className="tiny">{shown.note}</p> : null}
+                  {shown.items.map((p) => (
+                    <div key={p.grader}>
+                      <span>{p.grader}</span>
+                      <span>{formatCompanyPredictionLine(p)}</span>
+                    </div>
+                  ))}
+                </>
+              );
+            })()}
+          </div>
         ) : null}
       </section>
 
@@ -130,13 +198,17 @@ export default function ResultPage() {
         <article className="card">
           <h3>Subgrades</h3>
           <div className="subgrades">
-            {Object.entries(data.estimate.subgrades).map(([name, sub]) => (
-              <div className="sub" key={name}>
-                <strong style={{ textTransform: "capitalize" }}>{name}</strong>
-                <span>{sub.score}</span>
-                <span className="muted">{sub.evidence}</span>
-              </div>
-            ))}
+            {data.estimate.subgrades ? (
+              Object.entries(data.estimate.subgrades).map(([name, sub]) => (
+                <div className="sub" key={name}>
+                  <strong style={{ textTransform: "capitalize" }}>{name}</strong>
+                  <span>{sub.score}</span>
+                  <span className="muted">{sub.evidence}</span>
+                </div>
+              ))
+            ) : (
+              <p className="muted">{cannotGrade ? "Cannot grade — no subgrades." : "Retake — no subgrades."}</p>
+            )}
           </div>
         </article>
         <article className="card">
@@ -153,6 +225,7 @@ export default function ResultPage() {
       <section className="card" style={{ marginTop: 16 }}>
         <span className={`pill ${data.verdict.kind}`}>{data.verdict.label}</span>
         <p style={{ marginTop: 12 }}>{data.verdict.reason}</p>
+        {withheld ? null : (
         <div className="math" style={{ marginTop: 16 }}>
           <div><span>Value at range low</span><span>{money(data.verdict.valueAtLowUsd)}</span></div>
           <div><span>Value at range high</span><span>{money(data.verdict.valueAtHighUsd)}</span></div>
@@ -165,13 +238,14 @@ export default function ResultPage() {
           <div><strong>Expected net vs raw</strong><strong>{money(data.verdict.expectedNetUsd)}</strong></div>
           <div><span>Net at low / high</span><span>{money(data.verdict.netAtLowUsd)} / {money(data.verdict.netAtHighUsd)}</span></div>
         </div>
+        )}
         {data.verdict.fee.exceedsPreviewCaps ? (
           <p className="tiny" style={{ marginTop: 12 }}>Declared value is above this preview's highest listed fee cap. A higher unpublished tier would apply in production.</p>
         ) : null}
       </section>
 
-      {data.estimate.reshoot_required ? (
-        <div className="row">
+      {data.estimate.reshoot_required && !cannotGrade ? (
+          <div className="row">
           <Link className="btn" href="/scan">Reshoot with guides</Link>
         </div>
       ) : null}

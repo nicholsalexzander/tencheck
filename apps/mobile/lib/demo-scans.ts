@@ -143,7 +143,7 @@ function payload(input: {
   created_at: string;
 }): ScanPayload {
   const { id, grader, estimate, card, created_at } = input;
-  const mapped = mapPredictedRange(estimate.grade_range, grader, estimate.confidence);
+  const mapped = mapPredictedRange(estimate.grade_range!, grader, estimate.confidence);
   const verdict = computeVerdict({ estimate, values: card, grader });
   const validation = validationFor(grader);
   return {
@@ -154,9 +154,9 @@ function payload(input: {
     back_uri: null,
     grader,
     grade: {
-      low: estimate.grade_range.low,
-      high: estimate.grade_range.high,
-      confidence: estimate.confidence,
+      low: estimate.grade_range!.low,
+      high: estimate.grade_range!.high,
+      confidence: estimate.confidence ?? null,
     },
     grade_labels: { low: mapped.low.label, high: mapped.high.label },
     limiting_factor: estimate.limiting_attribute,

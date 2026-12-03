@@ -2,9 +2,9 @@ import { LEGAL_GRADE_STEPS } from "./constants";
 import {
   floorToWhole,
   snapToLegalStep,
-  type GradeEstimate,
   type LimitingAttribute,
   type Subgrade,
+  type Subgrades,
 } from "./grading-schema";
 
 const ATTRS = ["centering", "corners", "edges", "surface"] as const;
@@ -27,7 +27,7 @@ function maxStep(a: number, b: number): number {
  * a 10 is never predicted without a back photo.
  */
 export function combineOverall(input: {
-  subgrades: GradeEstimate["subgrades"];
+  subgrades: Subgrades;
   missingBack: boolean;
   reshootRequired: boolean;
   photoDegraded: boolean;

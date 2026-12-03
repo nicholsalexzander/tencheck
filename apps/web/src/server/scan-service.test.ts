@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { STUB_MODEL_VERSION } from "@tencheck/shared";
 import { openDb, type DbHandles } from "./db";
 import { listEvents } from "./events";
+import { GradingUnavailableError } from "./grading";
 import { tinyPng } from "./image-meta";
 import { createScan, getMe, PaywallError, purchasePlan, setDefaultGrader } from "./scan-service";
 
@@ -35,11 +36,12 @@ describe("scan API integration", () => {
       back,
     });
 
-    expect(result.grade.low).toBeLessThanOrEqual(result.grade.high);
+    expect(result.grade.low!).toBeLessThanOrEqual(result.grade.high!);
     expect(result.grade.confidence).toBeLessThan(1);
     expect(result.estimate.schema_version).toBe("tencheck-grade-v0");
-    expect(result.estimate.subgrades.centering.evidence.length).toBeGreaterThan(0);
+    expect(result.estimate.subgrades?.centering.evidence.length).toBeGreaterThan(0);
     expect(result.model_version).toBe(STUB_MODEL_VERSION);
+    expect(result.sample_grade).toBe(true);
     expect(result.cost_usd).toBe(0);
     expect(result.verdict.shipping.label).toMatch(/estimate, not verified/i);
     expect(result.card.label).toMatch(/Sample prices/i);
@@ -77,13 +79,19 @@ describe("scan API integration", () => {
       front: tinyPng(80, 110, 200),
       back: null,
     });
-    expect(result.grade.high).toBeLessThanOrEqual(8);
-    expect(result.grade.low).not.toBe(10);
-    expect(result.grade.high).not.toBe(10);
+    expect(result.estimate.reshoot_required).toBe(true);
+    expect(result.grade.low).toBeNull();
+    expect(result.grade.high).toBeNull();
+    if (result.estimate.grade_range) {
+      expect(result.estimate.grade_range.high).toBeLessThanOrEqual(8);
+      expect(result.estimate.grade_range.low).toBeLessThan(10);
+    }
     expect(result.photo_quality).toContain("missing_back");
     expect(result.estimate.photo_quality.missing_back).toBe(true);
     expect(result.estimate.reshoot_required).toBe(true);
     expect(result.verdict.kind).toBe("reshoot");
+    expect(result.verdict.valueAtLowUsd).toBeNull();
+    expect(result.verdict.expectedNetUsd).toBeNull();
   });
 
   it("blocks the 4th free scan and unlocks after a mock purchase", async () => {
@@ -183,5 +191,46 @@ describe("scan API integration", () => {
     expect(result.verdict.fee.tier?.feeUsd).toBeGreaterThan(0);
     expect(result.validation).toBe("unvalidated");
     expect(result.official_graded_sample_count).toBeLessThan(30);
+  });
+
+  it("does not write photos or scan_started when grading is unavailable", async () => {
+    const db = setup();
+    const env = process.env as Record<string, string | undefined>;
+    const prev = {
+      key: process.env.GEMINI_API_KEY,
+      node: process.env.NODE_ENV,
+      vercel: process.env.VERCEL_ENV,
+      demo: process.env.TENCHECK_DEMO_STUB,
+      prov: process.env.GRADING_PROVIDER,
+    };
+    delete process.env.GEMINI_API_KEY;
+    delete process.env.GRADING_PROVIDER;
+    delete process.env.TENCHECK_DEMO_STUB;
+    delete process.env.VERCEL_ENV;
+    env.NODE_ENV = "production";
+    try {
+      await expect(
+        createScan(db, {
+          deviceId: "device-503",
+          cardId: "griffey-1989-ud",
+          front: tinyPng(64, 88, 160),
+          back: tinyPng(64, 88, 90),
+        }),
+      ).rejects.toBeInstanceOf(GradingUnavailableError);
+      const events = await listEvents(db.db, 50);
+      expect(events.map((e) => e.event_name)).not.toContain("scan_started");
+      expect(fs.readdirSync(db.uploadDir)).toEqual([]);
+    } finally {
+      if (prev.key) process.env.GEMINI_API_KEY = prev.key;
+      else delete process.env.GEMINI_API_KEY;
+      if (prev.node === undefined) delete env.NODE_ENV;
+      else env.NODE_ENV = prev.node;
+      if (prev.vercel) process.env.VERCEL_ENV = prev.vercel;
+      else delete process.env.VERCEL_ENV;
+      if (prev.demo) process.env.TENCHECK_DEMO_STUB = prev.demo;
+      else delete process.env.TENCHECK_DEMO_STUB;
+      if (prev.prov) process.env.GRADING_PROVIDER = prev.prov;
+      else delete process.env.GRADING_PROVIDER;
+    }
   });
 });

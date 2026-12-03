@@ -22,6 +22,7 @@ export type StubGradeOutput = {
   modelVersion: string;
   costUsd: number;
   grader: GraderId;
+  sampleGrade: true;
 };
 
 /** FNV-1a 32-bit. Portable (no node:crypto) so web and the app grade the same bytes the same way. */
@@ -307,5 +308,6 @@ export function gradeWithStub(input: StubGradeInput): StubGradeOutput {
     modelVersion: STUB_MODEL_VERSION,
     costUsd: 0,
     grader: input.grader ?? DEFAULT_GRADER,
+    sampleGrade: true,
   };
 }

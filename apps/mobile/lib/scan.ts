@@ -34,7 +34,10 @@ import {
   savePlan,
   saveScans,
 } from "./storage";
+import { scanPayloadFromApiJson } from "./scan-payload";
 import type { LocalPlan, ScanDraft, ScanPayload, StoredEvent } from "./types";
+
+export { scanPayloadFromApiJson } from "./scan-payload";
 
 let draft: ScanDraft | null = null;
 
@@ -80,39 +83,6 @@ export async function recordEvent(
   await saveEvents(events);
 }
 
-function fromApiJson(json: Record<string, unknown>, preview: boolean, uris?: { front?: string | null; back?: string | null }): ScanPayload {
-  const estimate = json.estimate as ScanPayload["estimate"];
-  const grader = resolveGrader(json.grader, (json.verdict as ScanPayload["verdict"] | undefined)?.grader);
-  const mapped = estimate
-    ? mapPredictedRange(estimate.grade_range, grader, estimate.confidence)
-    : { low: { label: `${grader} ?` }, high: { label: `${grader} ?` } };
-  const labels = json.grade_labels as ScanPayload["grade_labels"] | undefined;
-  return {
-    id: String(json.id),
-    created_at: typeof json.created_at === "string" ? json.created_at : new Date().toISOString(),
-    preview,
-    front_uri: uris?.front ?? null,
-    back_uri: uris?.back ?? null,
-    grader,
-    grade: json.grade as ScanPayload["grade"],
-    grade_labels: labels ?? { low: mapped.low.label, high: mapped.high.label },
-    limiting_factor: json.limiting_factor as ScanPayload["limiting_factor"],
-    photo_quality: (json.photo_quality as string[]) ?? [],
-    model_version: String(json.model_version ?? ""),
-    cost_usd: Number(json.cost_usd ?? 0),
-    estimate,
-    card: json.card as ScanPayload["card"],
-    verdict: json.verdict as ScanPayload["verdict"],
-    share_image_url: String(json.share_image_url ?? ""),
-    disclaimer: String(json.disclaimer ?? disclaimerFor(grader)),
-    sample_prices_label: String(json.sample_prices_label ?? ""),
-    validation: json.validation === "validated" || json.validation === "unvalidated" ? json.validation : undefined,
-    official_graded_sample_count:
-      typeof json.official_graded_sample_count === "number" ? json.official_graded_sample_count : undefined,
-    entitlement: json.entitlement as ScanPayload["entitlement"],
-  };
-}
-
 async function persistScan(scan: ScanPayload) {
   const scans = await loadScans();
   await saveScans([scan, ...scans.filter((s) => s.id !== scan.id)]);
@@ -140,7 +110,9 @@ export async function createPreviewScan(input: ScanDraft): Promise<ScanPayload> 
   });
   const values = sampleValuesFor(card);
   const verdict = computeVerdict({ estimate: graded.estimate, values, grader });
-  const mapped = mapPredictedRange(graded.estimate.grade_range, grader, graded.estimate.confidence);
+  const mapped = graded.estimate.grade_range
+    ? mapPredictedRange(graded.estimate.grade_range, grader, graded.estimate.confidence)
+    : { low: { label: "—" }, high: { label: "—" } };
   const validation = validationFor(grader);
   const nextEntitlement = computeEntitlement({
     completedScanCount: (await loadScans()).length + 1,
@@ -151,6 +123,7 @@ export async function createPreviewScan(input: ScanDraft): Promise<ScanPayload> 
     id: scanId,
     created_at: new Date().toISOString(),
     preview: true,
+    sample_grade: true,
     front_uri: input.frontUri,
     back_uri: input.backUri,
     grader,
@@ -175,9 +148,9 @@ export async function createPreviewScan(input: ScanDraft): Promise<ScanPayload> 
   await recordEvent("scan_completed", scanId, {
     model_version: graded.modelVersion,
     cost_usd: graded.costUsd,
-    grade_low: graded.estimate.grade_range.low,
-    grade_high: graded.estimate.grade_range.high,
-    confidence: graded.estimate.confidence,
+    grade_low: graded.estimate.grade_range?.low ?? null,
+    grade_high: graded.estimate.grade_range?.high ?? null,
+    confidence: graded.estimate.confidence ?? null,
     reshoot_required: graded.estimate.reshoot_required,
     preview: true,
     grader,
@@ -223,7 +196,7 @@ export async function createRemoteScan(input: ScanDraft): Promise<ScanPayload> {
   if (!res.ok || !json.id) {
     throw toFriendlyError(new Error("scan failed"), res.status);
   }
-  const payload = fromApiJson(json, false, { front: input.frontUri, back: input.backUri });
+  const payload = scanPayloadFromApiJson(json, false, { front: input.frontUri, back: input.backUri });
   await persistScan(payload);
   return payload;
 }
@@ -251,7 +224,7 @@ export async function getScan(id: string): Promise<ScanPayload> {
       throw toFriendlyError(new Error("load failed"), res.status);
     }
     const json = (await res.json()) as Record<string, unknown>;
-    const payload = fromApiJson(json, false, { front: local?.front_uri, back: local?.back_uri });
+    const payload = scanPayloadFromApiJson(json, false, { front: local?.front_uri, back: local?.back_uri });
     await persistScan(payload);
     return payload;
   } catch (err) {

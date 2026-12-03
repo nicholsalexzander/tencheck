@@ -1,0 +1,245 @@
+#!/usr/bin/env python3
+"""Reference rules engine. Reads ONLY grade-rules.json + a findings dict and returns a grade.
+The language model never chooses a grade; this function does, deterministically.
+TenCheck Engineer may port this to TypeScript; test_grade_rules.py pins its behaviour."""
+import copy, json, os
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def load(path=os.path.join(HERE, "grade-rules.json")):
+    with open(path) as f:
+        return json.load(f)
+
+
+class Engine:
+    def __init__(self, rules):
+        self.r = rules
+        self.sev = rules["severity_order"]
+        self.cut_order = rules["diamond_cut_order"]
+        a = rules["algorithm"]["range"]
+        self.certain = a["certain_confidence"]
+        self.approx_tol = a["approx_tolerance_points"]
+        self.meas_tol = a["measurement_tolerance_points"]
+        self.floor = next(x["threshold"] for x in rules["retake_rules"] if x["id"] == "finding_confidence")
+
+    # ---------- block checks ----------
+    def si(self, s):
+        return self.sev.index(s)
+
+    def _limit_ok(self, limit, items):
+        """items: list of (severity, weight)"""
+        mx = self.si(limit["max_severity"])
+        if any(self.si(s) > mx for s, _ in items):
+            return False
+        for k, n in limit["max_counts"].items():
+            if sum(w for s, w in items if self.si(s) >= self.si(k)) > n:
+                return False
+        return True
+
+    def centering_ok(self, block, f, card_category, optimistic=False):
+        b = block.get("tcg") if card_category == "tcg" and block.get("tcg") else block
+        for face, key in (("front", "front_max"), ("back", "back_max")):
+            lim = b[key]
+            if lim is None:
+                continue
+            if lim == 50:
+                lim += self.meas_tol
+            if optimistic and block.get("approximately"):
+                lim += self.approx_tol
+            if f[face] > lim:
+                return False
+        return True
+
+    def ce_ok(self, block, items, forbidden):
+        if any(i["type"] in (forbidden or []) for i in items):
+            return False
+        return self._limit_ok(block, [(i["severity"], 1) for i in items])
+
+    def surface_ok(self, block, items, ignore):
+        groups = {}
+        keyed = []
+        for i in items:
+            if i["type"] in ignore:
+                continue
+            k = f'{i["type"]}@{i["face"]}'
+            rk = k if k in block["rules"] else (i["type"] if i["type"] in block["rules"] else None)
+            lim = block["rules"][rk] if rk else block["default"]
+            groups.setdefault(json.dumps([rk, lim], sort_keys=True), (lim, []))[1].append((i["severity"], i.get("count", 1)))
+            keyed.append((i, k))
+        if not all(self._limit_ok(lim, its) for lim, its in groups.values()):
+            return False
+        for g in block["groups"]:
+            sel = [(i, k) for i, k in keyed if (k in g["types"] or i["type"] in g["types"]) and self.si(i["severity"]) >= self.si(g["min_severity"])]
+            if "max_items" in g and sum(i.get("count", 1) for i, _ in sel) > g["max_items"]:
+                return False
+            if "max_types" in g:
+                kinds = {next(t for t in g["types"] if t in (k, i["type"])) for i, k in sel}
+                if len(kinds) > g["max_types"]:
+                    return False
+        return True
+
+    def cut_ok(self, step, cut):
+        if "cut" not in step or cut is None:
+            return True
+        return self.cut_order.index(cut) <= self.cut_order.index(step["cut"]["max"])
+
+    def attr_pass(self, g, step, F, attr, optimistic=False):
+        if attr == "centering":
+            if F.get("design_borderless"):
+                return True
+            return self.centering_ok(step["centering"], F["centering"], F["card_category"], optimistic)
+        if attr == "corners":
+            return self.ce_ok(step["corners"], F["corners"], step.get("forbidden_corner_types"))
+        if attr == "edges":
+            return self.ce_ok(step["edges"], F["edges"], step.get("forbidden_edge_types"))
+        if attr == "surface":
+            return self.surface_ok(step["surface"], F["surface"], g.get("ignore_surface_types", []))
+        if attr == "cut":
+            return self.cut_ok(step, F.get("cut"))
+
+    ATTRS = ("centering", "corners", "edges", "surface", "cut")
+
+    # ---------- core ----------
+    def _grade(self, g, F, optimistic=False):
+        steps = g["steps"]
+        caps = {}
+        for a in self.ATTRS:
+            caps[a] = next((i for i, s in enumerate(steps) if self.attr_pass(g, s, F, a, optimistic)), len(steps) - 1)
+        worst = max(caps.values())
+        idx = next((i for i in range(worst, len(steps)) if all(self.attr_pass(g, steps[i], F, a, optimistic) for a in self.ATTRS)), len(steps) - 1)
+        base = steps[idx]
+        quals = []
+        for q in g.get("qualifiers", []):
+            t = q["trigger"]
+            if "surface_type" in t and any(i["type"] == t["surface_type"] and self.si(i["severity"]) >= self.si(t["min_severity"]) for i in F["surface"]):
+                quals.append(q["code"])
+            if "cut_at_least" in t and F.get("cut") and self.cut_order.index(F["cut"]) >= self.cut_order.index(t["cut_at_least"]):
+                quals.append(q["code"])
+        grade, label = base["grade"], base["label"]
+        hg = g["half_grades"]
+        if hg["mode"] == "rule" and not quals and grade in hg["eligible_base_grades"]:
+            up = next((s for s in steps if s["grade"] == grade + 1), None)
+            c = base["centering"]
+            m = hg["rule"]["centering_margin_points"]
+            cent_ok = (F.get("design_borderless") is not True
+                       and (c["front_max"] is None or F["centering"]["front"] <= c["front_max"] - m)
+                       and (c["back_max"] is None or F["centering"]["back"] <= c["back_max"] - m))
+            if up and cent_ok:
+                fails = [a for a in self.ATTRS if a != "centering" and not self.attr_pass(g, up, F, a, optimistic)]
+                if len(fails) == 1:
+                    grade = grade + 0.5
+                    label = f"{base['label']} +0.5"
+        binding = [a for a in self.ATTRS if caps[a] == worst]
+        return {"grade": grade, "label": label, "step_index": idx, "qualifiers": quals,
+                "caps": {a: steps[caps[a]]["grade"] for a in self.ATTRS}, "binding": binding,
+                "binding_status": sorted({self._block_status(steps[caps[a]], a, F) for a in binding if a in steps[caps[a]]})}
+
+    @staticmethod
+    def _block_status(step, attr, F):
+        """Status of the block that actually decided the cap. For TCG cards the CGC centering.tcg
+        sub-object (an assumption) is what was applied, not the sports-card centering block."""
+        b = step[attr]
+        if attr == "centering" and F["card_category"] == "tcg" and b.get("tcg"):
+            return b["tcg"]["status"]
+        return b["status"]
+
+    def _shift(self, F, direction):
+        G = copy.deepcopy(F)
+        for key in ("corners", "edges", "surface"):
+            for i in G[key]:
+                if i["confidence"] < self.certain:
+                    j = max(0, min(len(self.sev) - 1, self.si(i["severity"]) + direction))
+                    i["severity"] = self.sev[j]
+        # a 'none' surface finding that drops to none stays; pessimistic cannot invent new defect types
+        for face in ("front", "back"):
+            G["centering"][face] = F["centering"][face] + direction * F["centering_uncertainty"]
+        return G
+
+    def normalize(self, findings):
+        c = findings["centering"]
+        F = copy.deepcopy(findings)
+        F["centering"] = {"front": max(c["front_lr"]["value"], c["front_tb"]["value"]),
+                          "back": max(c["back_lr"]["value"], c["back_tb"]["value"])}
+        F["centering_uncertainty"] = max(c[k]["uncertainty_points"] for k in ("front_lr", "front_tb", "back_lr", "back_tb"))
+        F["design_borderless"] = bool(c.get("design_borderless", {}).get("value")) and c.get("design_borderless", {}).get("confidence", 0) >= 0.90
+        F["card_category"] = findings.get("flags", {}).get("card_category", "sports")
+        cut = findings.get("cut")
+        F["cut"] = cut["diamond_cut"] if cut else None
+        return F
+
+    def retake_reasons(self, findings):
+        R, out = {x["id"]: x["threshold"] for x in self.r["retake_rules"]}, []
+        imgs = {p["face"]: p for p in findings.get("photo_quality", [])}
+        if set(imgs) != {"front", "back"}:
+            return ["missing_face"]
+        fl = findings.get("flags", {})
+        if fl.get("holder_present"): out.append("holder")
+        if fl.get("multiple_cards_or_slab"): out.append("multi")
+        for p in imgs.values():
+            if p["card_long_side_px"] < R["resolution"]: out.append("resolution")
+            if p["native_px_per_mm"] < R["native_density"]: out.append("native_density")
+            if p["blur_laplacian_var"] < R["blur_global"]: out.append("blur_global")
+            if p["corner_blur_laplacian_var_min"] < R["blur_corner"]: out.append("blur_corner")
+            if p["glare_fraction"] > R["glare_global"]: out.append("glare_global")
+            if p["glare_in_corner_or_border"]: out.append("glare_critical")
+            if not p["quad_detected"] or p["quad_fit_residual_px"] > R["quad"]: out.append("quad")
+            if p["max_corner_angle_dev_deg"] > R["skew"]: out.append("skew")
+            if p["rectified_aspect_error_pct"] > R["aspect"]: out.append("aspect")
+            if p["frame_margin_pct"] < R["framing"]: out.append("framing")
+            if p["occlusion"]: out.append("occlusion")
+        c = findings.get("centering", {})
+        axes = [c.get(k) for k in ("front_lr", "front_tb", "back_lr", "back_tb")]
+        if (any(a is None or a.get("value") is None for a in axes) or len(findings.get("corners", [])) != 4
+                or len(findings.get("edges", [])) != 4 or set(findings.get("surface_scan_confidence", {})) != {"front", "back"}
+                or "alteration_suspected" not in findings.get("flags", {})):
+            return sorted(set(out + ["missing_finding"]))
+        if any(a["confidence"] < R["centering_confidence"] for a in axes): out.append("centering_confidence")
+        if any(a["uncertainty_points"] > R["centering_uncertainty"] for a in axes): out.append("centering_uncertainty")
+        confs = [i["confidence"] for k in ("corners", "edges", "surface") for i in findings[k]]
+        confs += list(findings["surface_scan_confidence"].values())
+        if findings.get("cut"): confs.append(findings["cut"]["confidence"])
+        if "alteration_suspected" in fl: confs.append(fl["alteration_suspected"]["confidence"])
+        if any(x < R["finding_confidence"] for x in confs): out.append("finding_confidence")
+        return sorted(set(out))
+
+    def grade(self, grader, findings, validated_n=0):
+        g = self.r["graders"][grader]
+        reasons = self.retake_reasons(findings)
+        base_out = {"grader": grader, "disclaimer": self.r["disclaimer"], "validated": validated_n >= 30}
+        if reasons:
+            return {**base_out, "status": "retake", "reasons": reasons}
+        if findings.get("cut") is None and any(s.get("cut") for s in g["steps"]):
+            # This grader limits diamond cut (CGC); without a cut finding it cannot be scored.
+            return {**base_out, "status": "retake", "reasons": ["missing_finding"]}
+        alt = findings.get("flags", {}).get("alteration_suspected")
+        if alt and alt["value"] and alt["confidence"] >= 0.80:
+            return {**base_out, "status": "cannot_grade", "reasons": ["alteration_suspected"]}
+        F = self.normalize(findings)
+        point = self._grade(g, F)
+        hi = self._grade(g, self._shift(F, -1), optimistic=True)
+        lo = self._grade(g, self._shift(F, +1))
+        low, high = min(lo["grade"], point["grade"]), max(hi["grade"], point["grade"])
+        rt = next(x["threshold"] for x in self.r["retake_rules"] if x["id"] == "range_too_wide")
+        if high - low > rt:
+            return {**base_out, "status": "retake", "reasons": ["range_too_wide"], "range": {"low": low, "high": high}}
+        c = findings["centering"]
+        confs = [i["confidence"] for k in ("corners", "edges", "surface") for i in findings[k]]
+        confs += list(findings["surface_scan_confidence"].values()) + [c[k]["confidence"] for k in ("front_lr", "front_tb", "back_lr", "back_tb")]
+        conf = min(confs)
+        if low != high: conf *= 0.85
+        if "assumption" in point["binding_status"]: conf *= 0.90
+        conf = round(conf, 3)
+        lab = "high" if conf >= 0.85 else "medium" if conf >= 0.70 else "low"
+        if validated_n < 30 and lab == "high":
+            lab = "medium"
+        return {**base_out, "status": "graded", "grade": point["grade"], "label": point["label"], "qualifiers": point["qualifiers"],
+                "range": {"low": low, "high": high, "confidence": conf, "confidence_label": lab},
+                "caps": point["caps"], "binding": point["binding"]}
+
+
+if __name__ == "__main__":
+    import sys
+    rules = load()
+    f = json.load(open(sys.argv[2]))
+    print(json.dumps(Engine(rules).grade(sys.argv[1], f), indent=2))

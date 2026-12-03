@@ -1,0 +1,64 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import bundled from "./grade-rules.json";
+import { GRADE_RULES, parseGradeRules, provenanceSchema } from "./grade-rules";
+
+const here = dirname(fileURLToPath(import.meta.url));
+
+describe("grade-rules.json 1.0.0", () => {
+  it("validates at load and matches grading-eval/rules/grade-rules.json", () => {
+    const parsed = parseGradeRules(bundled);
+    expect(parsed.schema_version).toBe("grade-rules/1.0.0");
+    const lead = JSON.parse(
+      readFileSync(join(here, "../../../../grading-eval/rules/grade-rules.json"), "utf8"),
+    );
+    expect(bundled).toEqual(lead);
+    expect(GRADE_RULES.retake_rules.find((r) => r.id === "finding_confidence")?.threshold).toBe(0.8);
+    expect(GRADE_RULES.algorithm.range.certain_confidence).toBe(0.9);
+  });
+
+  it("requires provenance fields and matching interpretation", () => {
+    const ok = provenanceSchema.safeParse({
+      status: "assumption",
+      interpretation: true,
+      source_url: "tencheck:design-assumption",
+      checked_date: "2026-12-01",
+    });
+    expect(ok.success).toBe(true);
+    expect(
+      provenanceSchema.safeParse({
+        status: "published",
+        interpretation: true,
+        source_url: "https://example.com",
+        checked_date: "2026-12-01",
+      }).success,
+    ).toBe(false);
+    expect(
+      provenanceSchema.safeParse({
+        status: "published",
+        interpretation: false,
+        source_url: "https://example.com",
+        checked_date: "12/01/2026",
+      }).success,
+    ).toBe(false);
+    for (const rule of GRADE_RULES.retake_rules) {
+      expect(rule.interpretation).toBe(rule.status === "assumption");
+    }
+  });
+
+  it("publishes only centering; corner/edge/surface limits are assumptions with quotes", () => {
+    for (const g of Object.values(GRADE_RULES.graders)) {
+      for (const step of g.steps) {
+        expect(step.corners.status).toBe("assumption");
+        expect(step.corners.interpretation).toBe(true);
+        expect(step.edges.status).toBe("assumption");
+        expect(step.edges.interpretation).toBe(true);
+        expect(step.surface.status).toBe("assumption");
+        expect(step.surface.interpretation).toBe(true);
+        expect(step.corners.basis_quote || step.definition_quote).toBeTruthy();
+      }
+    }
+  });
+});

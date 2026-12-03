@@ -7,7 +7,7 @@ export type ScanPayload = {
   front_uri: string | null;
   back_uri: string | null;
   grader: GraderId;
-  grade: { low: number; high: number; confidence: number };
+  grade: { low: number | null; high: number | null; confidence: number | null };
   grade_labels: { low: string; high: string };
   limiting_factor: GradeEstimate["limiting_attribute"];
   photo_quality: string[];
@@ -22,6 +22,7 @@ export type ScanPayload = {
   validation?: "validated" | "unvalidated";
   official_graded_sample_count?: number;
   entitlement: Entitlement;
+  sample_grade?: boolean;
 };
 
 export type ScanDraft = {

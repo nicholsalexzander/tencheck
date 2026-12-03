@@ -16,8 +16,8 @@ export function GradeChip({
   label,
   large: _large,
 }: {
-  low: number;
-  high: number;
+  low: number | null;
+  high: number | null;
   tone?: GradeTone;
   label?: string;
   large?: boolean;

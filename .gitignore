@@ -161,6 +161,7 @@ vite.config.ts.timestamp-*
 # Eval harness
 eval/__pycache__/
 eval/**/__pycache__/
+grading-eval/**/__pycache__/
 
 # TenCheck preview local data
 .data/

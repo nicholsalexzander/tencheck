@@ -19,6 +19,17 @@ export const MOCK_PAYMENTS_LABEL = "Preview mode, no real charge";
 /** Shown whenever the on-device stub grader runs instead of a live API. */
 export const PREVIEW_GRADE_LABEL = "Preview mode: sample grade, not a real AI grade";
 
+/** Photo-quality retake — not a grade. Distinct from cannot_grade copy. */
+export const RETAKE_USER_MESSAGE =
+  "Photo quality is not good enough for a grade. Recapture using the on-screen guides, then run it again.";
+
+/** Suspected alteration — not a photo-quality retake, and not a grade. */
+export const CANNOT_GRADE_USER_MESSAGE =
+  "Cannot grade: suspected alteration. This is not a photo-quality issue — no grade will be issued.";
+
+/** Production fail-closed when GEMINI_API_KEY is unset. */
+export const GRADING_UNAVAILABLE_MESSAGE = "Grading unavailable: GEMINI_API_KEY is not set.";
+
 export const FREE_SCAN_LIMIT = 3;
 
 export const PLANS = {
@@ -32,7 +43,22 @@ export const ANNUAL_SAVINGS_PERCENT = Math.round(
 );
 
 export const STUB_MODEL_VERSION = "tencheck-stub-v0";
+
+/** True when the grade came from the tencheck-stub-v0 provider, not a live model. */
+export function isSampleGrade(input: {
+  providerId?: string | null;
+  modelVersion?: string | null;
+  sampleGrade?: boolean | null;
+}): boolean {
+  if (input.sampleGrade === true) return true;
+  if (input.providerId === "stub") return true;
+  const version = input.modelVersion ?? "";
+  return version === STUB_MODEL_VERSION || version.startsWith(`${STUB_MODEL_VERSION}:`);
+}
 export const VISION_MODEL_VERSION = "tencheck-vision-v0";
+export const HYBRID_MODEL_VERSION = "tencheck-hybrid-v1";
+/** Verified 2026-12-01 from https://ai.google.dev/gemini-api/docs/models — Gemini 3.8 Flash. */
+export const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
 export const GRADE_SCHEMA_VERSION = "tencheck-grade-v0" as const;
 
 export const LEGAL_GRADE_STEPS = [

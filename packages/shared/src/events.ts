@@ -23,11 +23,13 @@ export type AnalyticsEventBase = {
 export type ScanCompletedProps = {
   model_version: string;
   cost_usd: number;
-  grade_low: number;
-  grade_high: number;
-  confidence: number;
+  grade_low: number | null;
+  grade_high: number | null;
+  confidence: number | null;
   reshoot_required: boolean;
   grader?: string;
+  prompt_tokens?: number;
+  completion_tokens?: number;
 };
 
 /** Extra props required on sandbox_purchase_completed. */

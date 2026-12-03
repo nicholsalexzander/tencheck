@@ -1,0 +1,438 @@
+import {
+  DEFAULT_GEMINI_MODEL,
+  GRADE_RULES,
+  hasGradeLikeOutput,
+  type CornerFinding,
+  type EdgeFinding,
+  type GradeFindings,
+  type SurfaceItem,
+} from "@tencheck/shared";
+import { z } from "zod";
+import type { RegionCrop } from "./cv/card-vision";
+
+const SEV = GRADE_RULES.severity_order as [string, ...string[]];
+const TYPES = [
+  ...GRADE_RULES.findings_schema.corners.types,
+  ...GRADE_RULES.findings_schema.edges.types,
+  ...GRADE_RULES.findings_schema.surface.types,
+] as [string, ...string[]];
+const CUTS = GRADE_RULES.diamond_cut_order as [string, ...string[]];
+
+export const EXPECTED_CROP_IDS = [
+  "front_tl",
+  "front_tr",
+  "front_bl",
+  "front_br",
+  "front_top",
+  "front_right",
+  "front_bottom",
+  "front_left",
+  "front_surface",
+  "back_tl",
+  "back_tr",
+  "back_bl",
+  "back_br",
+  "back_top",
+  "back_right",
+  "back_bottom",
+  "back_left",
+  "back_surface",
+] as const;
+
+export const GEMINI_FINDINGS_PROMPT = `You are TenCheck's card-condition observer. You only report what you can see in the crops.
+
+You are NOT a grader. You do NOT output, pick, suggest, estimate, or imply a PSA, SGC, CGC, BGS, or numeric grade. You do NOT output grade, grade_range, most_likely, subgrade, score, or company labels.
+
+For each crop, emit one or more defects entries (type, severity, location, evidence_crop_id, confidence). Cover every crop id you were given — no extras, no missing ids. A type of "none" is allowed only as that crop's sole entry. If a crop shows more than one defect (for example a scratch and a stain), report each as its own entry.
+
+Also report, with your own 0-1 confidence:
+- flags.holder_present (card is in a holder, slab, or sleeve)
+- flags.multiple_cards_or_slab (more than one card, or a graded slab)
+- flags.alteration_suspected (trimming, coloring, pressing, or other alteration)
+- cut.diamond_cut (one of ${CUTS.join(", ")}) and cut.confidence
+
+If a region is unreadable (blur, glare, crop), set confidence below 0.5 and type "none". Never invent damage you cannot see. Never compensate by guessing a grade.`;
+
+const flagFindingSchema = z.object({
+  value: z.boolean(),
+  confidence: z.number().min(0).max(1),
+});
+
+export const geminiDefectSchema = z.object({
+  region: z.string(),
+  type: z.string(),
+  severity: z.string(),
+  location: z.string(),
+  evidence_crop_id: z.string(),
+  confidence: z.number().min(0).max(1),
+});
+
+export const geminiFindingsResponseSchema = z
+  .object({
+    defects: z.array(geminiDefectSchema),
+    flags: z.object({
+      holder_present: flagFindingSchema,
+      multiple_cards_or_slab: flagFindingSchema,
+      alteration_suspected: flagFindingSchema,
+    }),
+    cut: z.object({
+      diamond_cut: z.string(),
+      confidence: z.number().min(0).max(1),
+    }),
+  })
+  .strict();
+
+export type GeminiFindingsResponse = z.infer<typeof geminiFindingsResponseSchema>;
+
+export const GEMINI_RESPONSE_SCHEMA = {
+  type: "object",
+  properties: {
+    defects: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          region: { type: "string" },
+          type: { type: "string", enum: TYPES },
+          severity: { type: "string", enum: SEV },
+          location: { type: "string" },
+          evidence_crop_id: { type: "string" },
+          confidence: { type: "number" },
+        },
+        required: ["region", "type", "severity", "location", "evidence_crop_id", "confidence"],
+      },
+    },
+    flags: {
+      type: "object",
+      properties: {
+        holder_present: {
+          type: "object",
+          properties: { value: { type: "boolean" }, confidence: { type: "number" } },
+          required: ["value", "confidence"],
+        },
+        multiple_cards_or_slab: {
+          type: "object",
+          properties: { value: { type: "boolean" }, confidence: { type: "number" } },
+          required: ["value", "confidence"],
+        },
+        alteration_suspected: {
+          type: "object",
+          properties: { value: { type: "boolean" }, confidence: { type: "number" } },
+          required: ["value", "confidence"],
+        },
+      },
+      required: ["holder_present", "multiple_cards_or_slab", "alteration_suspected"],
+    },
+    cut: {
+      type: "object",
+      properties: {
+        diamond_cut: { type: "string", enum: CUTS },
+        confidence: { type: "number" },
+      },
+      required: ["diamond_cut", "confidence"],
+    },
+  },
+  required: ["defects", "flags", "cut"],
+};
+
+export type GeminiCallResult =
+  | {
+      ok: true;
+      findings: GeminiFindingsResponse;
+      promptTokens: number;
+      completionTokens: number;
+      model: string;
+    }
+  | {
+      ok: false;
+      reason: string;
+      promptTokens: number;
+      completionTokens: number;
+      model: string;
+    };
+
+export type GeminiTransport = (body: unknown, model: string, key: string) => Promise<{
+  ok: boolean;
+  json: unknown;
+}>;
+
+const GEMINI_URL = (model: string) =>
+  `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+
+export async function defaultGeminiTransport(
+  body: unknown,
+  model: string,
+  key: string,
+): Promise<{ ok: boolean; json: unknown }> {
+  const response = await fetch(GEMINI_URL(model), {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-goog-api-key": key,
+    },
+    body: JSON.stringify(body),
+  });
+  const json: unknown = await response.json().catch(() => null);
+  return { ok: response.ok, json };
+}
+
+function extractText(payload: unknown): { text: string; prompt: number; completion: number } {
+  const p = payload as {
+    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+  };
+  const text = p.candidates?.[0]?.content?.parts?.map((part) => part.text ?? "").join("") ?? "";
+  return {
+    text,
+    prompt: p.usageMetadata?.promptTokenCount ?? 0,
+    completion: p.usageMetadata?.candidatesTokenCount ?? 0,
+  };
+}
+
+function invalid(reason: string, model: string): GeminiCallResult {
+  return { ok: false, reason, promptTokens: 0, completionTokens: 0, model };
+}
+
+export function parseGeminiFindingsPayload(raw: unknown, cropIds: readonly string[] = []): GeminiCallResult {
+  const model = process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
+  if (hasGradeLikeOutput(raw)) {
+    return invalid(
+      "Gemini response contained grade-like fields or labels; treating as a retake, not a grade",
+      model,
+    );
+  }
+  const parsed = geminiFindingsResponseSchema.safeParse(raw);
+  if (!parsed.success) {
+    return invalid(
+      `Malformed Gemini findings JSON: ${parsed.error.issues
+        .map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`)
+        .join("; ")}`,
+      model,
+    );
+  }
+  const types = new Set(TYPES);
+  const sevs = new Set(SEV);
+  const cuts = new Set(CUTS);
+  for (const defect of parsed.data.defects) {
+    if (!types.has(defect.type)) {
+      return invalid(`Gemini returned unknown defect type '${defect.type}' on ${defect.region}`, model);
+    }
+    if (!sevs.has(defect.severity)) {
+      return invalid(`Gemini returned unknown severity '${defect.severity}' on ${defect.region}`, model);
+    }
+  }
+  if (!cuts.has(parsed.data.cut.diamond_cut)) {
+    return invalid(`Gemini returned unknown diamond_cut '${parsed.data.cut.diamond_cut}'`, model);
+  }
+  if (cropIds.length) {
+    const byCrop = new Map<string, typeof parsed.data.defects>();
+    for (const defect of parsed.data.defects) {
+      const id = defect.evidence_crop_id || defect.region;
+      const list = byCrop.get(id) ?? [];
+      list.push(defect);
+      byCrop.set(id, list);
+    }
+    for (const id of cropIds) {
+      const entries = byCrop.get(id) ?? [];
+      if (entries.length < 1) {
+        return invalid(`model_output_invalid: expected at least one findings entry for crop '${id}'`, model);
+      }
+      const noneCount = entries.filter((e) => e.type === "none").length;
+      if (noneCount > 0 && entries.length !== 1) {
+        return invalid(
+          `model_output_invalid: 'none' must be the sole entry for crop '${id}'`,
+          model,
+        );
+      }
+    }
+    if (byCrop.size !== cropIds.length) {
+      return invalid("model_output_invalid: extra crop ids in Gemini findings", model);
+    }
+  }
+  return { ok: true, findings: parsed.data, promptTokens: 0, completionTokens: 0, model };
+}
+
+export async function requestGeminiFindings(input: {
+  crops: RegionCrop[];
+  cardName: string;
+  key: string;
+  model?: string;
+  transport?: GeminiTransport;
+}): Promise<GeminiCallResult> {
+  const model = input.model || process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
+  const cropIds = input.crops.map((c) => c.id);
+  const parts: Array<Record<string, unknown>> = [
+    {
+      text: `${GEMINI_FINDINGS_PROMPT}\n\nCard: ${input.cardName}. Crops (ids): ${cropIds.join(", ")}.`,
+    },
+  ];
+  for (const crop of input.crops) {
+    parts.push({ text: `Crop id: ${crop.id}` });
+    parts.push({
+      inlineData: {
+        mimeType: "image/png",
+        data: crop.png.toString("base64"),
+      },
+    });
+  }
+  const body = {
+    systemInstruction: { parts: [{ text: GEMINI_FINDINGS_PROMPT }] },
+    contents: [{ role: "user", parts }],
+    generationConfig: {
+      temperature: 0,
+      responseMimeType: "application/json",
+      responseSchema: GEMINI_RESPONSE_SCHEMA,
+    },
+  };
+  const transport = input.transport ?? defaultGeminiTransport;
+  const { ok, json } = await transport(body, model, input.key);
+  const extracted = extractText(json);
+  if (!ok || !extracted.text) {
+    return {
+      ok: false,
+      reason: "Gemini request failed or returned empty findings",
+      promptTokens: extracted.prompt,
+      completionTokens: extracted.completion,
+      model,
+    };
+  }
+  let parsedJson: unknown;
+  try {
+    parsedJson = JSON.parse(extracted.text);
+  } catch {
+    return {
+      ok: false,
+      reason: "Gemini response was not valid JSON",
+      promptTokens: extracted.prompt,
+      completionTokens: extracted.completion,
+      model,
+    };
+  }
+  const result = parseGeminiFindingsPayload(parsedJson, cropIds);
+  return { ...result, promptTokens: extracted.prompt, completionTokens: extracted.completion, model };
+}
+
+const CORNER_POS: Record<string, CornerFinding["position"]> = {
+  tl: "top_left",
+  tr: "top_right",
+  bl: "bottom_left",
+  br: "bottom_right",
+};
+const EDGE_POS: Record<string, EdgeFinding["position"]> = {
+  top: "top",
+  right: "right",
+  bottom: "bottom",
+  left: "left",
+};
+
+function si(s: string): number {
+  const idx = GRADE_RULES.severity_order.indexOf(s);
+  return idx < 0 ? GRADE_RULES.severity_order.length + 1 : idx;
+}
+
+function worseCorner(prev: CornerFinding | undefined, next: CornerFinding): CornerFinding {
+  if (!prev) return next;
+  const worse = si(next.severity) > si(prev.severity) || next.confidence < prev.confidence;
+  return worse
+    ? { ...next, confidence: Math.min(prev.confidence, next.confidence) }
+    : { ...prev, confidence: Math.min(prev.confidence, next.confidence) };
+}
+
+function worseEdge(prev: EdgeFinding | undefined, next: EdgeFinding): EdgeFinding {
+  if (!prev) return next;
+  const worse = si(next.severity) > si(prev.severity) || next.confidence < prev.confidence;
+  return worse
+    ? { ...next, confidence: Math.min(prev.confidence, next.confidence) }
+    : { ...prev, confidence: Math.min(prev.confidence, next.confidence) };
+}
+
+/** Map Gemini observations onto findings. Never seeds clean none@0.95 defaults. */
+export function applyGeminiToFindings(
+  base: GradeFindings,
+  gemini: GeminiFindingsResponse,
+): GradeFindings {
+  const corners = new Map<CornerFinding["position"], CornerFinding>();
+  const edges = new Map<EdgeFinding["position"], EdgeFinding>();
+  const surface: SurfaceItem[] = [];
+  const scan: { front?: number; back?: number } = {};
+
+  for (const defect of gemini.defects) {
+    const id = defect.evidence_crop_id || defect.region;
+    const cornerKey = id.match(/_(tl|tr|bl|br)$/)?.[1];
+    const edgeKey = id.match(/_(top|right|bottom|left)$/)?.[1];
+    const face: "front" | "back" = id.startsWith("back_") ? "back" : "front";
+    if (cornerKey && CORNER_POS[cornerKey]) {
+      const position = CORNER_POS[cornerKey];
+      const next: CornerFinding = {
+        position,
+        type: defect.type === "none" ? "none" : defect.type,
+        severity: defect.type === "none" ? "none" : defect.severity,
+        confidence: defect.confidence,
+        evidence_crop: id,
+        face_worst: face,
+      };
+      corners.set(position, worseCorner(corners.get(position), next));
+    } else if (edgeKey && EDGE_POS[edgeKey] && !cornerKey) {
+      const position = EDGE_POS[edgeKey];
+      const next: EdgeFinding = {
+        position,
+        type: defect.type === "none" ? "none" : defect.type,
+        severity: defect.type === "none" ? "none" : defect.severity,
+        confidence: defect.confidence,
+        evidence_crop: id,
+        face_worst: face,
+      };
+      edges.set(position, worseEdge(edges.get(position), next));
+    } else if (id.endsWith("_surface")) {
+      scan[face] = Math.min(scan[face] ?? 1, defect.confidence);
+      if (defect.type !== "none") {
+        surface.push({
+          type: defect.type,
+          face,
+          severity: defect.severity,
+          count: 1,
+          confidence: defect.confidence,
+          evidence_crop: id,
+        });
+      }
+    }
+  }
+
+  return {
+    ...base,
+    corners: [...corners.values()],
+    edges: [...edges.values()],
+    surface,
+    surface_scan_confidence: {
+      front: scan.front ?? 0,
+      back: scan.back ?? 0,
+    },
+    cut: { diamond_cut: gemini.cut.diamond_cut, confidence: gemini.cut.confidence },
+    flags: {
+      holder_present: gemini.flags.holder_present.value,
+      multiple_cards_or_slab: gemini.flags.multiple_cards_or_slab.value,
+      card_category: base.flags.card_category,
+      alteration_suspected: {
+        value: gemini.flags.alteration_suspected.value,
+        confidence: gemini.flags.alteration_suspected.confidence,
+      },
+    },
+  };
+}
+
+export function geminiFlagConfidences(gemini: GeminiFindingsResponse): number[] {
+  return [
+    gemini.flags.holder_present.confidence,
+    gemini.flags.multiple_cards_or_slab.confidence,
+    gemini.flags.alteration_suspected.confidence,
+    ...(gemini.cut ? [gemini.cut.confidence] : []),
+  ];
+}
+
+export const GEMINI_INPUT_USD_PER_TOKEN = 0.75 / 1_000_000;
+export const GEMINI_OUTPUT_USD_PER_TOKEN = 3.75 / 1_000_000;
+
+export function estimateGeminiCostUsd(promptTokens: number, completionTokens: number): number {
+  const usd = promptTokens * GEMINI_INPUT_USD_PER_TOKEN + completionTokens * GEMINI_OUTPUT_USD_PER_TOKEN;
+  return Math.round(usd * 1e6) / 1e6;
+}

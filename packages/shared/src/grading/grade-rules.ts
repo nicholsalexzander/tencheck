@@ -1,0 +1,257 @@
+import { z } from "zod";
+import rawRules from "./grade-rules.json";
+
+export const gradeRulesStatusSchema = z.enum(["published", "assumption"]);
+export type GradeRulesStatus = z.infer<typeof gradeRulesStatusSchema>;
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+export const provenanceSchema = z
+  .object({
+    status: gradeRulesStatusSchema,
+    interpretation: z.boolean(),
+    source_url: z.string().min(1),
+    checked_date: z.string().regex(DATE, "checked_date must be YYYY-MM-DD"),
+    notes: z.string().optional(),
+    basis_quote: z.string().optional(),
+  })
+  .passthrough()
+  .superRefine((value, ctx) => {
+    if (value.interpretation !== (value.status === "assumption")) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "interpretation must be true iff status is assumption",
+        path: ["interpretation"],
+      });
+    }
+  });
+
+const limitSchema = z
+  .object({
+    max_severity: z.string(),
+    max_counts: z.record(z.string(), z.number()),
+  })
+  .passthrough();
+
+export const centeringBlockSchema = z
+  .object({
+    front_max: z.number().nullable(),
+    back_max: z.number().nullable(),
+    approximately: z.boolean().optional(),
+    tcg: z
+      .object({
+        front_max: z.number().nullable(),
+        back_max: z.number().nullable(),
+      })
+      .and(provenanceSchema)
+      .optional(),
+  })
+  .and(provenanceSchema);
+
+export const cornersEdgesBlockSchema = limitSchema.and(provenanceSchema);
+
+export const surfaceBlockSchema = z
+  .object({
+    default: limitSchema,
+    rules: z.record(z.string(), limitSchema),
+    groups: z.array(
+      z
+        .object({
+          types: z.array(z.string()),
+          min_severity: z.string(),
+          max_items: z.number().optional(),
+          max_types: z.number().optional(),
+        })
+        .passthrough(),
+    ),
+  })
+  .and(provenanceSchema);
+
+export const gradeStepSchema = z
+  .object({
+    grade: z.number(),
+    label: z.string(),
+    centering: centeringBlockSchema,
+    corners: cornersEdgesBlockSchema,
+    edges: cornersEdgesBlockSchema,
+    surface: surfaceBlockSchema,
+    cut: z
+      .object({ max: z.string() })
+      .and(provenanceSchema)
+      .optional(),
+    forbidden_corner_types: z.array(z.string()).optional(),
+    forbidden_edge_types: z.array(z.string()).optional(),
+    definition_quote: z.string().optional(),
+  })
+  .passthrough();
+
+export type GradeStep = z.infer<typeof gradeStepSchema>;
+/** @deprecated Use GradeStep. Kept so older imports keep typechecking during the port. */
+export type ScaleRow = GradeStep;
+
+export const retakeRuleSchema = z
+  .object({
+    id: z.string(),
+    condition: z.string(),
+    threshold: z.union([z.number(), z.boolean(), z.null()]),
+    reason: z.string(),
+  })
+  .and(provenanceSchema);
+
+export type RetakeRule = z.infer<typeof retakeRuleSchema>;
+
+const graderBlockSchema = z
+  .object({
+    display_name: z.enum(["PSA", "CGC", "SGC"]),
+    steps: z.array(gradeStepSchema).min(1),
+    numeric_steps: z.array(z.number()).min(1),
+    half_grades: z
+      .object({
+        mode: z.string(),
+        eligible_base_grades: z.array(z.number()).optional(),
+        no_9_5: z.boolean().optional(),
+        rule: z
+          .object({
+            centering_margin_points: z.number(),
+          })
+          .passthrough()
+          .optional(),
+      })
+      .and(provenanceSchema),
+    special_grades: z.array(z.unknown()).default([]),
+    qualifiers: z
+      .array(
+        z
+          .object({
+            code: z.string(),
+            trigger: z.record(z.string(), z.unknown()),
+          })
+          .passthrough(),
+      )
+      .default([]),
+    ignore_surface_types: z.array(z.string()).default([]),
+  })
+  .passthrough();
+
+export type RulesGraderId = "psa" | "cgc" | "sgc";
+
+export const gradeRulesFileSchema = z
+  .object({
+    schema_version: z.literal("grade-rules/1.0.0"),
+    generated_date: z.string(),
+    binding_rule: z.string(),
+    status_semantics: z.object({
+      published: z.string(),
+      assumption: z.string(),
+    }),
+    severity_order: z.array(z.string()).min(1),
+    diamond_cut_order: z.array(z.string()).min(1),
+    findings_schema: z
+      .object({
+        severity_scale: provenanceSchema,
+        centering: z.unknown(),
+        corners: z
+          .object({
+            count: z.number(),
+            positions: z.array(z.string()),
+            types: z.array(z.string()),
+          })
+          .passthrough(),
+        edges: z
+          .object({
+            count: z.number(),
+            positions: z.array(z.string()),
+            types: z.array(z.string()),
+          })
+          .passthrough(),
+        surface: z
+          .object({
+            types: z.array(z.string()),
+          })
+          .passthrough(),
+        cut: z.unknown().optional(),
+        flags: z.unknown().optional(),
+        photo_quality: z.unknown().optional(),
+      })
+      .passthrough(),
+    retake_rules: z.array(retakeRuleSchema).min(1),
+    graders: z.object({
+      psa: graderBlockSchema,
+      cgc: graderBlockSchema,
+      sgc: graderBlockSchema,
+    }),
+    algorithm: z
+      .object({
+        range: z
+          .object({
+            certain_confidence: z.number(),
+            approx_tolerance_points: z.number(),
+            measurement_tolerance_points: z.number(),
+          })
+          .and(provenanceSchema),
+        confidence: provenanceSchema,
+        output: z.unknown(),
+      })
+      .passthrough(),
+    disclaimer: z.string(),
+  })
+  .passthrough();
+
+export type GradeRulesFile = z.infer<typeof gradeRulesFileSchema>;
+
+export function parseGradeRules(input: unknown): GradeRulesFile {
+  const parsed = gradeRulesFileSchema.parse(input);
+  for (const key of ["psa", "sgc", "cgc"] as const) {
+    for (const step of parsed.graders[key].steps) {
+      if (/gold label/i.test(step.label) || (/perfect 10/i.test(step.label) && key !== "cgc")) {
+        throw new Error(`${key} scale must never use '${step.label}' as an assignable grade`);
+      }
+    }
+    if (parsed.graders[key].steps.some((step) => /gold label/i.test(step.label))) {
+      throw new Error(`${key} scale must never use 'Gold Label' as a grade`);
+    }
+  }
+  if (
+    parsed.graders.cgc.special_grades.some((sg) => {
+      const rec = sg as { key?: string; assignable?: boolean };
+      return rec.key === "perfect_10" && rec.assignable !== false;
+    })
+  ) {
+    throw new Error("CGC Perfect 10 must not be assignable");
+  }
+  return parsed;
+}
+
+export const GRADE_RULES: GradeRulesFile = parseGradeRules(rawRules);
+
+export function retakeRule(rules: GradeRulesFile, id: string): RetakeRule | undefined {
+  return rules.retake_rules.find((rule) => rule.id === id);
+}
+
+export function retakeThreshold(rules: GradeRulesFile, id: string): number | boolean | null {
+  return retakeRule(rules, id)?.threshold ?? null;
+}
+
+export function* provenanceObjects(
+  rules: GradeRulesFile,
+): Generator<[string, { status?: string; interpretation?: boolean; source_url?: string; checked_date?: string }]> {
+  yield ["findings_schema.severity_scale", rules.findings_schema.severity_scale];
+  for (const r of rules.retake_rules) yield [`retake_rules.${r.id}`, r];
+  yield ["algorithm.range", rules.algorithm.range];
+  yield ["algorithm.confidence", rules.algorithm.confidence as { status?: string; interpretation?: boolean; source_url?: string; checked_date?: string }];
+  for (const gk of ["psa", "cgc", "sgc"] as const) {
+    const g = rules.graders[gk];
+    yield [`${gk}.half_grades`, g.half_grades];
+    for (const q of g.qualifiers) yield [`${gk}.qualifier.${q.code}`, q as { status?: string }];
+    for (const sg of g.special_grades) {
+      const rec = sg as { key?: string };
+      yield [`${gk}.special.${rec.key ?? "?"}`, sg as { status?: string }];
+    }
+    for (const s of g.steps) {
+      for (const attr of ["centering", "corners", "edges", "surface", "cut"] as const) {
+        if (attr in s && s[attr] != null) yield [`${gk}.${s.label}.${attr}`, s[attr] as { status?: string }];
+      }
+      if (s.centering.tcg) yield [`${gk}.${s.label}.centering.tcg`, s.centering.tcg];
+    }
+  }
+}

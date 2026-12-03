@@ -12,6 +12,13 @@ export const legalGradeStepSchema = z
     message: "Grade must be a legal 1–10 step (no 9.5)",
   });
 
+/** Company-scale steps including CGC/SGC 9.5. PSA still never emits 9.5 from its own engine. */
+export const companyGradeStepSchema = z
+  .number()
+  .refine((n) => n >= 1 && n <= 10 && Math.abs(n * 2 - Math.round(n * 2)) < 1e-9, {
+    message: "Grade must be a 0.5 step from 1 to 10",
+  });
+
 export type { LegalGradeStep };
 
 export const photoQualityFlagSchema = z.enum([
@@ -38,13 +45,21 @@ export type LimitingAttribute = z.infer<typeof limitingAttributeSchema>;
 export type LimitingFactor = LimitingAttribute;
 
 export const subgradeSchema = z.object({
-  score: legalGradeStepSchema,
-  low: legalGradeStepSchema,
-  high: legalGradeStepSchema,
+  score: companyGradeStepSchema,
+  low: companyGradeStepSchema,
+  high: companyGradeStepSchema,
   confidence: z.number().min(0).max(0.99),
   evidence: z.string(),
 });
 export type Subgrade = z.infer<typeof subgradeSchema>;
+
+export const subgradesSchema = z.object({
+  centering: subgradeSchema,
+  corners: subgradeSchema,
+  edges: subgradeSchema,
+  surface: subgradeSchema,
+});
+export type Subgrades = z.infer<typeof subgradesSchema>;
 
 export const photoQualityCheckNameSchema = z.enum([
   "blur",
@@ -102,19 +117,16 @@ export const gradeEstimateSchema = z
         notes: z.string(),
       })
       .optional(),
-    subgrades: z.object({
-      centering: subgradeSchema,
-      corners: subgradeSchema,
-      edges: subgradeSchema,
-      surface: subgradeSchema,
-    }),
+    subgrades: subgradesSchema.optional(),
     limiting_attribute: limitingAttributeSchema,
-    grade_range: z.object({
-      low: legalGradeStepSchema,
-      high: legalGradeStepSchema,
-    }),
-    most_likely: legalGradeStepSchema.optional(),
-    confidence: z.number().min(0).max(0.99),
+    grade_range: z
+      .object({
+        low: companyGradeStepSchema,
+        high: companyGradeStepSchema,
+      })
+      .optional(),
+    most_likely: companyGradeStepSchema.optional(),
+    confidence: z.number().min(0).max(0.99).optional(),
     possible_qualifiers: z
       .array(
         z.object({
@@ -135,10 +147,39 @@ export const gradeEstimateSchema = z
       .optional(),
     reshoot_required: z.boolean(),
     evidence_summary: z.string().optional(),
+    retake_reasons: z.array(z.string()).optional(),
+    limiting_factors: z.array(z.string()).optional(),
+    company_predictions: z
+      .record(
+        z.string(),
+        z.object({
+          grader: z.enum(["PSA", "CGC", "SGC"]),
+          engine_status: z.enum(["graded", "retake", "cannot_grade"]),
+          low: z.number().optional(),
+          high: z.number().optional(),
+          confidence: z.number().min(0).max(0.99).optional(),
+          confidence_label: z.enum(["high", "medium", "low"]).optional(),
+          label: z.string().optional(),
+          label_low: z.string().optional(),
+          label_high: z.string().optional(),
+          point_grade: z.number().optional(),
+          tier_low: z.enum(["standard", "pristine"]).optional(),
+          tier_high: z.enum(["standard", "pristine"]).optional(),
+          limiting_attribute: limitingAttributeSchema,
+          limiting_factors: z.array(z.string()),
+          status: z.enum(["published", "assumption", "mixed"]),
+          reasons: z.array(z.string()).optional(),
+          qualifiers: z.array(z.string()).optional(),
+          caps: z.record(z.string(), z.number()).optional(),
+          binding: z.array(z.string()).optional(),
+          validated: z.boolean().optional(),
+        }),
+      )
+      .optional(),
   })
   .strict()
   .superRefine((value, ctx) => {
-    if (value.grade_range.low > value.grade_range.high) {
+    if (value.grade_range && value.grade_range.low > value.grade_range.high) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         message: "grade_range.low must be <= grade_range.high",
@@ -150,7 +191,11 @@ export const gradeEstimateSchema = z
       value.photo_quality.checks.some(
         (c) => c.name === "missing_back" && c.status !== "pass",
       );
-    if (missingBack && (value.grade_range.high >= 10 || value.grade_range.low >= 10)) {
+    if (
+      missingBack &&
+      value.grade_range &&
+      (value.grade_range.high >= 10 || value.grade_range.low >= 10)
+    ) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         message: "A 10 is never predicted without a back photo",
@@ -207,16 +252,29 @@ export function photoQualityFlags(estimate: GradeEstimate): PhotoQualityFlag[] {
   return flags;
 }
 
-/** Product UI grade object derived from the rubric estimate. */
-export function uiGrade(estimate: GradeEstimate): {
-  low: number;
-  high: number;
-  confidence: number;
+/** Product UI grade object derived from the rubric estimate (or the selected company's prediction). */
+export function uiGrade(
+  estimate: GradeEstimate,
+  grader?: string,
+): {
+  low: number | null;
+  high: number | null;
+  confidence: number | null;
 } {
+  if (estimate.reshoot_required || estimate.ungradable_risk?.flagged) {
+    return { low: null, high: null, confidence: null };
+  }
+  const pred = grader ? estimate.company_predictions?.[grader] : undefined;
+  if (pred?.engine_status === "graded" && pred.low != null && pred.high != null) {
+    return { low: pred.low, high: pred.high, confidence: pred.confidence ?? null };
+  }
+  if (!estimate.grade_range) {
+    return { low: null, high: null, confidence: null };
+  }
   return {
     low: estimate.grade_range.low,
     high: estimate.grade_range.high,
-    confidence: estimate.confidence,
+    confidence: estimate.confidence ?? null,
   };
 }
 

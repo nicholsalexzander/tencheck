@@ -1,0 +1,833 @@
+/**
+ * Card vision using OpenCV algorithms (Canny/contour quad, perspective warp,
+ * variance of Laplacian, saturated-blob glare) implemented in TypeScript.
+ *
+ * Why not @techstark/opencv-js / opencv-wasm: both ship ~8MB Emscripten builds
+ * that need a DOM/canvas shim in Node and fight the Next.js bundler. The
+ * operations we need are a small, testable subset. They run in the Next.js
+ * Node runtime and in GitHub Actions with no native GPU deps. Function names
+ * and the pipeline match OpenCV so a later swap onto opencv-wasm is localized
+ * to this folder.
+ */
+import {
+  GRADE_RULES,
+  axisFromBorders,
+  ratioFromLargerPercent,
+  retakeRule,
+  type AxisMeasurement,
+  type PhotoQualityImage,
+} from "@tencheck/shared";
+import { decodeImage, encodePng, lumaAt, toGray, type Raster } from "./image";
+
+export type Point = { x: number; y: number };
+
+export type CardQuad = {
+  points: [Point, Point, Point, Point];
+  coverage: number;
+  skewDegrees: number;
+};
+
+export type RegionCrop = {
+  id: string;
+  png: Buffer;
+  width: number;
+  height: number;
+};
+
+export type CardVisionOk = {
+  ok: true;
+  warped: Raster;
+  warpedPng: Buffer;
+  quad: CardQuad;
+  photo: PhotoQualityImage;
+  centering: { lr: AxisMeasurement; tb: AxisMeasurement };
+  crops: RegionCrop[];
+};
+
+export type CardVisionRetake = {
+  ok: false;
+  reason: string;
+  photo: PhotoQualityImage;
+};
+
+export type CardVisionResult = CardVisionOk | CardVisionRetake;
+
+/** Standard trading-card millimetres, cited in retake rule `aspect`. */
+const CARD_MM = { w: 63.5, h: 88.9 };
+/** Standard 1/8" trading-card corner radius. Residual sampling skips these arcs. */
+export const STANDARD_CORNER_RADIUS_MM = 3.175;
+
+export function cornerRadiusPx(longSidePx: number): number {
+  return (STANDARD_CORNER_RADIUS_MM / CARD_MM.h) * Math.max(longSidePx, 1);
+}
+/** Foreground/background luma split — image processing, not a grade threshold. */
+const SEGMENT_LUMA_DELTA = 22;
+
+function retakeNum(id: string): number {
+  const t = retakeRule(GRADE_RULES, id)?.threshold;
+  if (typeof t !== "number" || !Number.isFinite(t)) {
+    throw new Error(`grade-rules.json retake_rules.${id}.threshold is required`);
+  }
+  return t;
+}
+
+function canonicalSize(): { width: number; height: number } {
+  const long = retakeNum("resolution");
+  return { width: Math.round((long * CARD_MM.w) / CARD_MM.h), height: long };
+}
+
+function emptyPhoto(face: "front" | "back", extra: Partial<PhotoQualityImage> = {}): PhotoQualityImage {
+  return {
+    face,
+    card_long_side_px: 0,
+    native_px_per_mm: 0,
+    blur_laplacian_var: 0,
+    corner_blur_laplacian_var_min: 0,
+    glare_fraction: 0,
+    glare_in_corner_or_border: false,
+    quad_detected: false,
+    quad_fit_residual_px: 99,
+    max_corner_angle_dev_deg: 0,
+    rectified_aspect_error_pct: 99,
+    frame_margin_pct: 0,
+    occlusion: false,
+    ...extra,
+  };
+}
+
+function reasonOf(id: string, fallback: string): string {
+  return retakeRule(GRADE_RULES, id)?.reason ?? fallback;
+}
+
+/** OpenCV-style variance of Laplacian (3×3 kernel [0 1 0; 1 -4 1; 0 1 0]). */
+export function laplacianVariance(gray: Float64Array, width: number, height: number): number {
+  let sum = 0;
+  let sum2 = 0;
+  let n = 0;
+  for (let y = 1; y < height - 1; y++) {
+    for (let x = 1; x < width - 1; x++) {
+      const i = y * width + x;
+      const v =
+        (gray[i - 1] ?? 0) +
+        (gray[i + 1] ?? 0) +
+        (gray[i - width] ?? 0) +
+        (gray[i + width] ?? 0) -
+        4 * (gray[i] ?? 0);
+      sum += v;
+      sum2 += v * v;
+      n += 1;
+    }
+  }
+  if (!n) return 0;
+  const mean = sum / n;
+  return sum2 / n - mean * mean;
+}
+
+function median(values: number[]): number {
+  if (!values.length) return 0;
+  const s = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(s.length / 2);
+  return s.length % 2 ? s[mid]! : (s[mid - 1]! + s[mid]!) / 2;
+}
+
+function backgroundLuma(raster: Raster): number {
+  const w = raster.width;
+  const h = raster.height;
+  const samples: number[] = [];
+  const inset = 2;
+  for (const [x, y] of [
+    [inset, inset],
+    [w - 1 - inset, inset],
+    [inset, h - 1 - inset],
+    [w - 1 - inset, h - 1 - inset],
+  ] as const) {
+    for (let dy = 0; dy < 4; dy++) {
+      for (let dx = 0; dx < 4; dx++) {
+        samples.push(lumaAt(raster, x + dx, y + dy));
+      }
+    }
+  }
+  return median(samples);
+}
+
+function foregroundBBox(
+  raster: Raster,
+  bg: number,
+  delta: number,
+): { minX: number; minY: number; maxX: number; maxY: number; count: number } | null {
+  const w = raster.width;
+  const h = raster.height;
+  let minX = w;
+  let minY = h;
+  let maxX = 0;
+  let maxY = 0;
+  let count = 0;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (Math.abs(lumaAt(raster, x, y) - bg) > delta) {
+        count += 1;
+        if (x < minX) minX = x;
+        if (y < minY) minY = y;
+        if (x > maxX) maxX = x;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  if (count < w * h * 0.02) return null;
+  return { minX, minY, maxX, maxY, count };
+}
+
+function blobSkewDegrees(raster: Raster, bg: number, delta: number): number {
+  const w = raster.width;
+  const h = raster.height;
+  let n = 0;
+  let sx = 0;
+  let sy = 0;
+  for (let y = 0; y < h; y += 2) {
+    for (let x = 0; x < w; x += 2) {
+      if (Math.abs(lumaAt(raster, x, y) - bg) > delta) {
+        sx += x;
+        sy += y;
+        n += 1;
+      }
+    }
+  }
+  if (n < 20) return 0;
+  const mx = sx / n;
+  const my = sy / n;
+  let cxx = 0;
+  let cyy = 0;
+  let cxy = 0;
+  for (let y = 0; y < h; y += 2) {
+    for (let x = 0; x < w; x += 2) {
+      if (Math.abs(lumaAt(raster, x, y) - bg) > delta) {
+        const dx = x - mx;
+        const dy = y - my;
+        cxx += dx * dx;
+        cyy += dy * dy;
+        cxy += dx * dy;
+      }
+    }
+  }
+  const theta = 0.5 * Math.atan2(2 * cxy, cxx - cyy);
+  const deg = (theta * 180) / Math.PI;
+  const folded = Math.abs(deg) % 90;
+  return Math.min(folded, 90 - folded);
+}
+
+function angleOf(a: Point, b: Point): number {
+  return (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
+}
+
+function skewFromQuad(points: [Point, Point, Point, Point]): number {
+  const edges = [
+    [points[0], points[1]],
+    [points[1], points[2]],
+    [points[2], points[3]],
+    [points[3], points[0]],
+  ] as const;
+  let maxDev = 0;
+  for (const [a, b] of edges) {
+    const deg = angleOf(a, b);
+    const snapped = Math.round(deg / 90) * 90;
+    maxDev = Math.max(maxDev, Math.abs(deg - snapped));
+  }
+  return maxDev;
+}
+
+/**
+ * Inverse bilinear sampling through a homography estimated from 4 point pairs
+ * (OpenCV getPerspectiveTransform + warpPerspective).
+ */
+export function warpPerspective(src: Raster, quad: [Point, Point, Point, Point], dw: number, dh: number): Raster {
+  const dst: Point[] = [
+    { x: 0, y: 0 },
+    { x: dw - 1, y: 0 },
+    { x: dw - 1, y: dh - 1 },
+    { x: 0, y: dh - 1 },
+  ];
+  const H = homography(dst, quad);
+  const out = new Uint8ClampedArray(dw * dh * 4);
+  for (let y = 0; y < dh; y++) {
+    for (let x = 0; x < dw; x++) {
+      const p = applyH(H, x, y);
+      sampleBilinear(src, p.x, p.y, out, (y * dw + x) * 4);
+    }
+  }
+  return { width: dw, height: dh, data: out };
+}
+
+function homography(src: Point[], dst: Point[]): Float64Array {
+  const A: number[][] = [];
+  const b: number[] = [];
+  for (let i = 0; i < 4; i++) {
+    const { x, y } = src[i]!;
+    const u = dst[i]!.x;
+    const v = dst[i]!.y;
+    A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]);
+    b.push(u);
+    A.push([0, 0, 0, x, y, 1, -v * x, -v * y]);
+    b.push(v);
+  }
+  const h = solve8(A, b);
+  return new Float64Array([...h, 1]);
+}
+
+function applyH(H: Float64Array, x: number, y: number): Point {
+  const w = H[6]! * x + H[7]! * y + H[8]!;
+  return {
+    x: (H[0]! * x + H[1]! * y + H[2]!) / w,
+    y: (H[3]! * x + H[4]! * y + H[5]!) / w,
+  };
+}
+
+function solve8(A: number[][], b: number[]): number[] {
+  const n = 8;
+  const M = A.map((row, i) => [...row, b[i]!]);
+  for (let col = 0; col < n; col++) {
+    let pivot = col;
+    for (let r = col + 1; r < n; r++) {
+      if (Math.abs(M[r]![col]!) > Math.abs(M[pivot]![col]!)) pivot = r;
+    }
+    const tmp = M[col]!;
+    M[col] = M[pivot]!;
+    M[pivot] = tmp;
+    const div = M[col]![col]!;
+    if (Math.abs(div) < 1e-12) continue;
+    for (let c = col; c <= n; c++) M[col]![c]! /= div;
+    for (let r = 0; r < n; r++) {
+      if (r === col) continue;
+      const f = M[r]![col]!;
+      for (let c = col; c <= n; c++) M[r]![c]! -= f * M[col]![c]!;
+    }
+  }
+  return M.map((row) => row[n]!);
+}
+
+function sampleBilinear(src: Raster, x: number, y: number, out: Uint8ClampedArray, o: number): void {
+  const x0 = Math.floor(x);
+  const y0 = Math.floor(y);
+  if (x0 < 0 || y0 < 0 || x0 >= src.width - 1 || y0 >= src.height - 1) {
+    out[o] = 0;
+    out[o + 1] = 0;
+    out[o + 2] = 0;
+    out[o + 3] = 255;
+    return;
+  }
+  const dx = x - x0;
+  const dy = y - y0;
+  const w = src.width;
+  const d = src.data;
+  for (let c = 0; c < 3; c++) {
+    const i00 = (y0 * w + x0) * 4 + c;
+    const i10 = (y0 * w + x0 + 1) * 4 + c;
+    const i01 = ((y0 + 1) * w + x0) * 4 + c;
+    const i11 = ((y0 + 1) * w + x0 + 1) * 4 + c;
+    const v =
+      (d[i00] ?? 0) * (1 - dx) * (1 - dy) +
+      (d[i10] ?? 0) * dx * (1 - dy) +
+      (d[i01] ?? 0) * (1 - dx) * dy +
+      (d[i11] ?? 0) * dx * dy;
+    out[o + c] = v;
+  }
+  out[o + 3] = 255;
+}
+
+function stripJump(
+  gray: Float64Array,
+  width: number,
+  axis: "x" | "y",
+  pos: number,
+  inner: number,
+  outer: number,
+  edgeLuma: number,
+): number {
+  const diffs: number[] = [];
+  for (let c = inner; c < outer; c++) {
+    const idx = axis === "x" ? c * width + pos : pos * width + c;
+    diffs.push(Math.abs((gray[idx] ?? 0) - edgeLuma));
+  }
+  diffs.sort((a, b) => a - b);
+  return diffs.length ? diffs[Math.floor(diffs.length * 0.75)]! : 0;
+}
+
+function walkBorder(
+  gray: Float64Array,
+  width: number,
+  height: number,
+  axis: "x" | "y",
+  fromStart: boolean,
+  edgeLuma: number,
+  delta: number,
+): { width: number; jump: number } | null {
+  const long = axis === "x" ? width : height;
+  const cross = axis === "x" ? height : width;
+  const maxWalk = Math.floor(long * 0.4);
+  const step = fromStart ? 1 : -1;
+  let pos = fromStart ? 0 : long - 1;
+  const inner = Math.floor(cross * 0.2);
+  const outer = cross - inner;
+  for (let i = 0; i < maxWalk; i++) {
+    const jump = stripJump(gray, width, axis, pos, inner, outer, edgeLuma);
+    if (jump > delta) {
+      const inward = fromStart ? Math.min(long - 1, pos + 6) : Math.max(0, pos - 6);
+      return {
+        width: fromStart ? pos : long - 1 - pos,
+        jump: stripJump(gray, width, axis, inward, inner, outer, edgeLuma),
+      };
+    }
+    pos += step;
+  }
+  return null;
+}
+
+function axisConfidence(jumps: number[]): number {
+  if (!jumps.length) return 0;
+  const minJump = Math.min(...jumps);
+  return Math.max(0, Math.min(1, Math.round((minJump / 80) * 100) / 100));
+}
+
+export function measureCentering(warped: Raster): { lr: AxisMeasurement; tb: AxisMeasurement } {
+  const gray = toGray(warped);
+  const w = warped.width;
+  const h = warped.height;
+  const edgeLuma = median([
+    gray[0] ?? 0,
+    gray[w - 1] ?? 0,
+    gray[(h - 1) * w] ?? 0,
+    gray[h * w - 1] ?? 0,
+    gray[2] ?? 0,
+    gray[w * 2 + 2] ?? 0,
+  ]);
+  const left = walkBorder(gray, w, h, "x", true, edgeLuma, SEGMENT_LUMA_DELTA);
+  const right = walkBorder(gray, w, h, "x", false, edgeLuma, SEGMENT_LUMA_DELTA);
+  const top = walkBorder(gray, w, h, "y", true, edgeLuma, SEGMENT_LUMA_DELTA);
+  const bottom = walkBorder(gray, w, h, "y", false, edgeLuma, SEGMENT_LUMA_DELTA);
+  return {
+    lr:
+      left && right
+        ? axisFromBorders(left.width, right.width, axisConfidence([left.jump, right.jump]))
+        : { larger_percent: null, ratio: null, confidence: 0 },
+    tb:
+      top && bottom
+        ? axisFromBorders(top.width, bottom.width, axisConfidence([top.jump, bottom.jump]))
+        : { larger_percent: null, ratio: null, confidence: 0 },
+  };
+}
+
+function isFg(raster: Raster, x: number, y: number, bg: number, delta: number): boolean {
+  if (x < 0 || y < 0 || x >= raster.width || y >= raster.height) return false;
+  return Math.abs(lumaAt(raster, x, y) - bg) > delta;
+}
+
+function fitLine(pts: Point[]): { x: number; y: number; dx: number; dy: number } | null {
+  if (pts.length < 2) return null;
+  let mx = 0;
+  let my = 0;
+  for (const p of pts) {
+    mx += p.x;
+    my += p.y;
+  }
+  mx /= pts.length;
+  my /= pts.length;
+  let cxx = 0;
+  let cyy = 0;
+  let cxy = 0;
+  for (const p of pts) {
+    const dx = p.x - mx;
+    const dy = p.y - my;
+    cxx += dx * dx;
+    cyy += dy * dy;
+    cxy += dx * dy;
+  }
+  const theta = 0.5 * Math.atan2(2 * cxy, cxx - cyy);
+  return { x: mx, y: my, dx: Math.cos(theta), dy: Math.sin(theta) };
+}
+
+function distToFitLine(p: Point, line: { x: number; y: number; dx: number; dy: number }): number {
+  return Math.abs(line.dx * (p.y - line.y) - line.dy * (p.x - line.x));
+}
+
+function projectT(p: Point, a: Point, b: Point): number {
+  const vx = b.x - a.x;
+  const vy = b.y - a.y;
+  const len2 = vx * vx + vy * vy;
+  if (len2 < 1e-9) return 0;
+  return ((p.x - a.x) * vx + (p.y - a.y) * vy) / len2;
+}
+
+function distToLine(p: Point, a: Point, b: Point): number {
+  const vx = b.x - a.x;
+  const vy = b.y - a.y;
+  const len = Math.hypot(vx, vy);
+  if (len < 1e-9) return Math.hypot(p.x - a.x, p.y - a.y);
+  return Math.abs(vx * (p.y - a.y) - vy * (p.x - a.x)) / len;
+}
+
+function lineFromSegment(a: Point, b: Point): { x: number; y: number; dx: number; dy: number } {
+  const len = Math.max(Math.hypot(b.x - a.x, b.y - a.y), 1e-9);
+  return { x: a.x, y: a.y, dx: (b.x - a.x) / len, dy: (b.y - a.y) / len };
+}
+
+function intersectLines(
+  a: { x: number; y: number; dx: number; dy: number },
+  b: { x: number; y: number; dx: number; dy: number },
+): Point | null {
+  const det = a.dx * b.dy - a.dy * b.dx;
+  if (Math.abs(det) < 1e-12) return null;
+  const t = ((b.x - a.x) * b.dy - (b.y - a.y) * b.dx) / det;
+  return { x: a.x + t * a.dx, y: a.y + t * a.dy };
+}
+
+function distPts(a: Point, b: Point): number {
+  return Math.hypot(b.x - a.x, b.y - a.y);
+}
+
+/** TL, TR, BR, BL in image coordinates (y down). */
+function orderQuad(pts: Point[]): [Point, Point, Point, Point] {
+  const cx = pts.reduce((s, p) => s + p.x, 0) / pts.length;
+  const cy = pts.reduce((s, p) => s + p.y, 0) / pts.length;
+  const ordered = [...pts].sort((a, b) => Math.atan2(a.y - cy, a.x - cx) - Math.atan2(b.y - cy, b.x - cx));
+  let start = 0;
+  for (let i = 1; i < ordered.length; i++) {
+    if (ordered[i]!.x + ordered[i]!.y < ordered[start]!.x + ordered[start]!.y) start = i;
+  }
+  return [0, 1, 2, 3].map((i) => ordered[(start + i) % ordered.length]!) as [Point, Point, Point, Point];
+}
+
+export type OutlineFit = {
+  residualPx: number;
+  fittedQuad: [Point, Point, Point, Point];
+  width: number;
+  height: number;
+};
+
+function markExteriorBackground(raster: Raster, bg: number, delta: number): Uint8Array {
+  const w = raster.width;
+  const h = raster.height;
+  const ext = new Uint8Array(w * h);
+  const qx: number[] = [];
+  const qy: number[] = [];
+  const seed = (x: number, y: number) => {
+    if (x < 0 || y < 0 || x >= w || y >= h) return;
+    const i = y * w + x;
+    if (ext[i]) return;
+    if (isFg(raster, x, y, bg, delta)) return;
+    ext[i] = 1;
+    qx.push(x);
+    qy.push(y);
+  };
+  for (let x = 0; x < w; x++) {
+    seed(x, 0);
+    seed(x, h - 1);
+  }
+  for (let y = 0; y < h; y++) {
+    seed(0, y);
+    seed(w - 1, y);
+  }
+  for (let n = 0; n < qx.length; n++) {
+    const x = qx[n]!;
+    const y = qy[n]!;
+    seed(x - 1, y);
+    seed(x + 1, y);
+    seed(x, y - 1);
+    seed(x, y + 1);
+  }
+  return ext;
+}
+
+/**
+ * Outer-contour fit: covariance-aligned rotated rect to assign points to
+ * sides, least-squares line on each straight segment (corner arcs excluded),
+ * residual vs those lines, and a quad from the fitted-line intersections.
+ * Never an AABB inset. Interior holes (print vs border) are ignored.
+ */
+export function fitCardOutline(raster: Raster, bg: number, delta: number, longSidePx: number): OutlineFit | null {
+  const w = raster.width;
+  const h = raster.height;
+  const exterior = markExteriorBackground(raster, bg, delta);
+  const xs: number[] = [];
+  const ys: number[] = [];
+  const contour: Point[] = [];
+  const touchesExterior = (x: number, y: number): boolean => {
+    const n = [
+      [x - 1, y],
+      [x + 1, y],
+      [x, y - 1],
+      [x, y + 1],
+    ] as const;
+    for (const [nx, ny] of n) {
+      if (nx < 0 || ny < 0 || nx >= w || ny >= h) return true;
+      if (exterior[ny * w + nx]) return true;
+    }
+    return false;
+  };
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (!isFg(raster, x, y, bg, delta)) continue;
+      xs.push(x);
+      ys.push(y);
+      if (touchesExterior(x, y)) contour.push({ x, y });
+    }
+  }
+  if (xs.length < 20 || contour.length < 16) return null;
+  let mx = 0;
+  let my = 0;
+  for (let i = 0; i < xs.length; i++) {
+    mx += xs[i]!;
+    my += ys[i]!;
+  }
+  mx /= xs.length;
+  my /= ys.length;
+  let cxx = 0;
+  let cyy = 0;
+  let cxy = 0;
+  for (let i = 0; i < xs.length; i++) {
+    const dx = xs[i]! - mx;
+    const dy = ys[i]! - my;
+    cxx += dx * dx;
+    cyy += dy * dy;
+    cxy += dx * dy;
+  }
+  const theta = 0.5 * Math.atan2(2 * cxy, cxx - cyy);
+  const ux = Math.cos(theta);
+  const uy = Math.sin(theta);
+  const vx = -uy;
+  const vy = ux;
+  let minU = Infinity;
+  let maxU = -Infinity;
+  let minV = Infinity;
+  let maxV = -Infinity;
+  for (let i = 0; i < xs.length; i++) {
+    const du = (xs[i]! - mx) * ux + (ys[i]! - my) * uy;
+    const dv = (xs[i]! - mx) * vx + (ys[i]! - my) * vy;
+    if (du < minU) minU = du;
+    if (du > maxU) maxU = du;
+    if (dv < minV) minV = dv;
+    if (dv > maxV) maxV = dv;
+  }
+  const corners: [Point, Point, Point, Point] = [
+    { x: mx + ux * minU + vx * minV, y: my + uy * minU + vy * minV },
+    { x: mx + ux * maxU + vx * minV, y: my + uy * maxU + vy * minV },
+    { x: mx + ux * maxU + vx * maxV, y: my + uy * maxU + vy * maxV },
+    { x: mx + ux * minU + vx * maxV, y: my + uy * minU + vy * maxV },
+  ];
+  const sides: Array<[Point, Point]> = [
+    [corners[0], corners[1]],
+    [corners[1], corners[2]],
+    [corners[2], corners[3]],
+    [corners[3], corners[0]],
+  ];
+  const r = cornerRadiusPx(longSidePx);
+  const grouped: Point[][] = [[], [], [], []];
+  for (const p of contour) {
+    let best = 0;
+    let bestD = Infinity;
+    let bestT = 0;
+    let bestLen = 1;
+    for (let i = 0; i < 4; i++) {
+      const [a, b] = sides[i]!;
+      const d = distToLine(p, a, b);
+      if (d < bestD) {
+        bestD = d;
+        best = i;
+        bestT = projectT(p, a, b);
+        bestLen = Math.hypot(b.x - a.x, b.y - a.y);
+      }
+    }
+    const t0 = bestLen > 0 ? r / bestLen : 0;
+    if (bestT < t0 || bestT > 1 - t0) continue;
+    grouped[best]!.push(p);
+  }
+  const lines = grouped.map((pts, i) => fitLine(pts) ?? lineFromSegment(sides[i]![0], sides[i]![1]));
+  const samples: number[] = [];
+  for (let i = 0; i < grouped.length; i++) {
+    const line = lines[i]!;
+    for (const p of grouped[i]!) samples.push(distToFitLine(p, line));
+  }
+  const residualPx = samples.length
+    ? Math.round(Math.sqrt(samples.reduce((s, v) => s + v * v, 0) / samples.length) * 100) / 100
+    : 99;
+  const rawCorners: Point[] = [];
+  for (let i = 0; i < 4; i++) {
+    const hit = intersectLines(lines[i]!, lines[(i + 1) % 4]!);
+    rawCorners.push(hit ?? corners[(i + 1) % 4]!);
+  }
+  const fittedQuad = orderQuad(rawCorners);
+  const top = distPts(fittedQuad[0], fittedQuad[1]);
+  const right = distPts(fittedQuad[1], fittedQuad[2]);
+  const bottom = distPts(fittedQuad[2], fittedQuad[3]);
+  const left = distPts(fittedQuad[3], fittedQuad[0]);
+  const a = (top + bottom) / 2;
+  const b = (left + right) / 2;
+  return {
+    residualPx,
+    fittedQuad,
+    width: Math.min(a, b),
+    height: Math.max(a, b),
+  };
+}
+
+export function quadFitResidualPx(raster: Raster, bg: number, delta: number, longSidePx: number): number {
+  return fitCardOutline(raster, bg, delta, longSidePx)?.residualPx ?? 99;
+}
+
+/** Aspect error of the detected quad vs 63.5×88.9 mm, measured BEFORE the canonical warp. */
+export function aspectErrorPct(quadWidth: number, quadHeight: number): number {
+  const aspect = quadWidth / Math.max(quadHeight, 1);
+  const target = CARD_MM.w / CARD_MM.h;
+  return (Math.abs(aspect - target) / target) * 100;
+}
+
+function isGlarePixel(raster: Raster, x: number, y: number): boolean {
+  const o = (y * raster.width + x) * 4;
+  const r = raster.data[o] ?? 0;
+  const g = raster.data[o + 1] ?? 0;
+  const b = raster.data[o + 2] ?? 0;
+  const v = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const s = v === 0 ? 0 : ((v - min) / v) * 100;
+  return v >= 250 && s <= 25;
+}
+
+function glareOnCornersOrEdges(warped: Raster): { fraction: number; onCornerOrBorder: boolean } {
+  const w = warped.width;
+  const h = warped.height;
+  const bandX = Math.max(8, Math.floor(w * 0.12));
+  const bandY = Math.max(8, Math.floor(h * 0.12));
+  let hot = 0;
+  let total = 0;
+  let borderHot = 0;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      total += 1;
+      if (!isGlarePixel(warped, x, y)) continue;
+      hot += 1;
+      if (x < bandX || x >= w - bandX || y < bandY || y >= h - bandY) borderHot += 1;
+    }
+  }
+  return { fraction: total ? hot / total : 0, onCornerOrBorder: borderHot > 0 };
+}
+
+function cropRect(src: Raster, x: number, y: number, w: number, h: number): Raster {
+  const x0 = Math.max(0, Math.floor(x));
+  const y0 = Math.max(0, Math.floor(y));
+  const x1 = Math.min(src.width, x0 + w);
+  const y1 = Math.min(src.height, y0 + h);
+  const cw = Math.max(1, x1 - x0);
+  const ch = Math.max(1, y1 - y0);
+  const data = new Uint8ClampedArray(cw * ch * 4);
+  for (let yy = 0; yy < ch; yy++) {
+    const srcOff = ((y0 + yy) * src.width + x0) * 4;
+    data.set(src.data.subarray(srcOff, srcOff + cw * 4), yy * cw * 4);
+  }
+  return { width: cw, height: ch, data };
+}
+
+export function makeCrops(warped: Raster, face: "front" | "back"): RegionCrop[] {
+  const w = warped.width;
+  const h = warped.height;
+  const c = Math.round(Math.min(w, h) * 0.22);
+  const e = Math.round(Math.min(w, h) * 0.12);
+  const specs: Array<{ id: string; x: number; y: number; w: number; h: number }> = [
+    { id: `${face}_tl`, x: 0, y: 0, w: c, h: c },
+    { id: `${face}_tr`, x: w - c, y: 0, w: c, h: c },
+    { id: `${face}_bl`, x: 0, y: h - c, w: c, h: c },
+    { id: `${face}_br`, x: w - c, y: h - c, w: c, h: c },
+    { id: `${face}_top`, x: c, y: 0, w: w - 2 * c, h: e },
+    { id: `${face}_bottom`, x: c, y: h - e, w: w - 2 * c, h: e },
+    { id: `${face}_left`, x: 0, y: c, w: e, h: h - 2 * c },
+    { id: `${face}_right`, x: w - e, y: c, w: e, h: h - 2 * c },
+    {
+      id: `${face}_surface`,
+      x: Math.round(w * 0.18),
+      y: Math.round(h * 0.18),
+      w: Math.round(w * 0.64),
+      h: Math.round(h * 0.64),
+    },
+  ];
+  return specs.map((spec) => {
+    const crop = cropRect(warped, spec.x, spec.y, spec.w, spec.h);
+    return { id: spec.id, png: encodePng(crop), width: crop.width, height: crop.height };
+  });
+}
+
+export function inspectCardImage(buf: Buffer, face: "front" | "back" = "front"): CardVisionResult {
+  const raster = decodeImage(buf);
+  const { width: canonicalWidth, height: canonicalHeight } = canonicalSize();
+  const bg = backgroundLuma(raster);
+  const box = foregroundBBox(raster, bg, SEGMENT_LUMA_DELTA);
+  if (!box) {
+    return {
+      ok: false,
+      reason: reasonOf("quad", "Card outline must be found to rectify and measure."),
+      photo: emptyPhoto(face, { card_long_side_px: Math.max(raster.width, raster.height) }),
+    };
+  }
+  const cardW = box.maxX - box.minX + 1;
+  const cardH = box.maxY - box.minY + 1;
+  const aabbLong = Math.max(cardW, cardH);
+  const outline = fitCardOutline(raster, bg, SEGMENT_LUMA_DELTA, aabbLong);
+  const fittedQuad: [Point, Point, Point, Point] = outline?.fittedQuad ?? [
+    { x: box.minX, y: box.minY },
+    { x: box.maxX, y: box.minY },
+    { x: box.maxX, y: box.maxY },
+    { x: box.minX, y: box.maxY },
+  ];
+  const skewDegrees = Math.max(blobSkewDegrees(raster, bg, SEGMENT_LUMA_DELTA), skewFromQuad(fittedQuad));
+  const quad = {
+    points: fittedQuad,
+    coverage: ((box.maxX - box.minX + 1) * (box.maxY - box.minY + 1)) / (raster.width * raster.height),
+    skewDegrees,
+  };
+  const longSide = outline ? Math.max(outline.width, outline.height) : aabbLong;
+  const marginPct = Math.min(box.minX, box.minY, raster.width - 1 - box.maxX, raster.height - 1 - box.maxY);
+  const frameMarginPct = (marginPct / Math.min(raster.width, raster.height)) * 100;
+  const residual = outline?.residualPx ?? 99;
+  const aspectErr = aspectErrorPct(outline?.width ?? cardW, outline?.height ?? cardH);
+  // Residual, not skew: a bite on a card tilted 4°+ is still occlusion.
+  const occlusion = residual > 3;
+  const warped = warpPerspective(raster, quad.points, canonicalWidth, canonicalHeight);
+  const gray = toGray(warped);
+  const blur = laplacianVariance(gray, warped.width, warped.height);
+  const crops = makeCrops(warped, face);
+  const cornerCrops = crops.filter((c) => /_(tl|tr|bl|br)$/.test(c.id));
+  const cornerBlur = Math.min(
+    ...cornerCrops.map((c) => {
+      const r = decodeImage(c.png);
+      return laplacianVariance(toGray(r), r.width, r.height);
+    }),
+  );
+  const glare = glareOnCornersOrEdges(warped);
+  const photo: PhotoQualityImage = {
+    face,
+    card_long_side_px: longSide,
+    native_px_per_mm: longSide / CARD_MM.h,
+    blur_laplacian_var: blur,
+    corner_blur_laplacian_var_min: cornerBlur,
+    glare_fraction: glare.fraction,
+    glare_in_corner_or_border: glare.onCornerOrBorder,
+    quad_detected: true,
+    quad_fit_residual_px: residual,
+    max_corner_angle_dev_deg: skewDegrees,
+    rectified_aspect_error_pct: aspectErr,
+    frame_margin_pct: frameMarginPct,
+    occlusion,
+  };
+  const centering = measureCentering(warped);
+  return {
+    ok: true,
+    warped,
+    warpedPng: encodePng(warped),
+    quad,
+    photo,
+    centering,
+    crops,
+  };
+}
+
+export function formatAxis(axis: AxisMeasurement): string {
+  return axis.ratio ?? "not measured";
+}
+
+export { ratioFromLargerPercent };

@@ -2,6 +2,7 @@ import { SAMPLE_CARDS } from "@tencheck/shared";
 import { NextResponse } from "next/server";
 import { getDb } from "@/server/db";
 import { deviceIdFrom } from "@/server/device";
+import { GradingUnavailableError } from "@/server/grading";
 import { createScan, PaywallError, startScanJob } from "@/server/scan-service";
 
 export const runtime = "nodejs";
@@ -58,6 +59,9 @@ export async function POST(request: Request) {
         },
         { status: 402 },
       );
+    }
+    if (err instanceof GradingUnavailableError) {
+      return NextResponse.json({ error: "grading_unavailable", message: err.message }, { status: 503 });
     }
     const message = err instanceof Error ? err.message : "Scan failed";
     return NextResponse.json({ error: message }, { status: 400 });

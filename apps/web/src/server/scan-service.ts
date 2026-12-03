@@ -5,6 +5,7 @@ import {
   DISCLAIMER,
   MOCK_PAYMENTS_LABEL,
   PLANS,
+  isSampleGrade,
   computeEntitlement,
   computeVerdict,
   disclaimerFor,
@@ -51,7 +52,7 @@ export type ScanResult = {
   grader: GraderId;
   card: ReturnType<typeof sampleValuesFor>;
   estimate: GradeEstimate;
-  grade: { low: number; high: number; confidence: number };
+  grade: { low: number | null; high: number | null; confidence: number | null };
   grade_labels: { low: string; high: string };
   limiting_factor: GradeEstimate["limiting_attribute"];
   photo_quality: ReturnType<typeof photoQualityFlags>;
@@ -64,6 +65,8 @@ export type ScanResult = {
   validation: "validated" | "unvalidated";
   official_graded_sample_count: number;
   entitlement: ReturnType<typeof computeEntitlement>;
+  company_predictions?: GradeEstimate["company_predictions"];
+  sample_grade: boolean;
 };
 
 async function getOrCreateUser(handles: DbHandles, deviceId: string) {
@@ -101,7 +104,9 @@ function toResult(
   const verdict = JSON.parse(row.verdictJson) as VerdictMath;
   const card = sampleValuesFor(requireSampleCard(row.cardId));
   const grader = resolveGrader(row.grader, verdict.grader);
-  const mapped = mapPredictedRange(estimate.grade_range, grader, estimate.confidence);
+  const mapped = estimate.grade_range
+    ? mapPredictedRange(estimate.grade_range, grader, estimate.confidence)
+    : { low: { label: "—" }, high: { label: "—" } };
   const validation = validationFor(grader);
   return {
     id: row.id,
@@ -110,7 +115,7 @@ function toResult(
     grader,
     card,
     estimate,
-    grade: uiGrade(estimate),
+    grade: uiGrade(estimate, grader),
     grade_labels: verdict.gradeLabels ?? { low: mapped.low.label, high: mapped.high.label },
     limiting_factor: estimate.limiting_attribute,
     photo_quality: photoQualityFlags(estimate),
@@ -123,6 +128,8 @@ function toResult(
     validation: validation.validation,
     official_graded_sample_count: validation.officialGradedSampleCount,
     entitlement,
+    company_predictions: estimate.company_predictions,
+    sample_grade: isSampleGrade({ modelVersion: row.modelVersion }),
   };
 }
 
@@ -183,6 +190,33 @@ export async function createScan(
 
   const card = requireSampleCard(input.cardId);
   const scanId = input.scanId ?? newId();
+  const grader = resolveGrader(input.grader, user.defaultGrader);
+  const graded = await getGradingProvider().grade({
+    front: input.front,
+    back: input.back,
+    cardCategory: card.category,
+    cardName: `${card.year} ${card.set} ${card.name}`,
+    grader,
+  });
+  const sampleGrade = isSampleGrade({
+    sampleGrade: graded.sampleGrade,
+    modelVersion: graded.modelVersion,
+  });
+  const values = sampleValuesFor(card);
+  const shipping = shippingFor(grader);
+  const shippingUsd = Number(process.env.SHIPPING_ESTIMATE_USD ?? shipping.estimateUsd);
+  const verdict = computeVerdict({
+    estimate: graded.estimate,
+    values,
+    grader,
+    shipping: {
+      estimateUsd: Number.isFinite(shippingUsd) ? shippingUsd : shipping.estimateUsd,
+      label: shipping.label,
+      verified: shipping.verified,
+      sourceUrl: shipping.sourceUrl,
+    },
+  });
+
   if (!input.scanId) {
     await recordEvent(handles.db, {
       event_name: "scan_started",
@@ -200,29 +234,6 @@ export async function createScan(
     await fs.writeFile(backPath, input.back);
   }
 
-  const grader = resolveGrader(input.grader, user.defaultGrader);
-  const graded = await getGradingProvider().grade({
-    front: input.front,
-    back: input.back,
-    cardCategory: card.category,
-    cardName: `${card.year} ${card.set} ${card.name}`,
-    grader,
-  });
-  const values = sampleValuesFor(card);
-  const shipping = shippingFor(grader);
-  const shippingUsd = Number(process.env.SHIPPING_ESTIMATE_USD ?? shipping.estimateUsd);
-  const verdict = computeVerdict({
-    estimate: graded.estimate,
-    values,
-    grader,
-    shipping: {
-      estimateUsd: Number.isFinite(shippingUsd) ? shippingUsd : shipping.estimateUsd,
-      label: shipping.label,
-      verified: shipping.verified,
-      sourceUrl: shipping.sourceUrl,
-    },
-  });
-
   const sharePath = path.join(handles.uploadDir, `${scanId}-share.png`);
   const png = await renderShareCardPng({
     cardName: values.cardName,
@@ -230,6 +241,7 @@ export async function createScan(
     grade: uiGrade(graded.estimate),
     values,
     verdict,
+    sampleGrade,
   });
   await fs.writeFile(sharePath, png);
 
@@ -255,11 +267,13 @@ export async function createScan(
     props: {
       model_version: graded.modelVersion,
       cost_usd: graded.costUsd,
-      grade_low: graded.estimate.grade_range.low,
-      grade_high: graded.estimate.grade_range.high,
-      confidence: graded.estimate.confidence,
+      grade_low: graded.estimate.grade_range?.low ?? null,
+      grade_high: graded.estimate.grade_range?.high ?? null,
+      confidence: graded.estimate.confidence ?? null,
       reshoot_required: graded.estimate.reshoot_required,
       grader,
+      prompt_tokens: graded.promptTokens,
+      completion_tokens: graded.completionTokens,
     },
   });
   await recordEvent(handles.db, {

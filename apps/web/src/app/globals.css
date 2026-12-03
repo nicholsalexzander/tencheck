@@ -98,6 +98,7 @@ h1 { font-size: clamp(40px, 7vw, 76px); line-height: 0.95; max-width: 14ch; }
 .pill.submit { background: rgba(94,207,154,0.15); color: var(--go); }
 .pill.dont_submit { background: rgba(224,112,96,0.15); color: var(--stop); }
 .pill.borderline, .pill.reshoot { background: rgba(212,181,106,0.15); color: var(--gold); }
+.pill.cannot_grade { background: rgba(224,112,96,0.15); color: var(--stop); }
 .math { display: grid; gap: 8px; font-variant-numeric: tabular-nums; }
 .math div { display: flex; justify-content: space-between; gap: 12px; }
 .subgrades { display: grid; gap: 10px; }

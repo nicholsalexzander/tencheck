@@ -1,14 +1,20 @@
 import { StubGradingProvider } from "./stub";
-import { VisionGradingProvider } from "./vision";
-import { selectGradingProvider, type GradingProvider } from "./provider";
+import { HybridGradingProvider } from "./hybrid";
+import { selectGradingProvider, warnDemoStubInProduction, type GradingProvider } from "./provider";
 
 export type { GradeInput, GradeOutput, GradingProvider } from "./provider";
-export { selectGradingProvider } from "./provider";
+export {
+  selectGradingProvider,
+  isDemoStubAllowed,
+  warnDemoStubInProduction,
+  GradingUnavailableError,
+} from "./provider";
 export { StubGradingProvider } from "./stub";
-export { VisionGradingProvider } from "./vision";
+export { HybridGradingProvider } from "./hybrid";
 
 export function getGradingProvider(): GradingProvider {
-  return selectGradingProvider() === "vision"
-    ? new VisionGradingProvider()
+  warnDemoStubInProduction();
+  return selectGradingProvider() === "hybrid"
+    ? new HybridGradingProvider()
     : new StubGradingProvider();
 }

@@ -36,8 +36,9 @@ describe("gradeWithStub", () => {
     const b = gradeWithStub(input);
     expect(a.estimate).toEqual(b.estimate);
     expect(a.modelVersion).toBe(STUB_MODEL_VERSION);
+    expect(a.sampleGrade).toBe(true);
     expect(a.costUsd).toBe(0);
-    expect(a.estimate.grade_range.low).toBeLessThanOrEqual(a.estimate.grade_range.high);
+    expect(a.estimate.grade_range!.low).toBeLessThanOrEqual(a.estimate.grade_range!.high);
   });
 
   it("changes when either photo changes", () => {
@@ -71,9 +72,9 @@ describe("gradeWithStub", () => {
       cardCategory: "pokemon",
       cardName: "1999 Base Set Ember Drake",
     });
-    expect(result.estimate.grade_range.high).toBeLessThanOrEqual(8);
-    expect(result.estimate.grade_range.low).not.toBe(10);
-    expect(result.estimate.grade_range.high).not.toBe(10);
+    expect(result.estimate.grade_range!.high).toBeLessThanOrEqual(8);
+    expect(result.estimate.grade_range!.low).not.toBe(10);
+    expect(result.estimate.grade_range!.high).not.toBe(10);
     expect(result.estimate.photo_quality.missing_back).toBe(true);
     expect(result.estimate.reshoot_required).toBe(true);
   });
@@ -90,7 +91,7 @@ describe("gradeWithStub", () => {
     expect(values.sample).toBe(true);
     expect(verdict.samplePrices).toBe(true);
     expect(verdict.fee.tier?.feeUsd).toBeGreaterThan(0);
-    expect(["submit", "dont_submit", "borderline", "reshoot"]).toContain(verdict.kind);
+    expect(["submit", "dont_submit", "borderline", "reshoot", "cannot_grade"]).toContain(verdict.kind);
   });
 });
 

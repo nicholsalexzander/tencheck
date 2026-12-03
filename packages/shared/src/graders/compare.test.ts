@@ -38,7 +38,9 @@ describe("compareGraders", () => {
     expect(ranked.map((row) => row.grader).sort()).toEqual(["CGC", "PSA", "SGC"]);
     expect(ranked).toHaveLength(3);
     for (let i = 1; i < ranked.length; i++) {
-      expect(ranked[i - 1]!.expectedNetUsd).toBeGreaterThanOrEqual(ranked[i]!.expectedNetUsd);
+      expect(ranked[i - 1]!.expectedNetUsd ?? Number.NEGATIVE_INFINITY).toBeGreaterThanOrEqual(
+        ranked[i]!.expectedNetUsd ?? Number.NEGATIVE_INFINITY,
+      );
     }
     expect(ranked.find((row) => row.grader === "PSA")?.headline).toMatch(/PSA fee/);
     expect(ranked.find((row) => row.grader === "CGC")?.headline).toMatch(/CGC fee/);
@@ -63,7 +65,7 @@ describe("compareGraders", () => {
     };
     const ranked = compareGraders(cheapTen, estimate(9, 10, 0.9));
     expect(ranked[0]!.grader).toBe("CGC");
-    expect(ranked[0]!.expectedNetUsd).toBeGreaterThan(ranked[1]!.expectedNetUsd);
+    expect(ranked[0]!.expectedNetUsd ?? 0).toBeGreaterThan(ranked[1]!.expectedNetUsd ?? 0);
     expect(ranked.map((row) => row.grader)).toContain("SGC");
   });
 
@@ -84,6 +86,6 @@ describe("compareGraders", () => {
     };
     const ranked = compareGraders(flat, estimate(7, 7, 0.5));
     expect(ranked.map((row) => row.grader)).toEqual(["CGC", "PSA", "SGC"]);
-    expect(ranked[0]!.expectedNetUsd).toBeGreaterThan(ranked[2]!.expectedNetUsd);
+    expect(ranked[0]!.expectedNetUsd ?? 0).toBeGreaterThan(ranked[2]!.expectedNetUsd ?? 0);
   });
 });

@@ -18,8 +18,8 @@ describe("per-company result view", () => {
     expect(view.showAttributeTiles).toBe(true);
     expect(view.range).toBe("8–9");
     expect(view.range.includes("9.5")).toBe(false);
-    expect(view.low.step).not.toBe(9.5);
-    expect(view.high.step).not.toBe(9.5);
+    expect(view.low?.step).not.toBe(9.5);
+    expect(view.high?.step).not.toBe(9.5);
     expect(view.displayValues.nineLabel).toBe("PSA 9");
     expect(view.displayValues.tenLabel).toBe("PSA 10");
     expect(view.unvalidated).toBe(true);
@@ -33,7 +33,7 @@ describe("per-company result view", () => {
     expect(view.grader).toBe("CGC");
     expect(view.showAttributeTiles).toBe(false);
     expect(companySubgradesOffered("CGC")).toBe(false);
-    expect(view.high.label).not.toMatch(/Perfect/i);
+    expect(view.high?.label).not.toMatch(/Perfect/i);
     expect(view.scaleNotes.join(" ")).toMatch(/Perfect 10 is retired/);
     expect(view.scaleNotes.join(" ")).toMatch(/subgrades/);
     expect(view.displayValues.nineLabel).toBe("CGC 9");
@@ -45,10 +45,10 @@ describe("per-company result view", () => {
     expect(view.grader).toBe("SGC");
     expect(view.showAttributeTiles).toBe(false);
     expect(view.range).toMatch(/9\.5/);
-    expect(view.low.step).toBe(9.5);
-    expect(view.high.step).toBe(10);
-    expect(view.high.tier).toBe("standard");
-    expect(view.high.label).toMatch(/10 Gem/);
+    expect(view.low?.step).toBe(9.5);
+    expect(view.high?.step).toBe(10);
+    expect(view.high?.tier).toBe("standard");
+    expect(view.high?.label).toMatch(/10 Gem/);
     expect(view.pristine).toBe(false);
     expect(view.scaleNotes.join(" ")).toMatch(/9\.5/);
     expect(view.displayValues.nineLabel).toBe("SGC 9");

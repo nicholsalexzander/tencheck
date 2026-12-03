@@ -1,12 +1,14 @@
 import { DISCLAIMER, SAMPLE_PRICES_LABEL, type VerdictMath } from "@tencheck/shared";
+import { shareCardPreviewLabel } from "@/lib/scan-result-ui";
 import { tinyPng } from "./image-meta";
 
 export type ShareCardInput = {
   cardName: string;
   setLine: string;
-  grade: { low: number; high: number; confidence: number };
+  grade: { low: number | null; high: number | null; confidence: number | null };
   values: { raw: number; grade9: number; grade10: number };
   verdict: Pick<VerdictMath, "kind" | "label" | "expectedNetUsd">;
+  sampleGrade?: boolean;
 };
 
 function money(n: number): string {
@@ -18,10 +20,24 @@ function money(n: number): string {
 export async function renderShareCardPng(input: ShareCardInput): Promise<Buffer> {
   try {
     const { ImageResponse } = await import("next/og");
-    const range = `${formatGrade(input.grade.low)}–${formatGrade(input.grade.high)}`;
-    const confidence = `${Math.round(input.grade.confidence * 100)}% confidence`;
+    const range =
+      input.grade.low == null || input.grade.high == null
+        ? input.verdict.kind === "cannot_grade"
+          ? "Cannot grade"
+          : "Retake — no grade"
+        : `${formatGrade(input.grade.low)}–${formatGrade(input.grade.high)}`;
+    const confidence =
+      input.grade.low == null || input.grade.high == null || input.grade.confidence == null
+        ? input.verdict.kind === "cannot_grade"
+          ? "Cannot grade — no confidence"
+          : "Retake — no confidence"
+        : `${Math.round(input.grade.confidence * 100)}% confidence`;
     const verdictColor =
-      input.verdict.kind === "submit" ? "#5ecf9a" : input.verdict.kind === "dont_submit" ? "#e07060" : "#d4b56a";
+      input.verdict.kind === "submit"
+        ? "#5ecf9a"
+        : input.verdict.kind === "dont_submit" || input.verdict.kind === "cannot_grade"
+          ? "#e07060"
+          : "#d4b56a";
 
     const element = (
       <div
@@ -38,7 +54,13 @@ export async function renderShareCardPng(input: ShareCardInput): Promise<Buffer>
       >
         <div style={{ display: "flex", justifyContent: "space-between", fontSize: 28, letterSpacing: 4, textTransform: "uppercase", color: "#d4b56a" }}>
           <span>TenCheck</span>
-          <span>Preview</span>
+          {shareCardPreviewLabel(input.sampleGrade) ? (
+            <span style={{ fontSize: 18, letterSpacing: 2, maxWidth: 520, textAlign: "right" }}>
+              {shareCardPreviewLabel(input.sampleGrade)}
+            </span>
+          ) : (
+            <span />
+          )}
         </div>
         <div style={{ display: "flex", flexDirection: "column", marginTop: 80 }}>
           <div style={{ fontSize: 22, color: "#9a9486", letterSpacing: 2, textTransform: "uppercase" }}>{input.setLine}</div>
@@ -79,7 +101,9 @@ export async function renderShareCardPng(input: ShareCardInput): Promise<Buffer>
           }}
         >
           {input.verdict.label}
-          {input.verdict.kind !== "reshoot"
+          {input.verdict.kind !== "reshoot" &&
+          input.verdict.kind !== "cannot_grade" &&
+          input.verdict.expectedNetUsd != null
             ? ` · expected net ${money(input.verdict.expectedNetUsd)}`
             : ""}
         </div>
