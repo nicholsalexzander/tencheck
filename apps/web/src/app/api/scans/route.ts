@@ -74,12 +74,14 @@ export async function POST(request: Request) {
     }
 
     const form = await request.formData();
-    const cardId = String(form.get("cardId") ?? "");
+    const cardIdRaw = form.get("cardId");
+    const cardId =
+      typeof cardIdRaw === "string" && cardIdRaw.trim() ? cardIdRaw.trim() : undefined;
     const scanId = form.get("scanId") ? String(form.get("scanId")) : undefined;
     const grader = form.get("grader") ? String(form.get("grader")) : undefined;
     const frontFile = form.get("front");
     const backFile = form.get("back");
-    if (!cardId || !(frontFile instanceof File)) {
+    if (!(frontFile instanceof File)) {
       return jsonError("bad_request", 400);
     }
     const front = Buffer.from(await frontFile.arrayBuffer());

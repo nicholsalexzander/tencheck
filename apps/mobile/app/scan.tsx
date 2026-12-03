@@ -33,9 +33,6 @@ import { capturePreviewSource, shouldUseBundledSampleShutter } from "../lib/scan
 import { useShotMode } from "../lib/shot";
 import { CARD_ASPECT, color, fontFamily } from "../lib/theme";
 
-/** Sample-price catalog row until live card identification exists. Not the user's card. */
-const SAMPLE_PRICE_CARD_ID = "charizard-base-holo";
-
 const GUIDES = ["centering", "corners", "edges", "surface"] as const;
 const GUIDE_TIPS: Record<(typeof GUIDES)[number], string> = {
   centering: "Square to the card. Shoot from directly above.",
@@ -121,7 +118,6 @@ export default function ScanScreen() {
     const front = result.draft.frontUri;
     const back = result.draft.backUri;
     setScanDraft({
-      cardId: SAMPLE_PRICE_CARD_ID,
       frontUri: front,
       backUri: back,
       frontWidth: sizesRef.current[front]?.width,

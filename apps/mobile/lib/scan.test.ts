@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { SCAN_CLIENT_TIMEOUT_MS, computeEntitlement } from "@tencheck/shared";
+import { SCAN_CLIENT_TIMEOUT_MS, UNIDENTIFIED_CARD_NAME, computeEntitlement } from "@tencheck/shared";
 import { scanPayloadFromApiJson } from "./scan-payload";
 import { scanPhotoSources, scanUploadParts, uploadUsesCapturedPhotos } from "./scan-photos";
 
@@ -106,7 +106,6 @@ describe("post-200 reshoot payload", () => {
         },
         grade: { low: null, high: null, confidence: null },
         verdict: { kind: "reshoot", label: "Reshoot", grader: "PSA" },
-        card: { cardName: "Charizard Holo", set: "Base Set", year: 1999, raw: 280 },
         entitlement,
       },
       false,
@@ -115,15 +114,45 @@ describe("post-200 reshoot payload", () => {
     expect(payload.id).toBe("7900bec5-94a2-4961-a8ca-80398b58e3cd");
     expect(payload.estimate.reshoot_required).toBe(true);
     expect(payload.grade.low).toBeNull();
-    expect(payload.card.cardName).toBe("Charizard Holo");
+    expect(payload.card.cardName).toBe(UNIDENTIFIED_CARD_NAME);
+    expect(payload.card.cardName).not.toMatch(/Charizard/i);
+    expect(payload.card.raw).toBe(0);
     expect(payload.verdict.kind).toBe("reshoot");
   });
 
   it("does not throw when card, verdict, or grade_range are missing", () => {
     const payload = scanPayloadFromApiJson({ id: "s-sparse", grader: "PSA" }, false);
     expect(payload.id).toBe("s-sparse");
-    expect(payload.card.cardName.length).toBeGreaterThan(0);
+    expect(payload.card.cardName).toBe(UNIDENTIFIED_CARD_NAME);
+    expect(payload.card.cardName).not.toMatch(/Charizard/i);
     expect(payload.verdict.kind).toBe("reshoot");
     expect(payload.grade.low).toBeNull();
+  });
+});
+
+describe("scan card identity", () => {
+  it("does not hardcode Charizard on the live scan draft or remote upload", () => {
+    const scanSrc = readFileSync(fileURLToPath(new URL("./scan.ts", import.meta.url)), "utf8");
+    const screenSrc = readFileSync(fileURLToPath(new URL("../app/scan.tsx", import.meta.url)), "utf8");
+    const payloadSrc = readFileSync(fileURLToPath(new URL("./scan-payload.ts", import.meta.url)), "utf8");
+    expect(screenSrc).not.toContain("charizard-base-holo");
+    expect(screenSrc).not.toContain("SAMPLE_PRICE_CARD_ID");
+    expect(scanSrc).not.toContain("charizard-base-holo");
+    expect(payloadSrc).not.toContain("charizard-base-holo");
+  });
+
+  it("keeps a known catalog card when the API identifies one", () => {
+    const payload = scanPayloadFromApiJson(
+      {
+        id: "s-known",
+        grader: "PSA",
+        card: { cardId: "gengar-fossil-holo", cardName: "Gengar Holo" },
+        entitlement,
+      },
+      false,
+    );
+    expect(payload.card.cardId).toBe("gengar-fossil-holo");
+    expect(payload.card.cardName).toBe("Gengar Holo");
+    expect(payload.card.raw).toBeGreaterThan(0);
   });
 });

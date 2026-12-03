@@ -101,7 +101,7 @@ export default function ResultScreen() {
 
   async function share() {
     await markShared(scan.id);
-    const message = shareResultMessage(shown, scan.card?.cardName ?? "Card");
+    const message = shareResultMessage(shown, shown.cardName);
     await Share.share({ message });
   }
 
@@ -129,10 +129,12 @@ export default function ResultScreen() {
             href="/"
             center={
               <View style={styles.head}>
-                <Text style={styles.cardName}>{scan.card?.cardName ?? "Card"}</Text>
-                <Text style={styles.subhead}>
-                  {scan.card?.set ?? ""} · {scan.card?.year ?? ""}
-                </Text>
+                <Text style={styles.cardName}>{shown.cardName}</Text>
+                {shown.hasSamplePrices ? (
+                  <Text style={styles.subhead}>
+                    {scan.card?.set ?? ""} · {scan.card?.year ?? ""}
+                  </Text>
+                ) : null}
               </View>
             }
             trailing={
@@ -212,16 +214,22 @@ export default function ResultScreen() {
             </Glass>
           )}
 
-          <Glass padded={false} style={styles.stats}>
-            <Stat label="Raw" value={formatMoney(shown.displayValues.raw)} />
-            <View style={styles.statDiv} />
-            <Stat label={shown.displayValues.nineLabel} value={formatMoney(shown.displayValues.nine)} mint />
-            <View style={styles.statDiv} />
-            <Stat label={shown.displayValues.tenLabel} value={formatMoney(shown.displayValues.ten)} />
-          </Glass>
-          <Text style={styles.sample}>
-            {shown.feeLine ? `${SAMPLE_PRICES_LABEL} · ${shown.feeLine}` : SAMPLE_PRICES_LABEL}
-          </Text>
+          {shown.hasSamplePrices ? (
+            <>
+              <Glass padded={false} style={styles.stats}>
+                <Stat label="Raw" value={formatMoney(shown.displayValues.raw)} />
+                <View style={styles.statDiv} />
+                <Stat label={shown.displayValues.nineLabel} value={formatMoney(shown.displayValues.nine)} mint />
+                <View style={styles.statDiv} />
+                <Stat label={shown.displayValues.tenLabel} value={formatMoney(shown.displayValues.ten)} />
+              </Glass>
+              <Text style={styles.sample}>
+                {shown.feeLine ? `${SAMPLE_PRICES_LABEL} · ${shown.feeLine}` : SAMPLE_PRICES_LABEL}
+              </Text>
+            </>
+          ) : (
+            <Text style={styles.sample}>{shown.samplePricesLabel}</Text>
+          )}
 
           <View style={{ marginTop: 8 }}>
             <VerdictBanner verdict={shown.verdict} compact />

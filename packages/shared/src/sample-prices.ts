@@ -238,6 +238,12 @@ export const SAMPLE_CARDS: SampleCard[] = [
 
 export const DEFAULT_SAMPLE_CARD_ID = SAMPLE_CARDS[0]!.id;
 
+/** Shown when a scan has no known catalog identity. Never a guessed card name. */
+export const UNIDENTIFIED_CARD_NAME = "Unidentified card";
+
+/** Result copy when sample prices cannot be looked up for a specific card id. */
+export const NO_SAMPLE_PRICES_LABEL = "No sample prices for this card";
+
 export const PRICECHARTING_FEED_NOTE =
   "PriceCharting/SportsCardsPro expose CGC and SGC grade fields for a future licensed feed. No feed integration and no API keys in this package.";
 
@@ -251,6 +257,81 @@ export function requireSampleCard(id: string): SampleCard {
     throw new Error(`Unknown sample card: ${id}`);
   }
   return card;
+}
+
+export function hasSamplePrices(cardId: string | null | undefined): boolean {
+  return Boolean(cardId && getSampleCard(cardId));
+}
+
+export function isUnidentifiedSample(
+  values: Pick<SampleValues, "cardId" | "cardName" | "label">,
+): boolean {
+  return !values.cardId || values.cardName === UNIDENTIFIED_CARD_NAME || values.label === NO_SAMPLE_PRICES_LABEL;
+}
+
+/**
+ * Catalog identity only. `identification.notes` counts when it is an exact sample
+ * card id — never a free-text name match, which would invent a card.
+ */
+export function identifiedSampleCard(input: {
+  cardId?: string | null;
+  identification?: { notes?: string; category?: string | null } | null;
+}): SampleCard | undefined {
+  const id = input.cardId?.trim();
+  if (id) {
+    const byId = getSampleCard(id);
+    if (byId) return byId;
+  }
+  const notes = input.identification?.notes?.trim();
+  if (notes) {
+    const byNotes = getSampleCard(notes);
+    if (byNotes) return byNotes;
+  }
+  return undefined;
+}
+
+export function unidentifiedSampleValues(): SampleValues {
+  return {
+    cardId: "",
+    cardName: UNIDENTIFIED_CARD_NAME,
+    set: "",
+    year: 0,
+    category: "pokemon",
+    raw: 0,
+    grade9: 0,
+    grade10: 0,
+    psa9: 0,
+    psa10: 0,
+    cgc9: 0,
+    cgc10: 0,
+    cgcPristine10: 0,
+    sgc9: 0,
+    sgc10: 0,
+    sgcPristine10: 0,
+    sample: true,
+    label: NO_SAMPLE_PRICES_LABEL,
+  };
+}
+
+export function scanCardValues(input: {
+  cardId?: string | null;
+  identification?: { notes?: string; category?: string | null } | null;
+}): SampleValues {
+  const card = identifiedSampleCard(input);
+  return card ? sampleValuesFor(card) : unidentifiedSampleValues();
+}
+
+export function gradingCardInput(card: SampleCard | undefined): {
+  cardName: string;
+  cardCategory: string | null;
+} {
+  if (!card) {
+    return { cardName: UNIDENTIFIED_CARD_NAME, cardCategory: null };
+  }
+  return {
+    cardName: `${card.year} ${card.set} ${card.name}`,
+    cardCategory: card.category,
+  };
 }
 
 export type SampleValues = {
@@ -271,7 +352,7 @@ export type SampleValues = {
   sgc10: number;
   sgcPristine10: number;
   sample: true;
-  label: typeof SAMPLE_PRICES_LABEL;
+  label: typeof SAMPLE_PRICES_LABEL | typeof NO_SAMPLE_PRICES_LABEL;
 };
 
 export function sampleValuesFor(card: SampleCard): SampleValues {

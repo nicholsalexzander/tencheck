@@ -1,13 +1,13 @@
 import {
-  SAMPLE_PRICES_LABEL,
   computeEntitlement,
   computeVerdict,
   disclaimerFor,
+  identifiedSampleCard,
   mapPredictedRange,
-  requireSampleCard,
   resolveGrader,
   sampleValuesFor,
   uiGrade,
+  unidentifiedSampleValues,
   type GradeEstimate,
   type SampleValues,
   type VerdictMath,
@@ -26,10 +26,6 @@ function num(value: unknown, fallback = 0): number {
   return Number.isFinite(n) ? n : fallback;
 }
 
-function fallbackCard(): SampleValues {
-  return sampleValuesFor(requireSampleCard("charizard-base-holo"));
-}
-
 export function usableGradeRange(value: unknown): { low: number; high: number } | null {
   const rec = asRecord(value);
   if (!rec) return null;
@@ -38,30 +34,25 @@ export function usableGradeRange(value: unknown): { low: number; high: number } 
   return { low: rec.low, high: rec.high };
 }
 
-export function normalizeSampleCard(raw: unknown): SampleValues {
-  const fallback = fallbackCard();
+export function normalizeSampleCard(
+  raw: unknown,
+  identification?: { notes?: string; category?: string | null } | null,
+): SampleValues {
   const rec = asRecord(raw);
-  if (!rec) return fallback;
+  const cardId = typeof rec?.cardId === "string" ? rec.cardId : undefined;
+  const identified = identifiedSampleCard({ cardId, identification });
+  if (identified) return sampleValuesFor(identified);
+
+  const base = unidentifiedSampleValues();
+  if (!rec) return base;
+  const cardName = typeof rec.cardName === "string" ? rec.cardName.trim() : "";
+  if (!cardName) return base;
   return {
-    ...fallback,
-    cardId: typeof rec.cardId === "string" ? rec.cardId : fallback.cardId,
-    cardName: typeof rec.cardName === "string" ? rec.cardName : fallback.cardName,
-    set: typeof rec.set === "string" ? rec.set : fallback.set,
-    year: num(rec.year, fallback.year),
-    category: rec.category === "sports" ? "sports" : fallback.category,
-    raw: num(rec.raw, fallback.raw),
-    grade9: num(rec.grade9, fallback.grade9),
-    grade10: num(rec.grade10, fallback.grade10),
-    psa9: num(rec.psa9, fallback.psa9),
-    psa10: num(rec.psa10, fallback.psa10),
-    cgc9: num(rec.cgc9, fallback.cgc9),
-    cgc10: num(rec.cgc10, fallback.cgc10),
-    cgcPristine10: num(rec.cgcPristine10, fallback.cgcPristine10),
-    sgc9: num(rec.sgc9, fallback.sgc9),
-    sgc10: num(rec.sgc10, fallback.sgc10),
-    sgcPristine10: num(rec.sgcPristine10, fallback.sgcPristine10),
-    sample: true,
-    label: SAMPLE_PRICES_LABEL,
+    ...base,
+    cardName,
+    set: typeof rec.set === "string" ? rec.set : "",
+    year: num(rec.year, 0),
+    category: rec.category === "sports" ? "sports" : rec.category === "pokemon" ? "pokemon" : base.category,
   };
 }
 
@@ -96,7 +87,10 @@ export function scanPayloadFromApiJson(
 ): ScanPayload {
   const grader = resolveGrader(json.grader, asRecord(json.verdict)?.grader);
   const estimate = normalizeEstimate(json.estimate);
-  const card = normalizeSampleCard(json.card);
+  const identification = asRecord(estimate.card_identification) as
+    | { notes?: string; category?: string | null }
+    | null;
+  const card = normalizeSampleCard(json.card, identification);
   const range = usableGradeRange(estimate.grade_range);
   let mapped = { low: { label: "—" }, high: { label: "—" } };
   if (range && !estimate.reshoot_required) {

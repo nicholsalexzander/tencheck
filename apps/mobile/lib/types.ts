@@ -26,7 +26,8 @@ export type ScanPayload = {
 };
 
 export type ScanDraft = {
-  cardId: string;
+  /** Known sample catalog id when the client already identified the card. */
+  cardId?: string;
   frontUri: string;
   backUri: string | null;
   frontWidth?: number;

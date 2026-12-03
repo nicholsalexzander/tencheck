@@ -14,7 +14,7 @@ import {
   type CompanyGrade,
 } from "./graders/scales";
 import type { GradeEstimate } from "./grading-schema";
-import type { SampleValues } from "./sample-prices";
+import { isUnidentifiedSample, type SampleValues } from "./sample-prices";
 
 export type VerdictKind = "submit" | "dont_submit" | "borderline" | "reshoot" | "cannot_grade";
 
@@ -193,7 +193,7 @@ function withheldMoney(
   return {
     grader,
     gradeLabels: { low: "—", high: "—" },
-    rawUsd: values.raw,
+    rawUsd: isUnidentifiedSample(values) ? 0 : values.raw,
     valueAtLowUsd: null,
     valueAtHighUsd: null,
     expectedGradedUsd: null,
@@ -216,6 +216,34 @@ function withheldMoney(
   };
 }
 
+function unidentifiedVerdict(
+  grader: GraderId,
+  values: SampleValues,
+  shipping: ShippingConfig,
+  estimate: Pick<GradeEstimate, "grade_range" | "confidence">,
+  centering?: CenteringEvidence | null,
+): VerdictMath {
+  const withheld = withheldMoney(grader, values, shipping);
+  const range = estimate.grade_range;
+  const gradeLabels =
+    range && estimate.confidence != null
+      ? {
+          low: mapInternalGrade(range.low, grader, estimate.confidence, centering).label,
+          high: mapInternalGrade(range.high, grader, estimate.confidence, centering).label,
+        }
+      : withheld.gradeLabels;
+  return {
+    kind: "borderline",
+    label: "Unidentified card",
+    reason: values.label,
+    headline: values.label,
+    rangeNote: "",
+    ...withheld,
+    gradeLabels,
+    rawUsd: 0,
+  };
+}
+
 export function computeVerdict(input: {
   estimate: Pick<
     GradeEstimate,
@@ -231,6 +259,7 @@ export function computeVerdict(input: {
   const shipping = input.shipping ?? shippingFor(grader);
   const range = input.estimate.grade_range;
   const cannotGrade = input.estimate.ungradable_risk?.flagged === true;
+  const priced = !isUnidentifiedSample(input.values);
   if (cannotGrade || input.estimate.reshoot_required || !range || input.estimate.confidence == null) {
     const withheld = withheldMoney(grader, input.values, shipping);
     if (cannotGrade) {
@@ -251,6 +280,9 @@ export function computeVerdict(input: {
       rangeNote: "",
       ...withheld,
     };
+  }
+  if (!priced) {
+    return unidentifiedVerdict(grader, input.values, shipping, input.estimate, input.centering);
   }
   const low = range.low;
   const high = range.high;

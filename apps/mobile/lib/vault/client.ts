@@ -1,6 +1,8 @@
 import {
+  UNIDENTIFIED_CARD_NAME,
   VaultService,
   createPriceProvider,
+  hasSamplePrices,
   mapInternalGrade,
   type GraderId,
   type NewVaultItemInput,
@@ -50,13 +52,13 @@ export function vaultItemFromScan(scan: ScanPayload): NewVaultItemInput {
   return {
     scanId: scan.id,
     card: {
-      name: scan.card.cardName,
-      gameOrSport: scan.card.category,
-      set: scan.card.set,
+      name: scan.card.cardName || UNIDENTIFIED_CARD_NAME,
+      gameOrSport: hasSamplePrices(scan.card.cardId) ? scan.card.category : "unknown",
+      set: scan.card.set || "Unknown",
       number: null,
-      year: scan.card.year,
+      year: scan.card.year || null,
       variant: null,
-      sampleCardId: scan.card.cardId,
+      sampleCardId: hasSamplePrices(scan.card.cardId) ? scan.card.cardId : null,
     },
     grader,
     grade: {

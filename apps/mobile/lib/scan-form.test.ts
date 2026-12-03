@@ -110,19 +110,26 @@ describe("Expo fetch FormData parts", () => {
     expect(back.name).toBe("back.jpg");
   });
 
-  it("includes cardId/grader/scanId string fields next to the JPEG parts", async () => {
+  it("includes grader/scanId string fields next to the JPEG parts without requiring cardId", async () => {
     const { form, appended } = capturingForm();
     const built = await buildScanUploadForm({
-      cardId: "charizard-base-holo",
       grader: "PSA",
       scanId: "scan-1",
       parts: scanUploadParts({ frontUri: FRONT, backUri: null }),
       readBytes: async () => jpegBytes(),
     });
     expect(built).toBeInstanceOf(FormData);
-    expect(built.get("cardId")).toBe("charizard-base-holo");
+    expect(built.get("cardId")).toBeNull();
     expect(built.get("grader")).toBe("PSA");
     expect(built.get("scanId")).toBe("scan-1");
+
+    const withCard = await buildScanUploadForm({
+      cardId: "gengar-fossil-holo",
+      grader: "CGC",
+      parts: scanUploadParts({ frontUri: FRONT, backUri: null }),
+      readBytes: async () => jpegBytes(),
+    });
+    expect(withCard.get("cardId")).toBe("gengar-fossil-holo");
 
     await appendScanUploadParts(form, scanUploadParts({ frontUri: FRONT, backUri: null }), {
       readBytes: async () => jpegBytes(),
