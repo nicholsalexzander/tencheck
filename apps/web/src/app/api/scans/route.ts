@@ -2,7 +2,8 @@ import { SAMPLE_CARDS } from "@tencheck/shared";
 import { NextResponse } from "next/server";
 import { getDb } from "@/server/db";
 import { deviceIdFrom } from "@/server/device";
-import { logScanRequest } from "@/server/scan-request-log";
+import { GradingBusyError } from "@/server/grading";
+import { logScanRequest, recordGeminiScanLog, withScanLogContext } from "@/server/scan-request-log";
 import { PayloadTooLargeError, filesPayloadTooLarge, requestPayloadTooLarge } from "@/server/scan-limits";
 import { jsonError, scanCatchResponse } from "@/server/scan-route-errors";
 import { createScan, startScanJob } from "@/server/scan-service";
@@ -12,19 +13,28 @@ export const runtime = "nodejs";
 export const maxDuration = 60;
 
 async function withScanLog(request: Request, run: () => Promise<NextResponse>): Promise<NextResponse> {
-  const startedAt = Date.now();
-  let status = 500;
-  try {
-    const res = await run();
-    status = res.status;
-    return res;
-  } catch (err) {
-    const res = scanCatchResponse(err);
-    status = res.status;
-    return res;
-  } finally {
-    logScanRequest(request, status, startedAt);
-  }
+  return withScanLogContext(async () => {
+    const startedAt = Date.now();
+    let status = 500;
+    try {
+      const res = await run();
+      status = res.status;
+      return res;
+    } catch (err) {
+      if (err instanceof GradingBusyError) {
+        recordGeminiScanLog({
+          status: err.upstreamStatus,
+          error: err.upstreamError,
+          message: err.upstreamMessage,
+        });
+      }
+      const res = scanCatchResponse(err);
+      status = res.status;
+      return res;
+    } finally {
+      logScanRequest(request, status, startedAt);
+    }
+  });
 }
 
 export async function GET(request: Request) {

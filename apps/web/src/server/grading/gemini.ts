@@ -8,7 +8,8 @@ import {
   type GradeFindings,
   type SurfaceItem,
 } from "@tencheck/shared";
-import { GradingBusyError } from "./provider";
+import { recordGeminiScanLog, sanitizeGeminiLogText } from "../scan-request-log";
+import { GradingBusyError, type GeminiUpstreamInfo } from "./provider";
 import { z } from "zod";
 import type { RegionCrop } from "./cv/card-vision";
 
@@ -160,6 +161,9 @@ export type GeminiCallResult =
       promptTokens: number;
       completionTokens: number;
       model: string;
+      upstreamStatus?: number;
+      upstreamError?: string | null;
+      upstreamMessage?: string | null;
     }
   | {
       ok: false;
@@ -167,6 +171,9 @@ export type GeminiCallResult =
       promptTokens: number;
       completionTokens: number;
       model: string;
+      upstreamStatus?: number;
+      upstreamError?: string | null;
+      upstreamMessage?: string | null;
     };
 
 export type GeminiTransport = (
@@ -183,6 +190,38 @@ export function geminiHttpKind(status: number): "ok" | "busy" | "error" {
   if (status === 429 || status === 503) return "busy";
   if (status >= 200 && status < 300) return "ok";
   return "error";
+}
+
+export function geminiUpstreamFrom(json: unknown, httpStatus?: number): GeminiUpstreamInfo {
+  let statusStr: string | null = null;
+  let message: string | null = null;
+  if (json && typeof json === "object" && "error" in json) {
+    const err = (json as { error?: unknown }).error;
+    if (typeof err === "string" && err.trim()) {
+      message = sanitizeGeminiLogText(err);
+    } else if (err && typeof err === "object") {
+      const rec = err as { status?: unknown; message?: unknown };
+      if (typeof rec.status === "string" && rec.status.trim()) statusStr = rec.status.trim();
+      if (typeof rec.message === "string" && rec.message.trim()) {
+        message = sanitizeGeminiLogText(rec.message);
+      }
+    }
+  }
+  return {
+    upstreamStatus: httpStatus,
+    upstreamError: statusStr,
+    upstreamMessage: message,
+  };
+}
+
+function rememberGeminiCall(json: unknown, httpStatus?: number): GeminiUpstreamInfo {
+  const upstream = geminiUpstreamFrom(json, httpStatus);
+  recordGeminiScanLog({
+    status: upstream.upstreamStatus,
+    error: upstream.upstreamError,
+    message: upstream.upstreamMessage,
+  });
+  return upstream;
 }
 
 const GEMINI_URL = (model: string) =>
@@ -322,8 +361,9 @@ export async function requestGeminiFindings(input: {
   };
   const transport = input.transport ?? defaultGeminiTransport;
   const { ok, json, status } = await transport(body, model, input.key);
+  const upstream = rememberGeminiCall(json, status);
   if (status != null && geminiHttpKind(status) === "busy") {
-    throw new GradingBusyError(status);
+    throw new GradingBusyError(status, undefined, upstream);
   }
   const extracted = extractText(json);
   if (!ok || !extracted.text) {
@@ -333,6 +373,7 @@ export async function requestGeminiFindings(input: {
       promptTokens: extracted.prompt,
       completionTokens: extracted.completion,
       model,
+      ...upstream,
     };
   }
   let parsedJson: unknown;
@@ -345,10 +386,11 @@ export async function requestGeminiFindings(input: {
       promptTokens: extracted.prompt,
       completionTokens: extracted.completion,
       model,
+      ...upstream,
     };
   }
   const result = parseGeminiFindingsPayload(parsedJson, cropIds);
-  return { ...result, promptTokens: extracted.prompt, completionTokens: extracted.completion, model };
+  return { ...result, promptTokens: extracted.prompt, completionTokens: extracted.completion, model, ...upstream };
 }
 
 const CORNER_POS: Record<string, CornerFinding["position"]> = {

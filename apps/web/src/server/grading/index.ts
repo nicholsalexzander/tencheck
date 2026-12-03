@@ -9,6 +9,7 @@ export {
   warnDemoStubInProduction,
   GradingUnavailableError,
   GradingBusyError,
+  type GeminiUpstreamInfo,
 } from "./provider";
 export { StubGradingProvider } from "./stub";
 export { HybridGradingProvider } from "./hybrid";

@@ -25,6 +25,7 @@ describe("scans route payload guard", () => {
     expect(logged.event).toBe("scans");
     expect(logged.status).toBe(413);
     expect(typeof logged.duration_ms).toBe("number");
+    expect(logged.gemini_status).toBeUndefined();
     info.mockRestore();
   });
 });
