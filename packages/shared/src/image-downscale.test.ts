@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  GEMINI_TIMEOUT_MS,
+  SCAN_CLIENT_TIMEOUT_MS,
   SCAN_JPEG_QUALITY,
   SCAN_MAX_CONTENT_LENGTH,
   SCAN_MAX_FILE_BYTES,
   SCAN_MAX_LONG_EDGE_PX,
   SCAN_MULTIPART_BUDGET_BYTES,
+  SCAN_ROUTE_MAX_DURATION_SECONDS,
   VERCEL_BODY_LIMIT_BYTES,
   combinedUploadBytes,
   contentLengthOverLimit,
@@ -30,6 +33,17 @@ describe("image downscale planning", () => {
 
   it("leaves an already-small photo alone", () => {
     expect(downscaleSize(1200, 900)).toEqual({ width: 1200, height: 900, didScale: false });
+  });
+});
+
+describe("scan duration ladder", () => {
+  it("keeps Gemini under the route cap and the client just under it", () => {
+    expect(SCAN_ROUTE_MAX_DURATION_SECONDS).toBe(60);
+    expect(GEMINI_TIMEOUT_MS).toBe(45_000);
+    expect(SCAN_CLIENT_TIMEOUT_MS).toBe(55_000);
+    expect(GEMINI_TIMEOUT_MS).toBeLessThan(SCAN_ROUTE_MAX_DURATION_SECONDS * 1000);
+    expect(SCAN_CLIENT_TIMEOUT_MS).toBeLessThan(SCAN_ROUTE_MAX_DURATION_SECONDS * 1000);
+    expect(GEMINI_TIMEOUT_MS).toBeLessThan(SCAN_CLIENT_TIMEOUT_MS);
   });
 });
 

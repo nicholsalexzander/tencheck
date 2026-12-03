@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { computeEntitlement } from "@tencheck/shared";
+import { SCAN_CLIENT_TIMEOUT_MS, computeEntitlement } from "@tencheck/shared";
 import { scanPayloadFromApiJson } from "./scan-payload";
 import { scanPhotoSources, scanUploadParts, uploadUsesCapturedPhotos } from "./scan-photos";
 
@@ -68,5 +70,13 @@ describe("scanPayloadFromApiJson", () => {
     expect(shown.usedBundledSample).toBe(false);
     const parts = scanUploadParts({ frontUri: front, backUri: back });
     expect(uploadUsesCapturedPhotos(parts, { frontUri: front, backUri: back })).toBe(true);
+  });
+});
+
+describe("remote scan client timeout", () => {
+  it("waits 55s on the scan POST so a JSON timeout can arrive before the client aborts", () => {
+    expect(SCAN_CLIENT_TIMEOUT_MS).toBe(55_000);
+    const src = readFileSync(fileURLToPath(new URL("./scan.ts", import.meta.url)), "utf8");
+    expect(src).toContain("timeoutMs: SCAN_CLIENT_TIMEOUT_MS");
   });
 });

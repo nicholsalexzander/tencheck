@@ -15,12 +15,16 @@ export const SCAN_JPEG_QUALITY = 0.72;
 export const SCAN_MAX_BYTES_PER_IMAGE = 1_200_000;
 
 /**
- * Hobby default maxDuration is 10s (not changed in this PR). Client waits just
- * longer so a platform 504 can arrive and map to timeout copy.
+ * /api/scans sets maxDuration = 60s. Hobby + Fluid compute allows up to 300s
+ * (https://vercel.com/docs/functions/configuring-functions/duration); 60s is a
+ * per-route cap so a hung grade cannot run for the full plan maximum.
+ *
+ * Abort Gemini at 45s so the route can still return JSON timeout before the
+ * platform 504. The mobile client waits 55s so that JSON (or a 504) can arrive.
  */
-export const SCAN_CLIENT_TIMEOUT_MS = 12_000;
-/** Abort Gemini before Hobby's 10s kill so the route can return JSON. */
-export const GEMINI_TIMEOUT_MS = 8_000;
+export const SCAN_ROUTE_MAX_DURATION_SECONDS = 60;
+export const SCAN_CLIENT_TIMEOUT_MS = 55_000;
+export const GEMINI_TIMEOUT_MS = 45_000;
 export const SCAN_MULTIPART_OVERHEAD_BYTES = 64_000;
 
 export type PixelSize = { width: number; height: number };

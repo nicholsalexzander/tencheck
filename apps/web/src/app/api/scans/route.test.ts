@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { scanErrorBody } from "@tencheck/shared";
-import { POST } from "./route";
+import { SCAN_ROUTE_MAX_DURATION_SECONDS, scanErrorBody } from "@tencheck/shared";
+import { ScanTimeoutError } from "@/server/scan-limits";
+import { isAbortOrTimeout, scanCatchResponse } from "@/server/scan-route-errors";
+import { maxDuration, POST } from "./route";
 
 describe("scans route payload guard", () => {
   it("returns a 413 JSON body when Content-Length exceeds the cap, without grading", async () => {
@@ -17,5 +19,25 @@ describe("scans route payload guard", () => {
     expect(json.code).toBe("payload_too_large");
     expect(json.error).toBe("payload_too_large");
     expect(json.message).toBe(scanErrorBody("payload_too_large").message);
+  });
+});
+
+describe("scans route duration", () => {
+  it("exports maxDuration 60 so Vercel does not kill the function at the old 10s default", () => {
+    expect(maxDuration).toBe(60);
+    expect(maxDuration).toBe(SCAN_ROUTE_MAX_DURATION_SECONDS);
+  });
+
+  it("maps Gemini abort / ScanTimeoutError to a 504 JSON timeout body", async () => {
+    const abort = new Error("The operation was aborted.");
+    abort.name = "AbortError";
+    expect(isAbortOrTimeout(abort)).toBe(true);
+    const fromAbort = scanCatchResponse(abort);
+    expect(fromAbort.status).toBe(504);
+    await expect(fromAbort.json()).resolves.toEqual(scanErrorBody("timeout"));
+
+    const fromDeadline = scanCatchResponse(new ScanTimeoutError());
+    expect(fromDeadline.status).toBe(504);
+    await expect(fromDeadline.json()).resolves.toEqual(scanErrorBody("timeout"));
   });
 });
