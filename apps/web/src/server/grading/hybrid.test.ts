@@ -138,6 +138,36 @@ describe("HybridGradingProvider", () => {
     expect(out.costUsd).toBeGreaterThan(0);
   });
 
+  it("records the fallback model id on modelVersion without inventing a grade", async () => {
+    const models: string[] = [];
+    const provider = new HybridGradingProvider({
+      apiKey: "test-key",
+      model: "gemini-3.8-flash",
+      fallbackModel: "gemini-3.6-flash",
+      maxRetries: 1,
+      clock: { now: () => Date.now(), sleep: async () => {} },
+      transport: async (body, model, key) => {
+        models.push(model);
+        if (model === "gemini-3.8-flash") {
+          return { ok: false, status: 503, json: { error: { status: "UNAVAILABLE", message: "high demand" } } };
+        }
+        return transportWith(cleanPayload())(body, model, key);
+      },
+    });
+    const out = await provider.grade({
+      front: LARGE_FRONT,
+      back: LARGE_BACK,
+      cardCategory: "sports",
+      cardName: "Fallback model version",
+      grader: "PSA",
+    });
+    expect(models[0]).toBe("gemini-3.8-flash");
+    expect(models.at(-1)).toBe("gemini-3.6-flash");
+    expect(out.modelVersion).toBe(`${HYBRID_MODEL_VERSION}:gemini-3.6-flash`);
+    expect(out.sampleGrade).toBe(false);
+    expect(out.estimate.company_predictions?.PSA.engine_status).toBe("graded");
+  });
+
   it("walks a Pokemon TCG 58/42 card and applies the CGC TCG assumption (confidence ~0.837)", async () => {
     const front = syntheticCardPng({ ...LARGE, left: 58, right: 42, top: 52, bottom: 48 });
     const back = syntheticCardPng({

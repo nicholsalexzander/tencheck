@@ -1,4 +1,5 @@
 import {
+  DEFAULT_GEMINI_FALLBACK_MODEL,
   DEFAULT_GEMINI_MODEL,
   GEMINI_TIMEOUT_MS,
   GRADE_RULES,
@@ -8,7 +9,7 @@ import {
   type GradeFindings,
   type SurfaceItem,
 } from "@tencheck/shared";
-import { recordGeminiScanLog, sanitizeGeminiLogText } from "../scan-request-log";
+import { recordGeminiAttempt, sanitizeGeminiLogText } from "../scan-request-log";
 import { GradingBusyError, type GeminiUpstreamInfo } from "./provider";
 import { z } from "zod";
 import type { RegionCrop } from "./cv/card-vision";
@@ -176,20 +177,118 @@ export type GeminiCallResult =
       upstreamMessage?: string | null;
     };
 
+export type GeminiTransportResult = {
+  ok: boolean;
+  json: unknown;
+  status?: number;
+  retryAfterMs?: number | null;
+};
+
 export type GeminiTransport = (
   body: unknown,
   model: string,
   key: string,
-) => Promise<{
-  ok: boolean;
-  json: unknown;
-  status?: number;
-}>;
+  opts?: { timeoutMs?: number },
+) => Promise<GeminiTransportResult>;
+
+export type GeminiRetryClock = {
+  now: () => number;
+  sleep: (ms: number) => Promise<void>;
+};
+
+/** Retry the primary model this many times after the first attempt (1–2). */
+export const GEMINI_PRIMARY_RETRIES = 2;
+export const GEMINI_BACKOFF_BASE_MS = 400;
+export const GEMINI_BACKOFF_MAX_MS = 4_000;
+/** Do not start an attempt if less than this remains in the 45s Gemini budget. */
+export const GEMINI_MIN_ATTEMPT_MS = 1_000;
+
+const defaultRetryClock: GeminiRetryClock = {
+  now: () => Date.now(),
+  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+};
+
+export function resolveGeminiModel(env: NodeJS.ProcessEnv = process.env): string {
+  return env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
+}
+
+/**
+ * Fallback model used once if the primary stays overloaded.
+ * Unset → {@link DEFAULT_GEMINI_FALLBACK_MODEL}. Empty string → skip fallback.
+ */
+export function resolveGeminiFallbackModel(env: NodeJS.ProcessEnv = process.env): string | null {
+  const raw = env.GEMINI_FALLBACK_MODEL;
+  if (raw !== undefined) {
+    const trimmed = raw.trim();
+    return trimmed.length ? trimmed : null;
+  }
+  return DEFAULT_GEMINI_FALLBACK_MODEL;
+}
 
 export function geminiHttpKind(status: number): "ok" | "busy" | "error" {
   if (status === 429 || status === 503) return "busy";
   if (status >= 200 && status < 300) return "ok";
   return "error";
+}
+
+/** 503/UNAVAILABLE and 429/RESOURCE_EXHAUSTED are retryable. 400/401/403 are not. */
+export function isRetryableGeminiBusy(status?: number, rpcStatus?: string | null): boolean {
+  if (status === 400 || status === 401 || status === 403) return false;
+  if (status === 429 || status === 503) return true;
+  const rpc = rpcStatus?.trim().toUpperCase();
+  return rpc === "UNAVAILABLE" || rpc === "RESOURCE_EXHAUSTED";
+}
+
+export function jitteredBackoffMs(retryIndex: number, random: () => number = Math.random): number {
+  const exp = Math.min(GEMINI_BACKOFF_MAX_MS, GEMINI_BACKOFF_BASE_MS * 2 ** retryIndex);
+  return Math.round(exp * (0.5 + random()));
+}
+
+export function parseRetryAfterMs(header: string | null | undefined, now = Date.now()): number | null {
+  if (!header?.trim()) return null;
+  const raw = header.trim();
+  const seconds = Number(raw);
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.round(seconds * 1000);
+  const date = Date.parse(raw);
+  if (Number.isFinite(date)) return Math.max(0, date - now);
+  return null;
+}
+
+export function retryDelayMsFromGeminiJson(json: unknown): number | null {
+  if (!json || typeof json !== "object") return null;
+  const details = (json as { error?: { details?: unknown } }).error?.details;
+  if (!Array.isArray(details)) return null;
+  for (const detail of details) {
+    if (!detail || typeof detail !== "object") continue;
+    const delay = (detail as { retryDelay?: unknown }).retryDelay;
+    if (typeof delay === "string") {
+      const match = delay.trim().match(/^(\d+(?:\.\d+)?)s$/i);
+      if (match) return Math.round(Number(match[1]) * 1000);
+    }
+    if (delay && typeof delay === "object") {
+      const rec = delay as { seconds?: unknown; nanos?: unknown };
+      const sec = typeof rec.seconds === "number" ? rec.seconds : Number(rec.seconds);
+      const nanos = typeof rec.nanos === "number" ? rec.nanos : 0;
+      if (Number.isFinite(sec)) return Math.max(0, Math.round(sec * 1000 + nanos / 1e6));
+    }
+  }
+  return null;
+}
+
+export function geminiRetryWaitMs(input: {
+  retryIndex: number;
+  remainingMs: number;
+  minAttemptMs: number;
+  retryAfterMs?: number | null;
+  random?: () => number;
+}): number | null {
+  const maxWait = input.remainingMs - input.minAttemptMs;
+  if (maxWait <= 0) return null;
+  const desired =
+    input.retryAfterMs != null && input.retryAfterMs > 0
+      ? input.retryAfterMs
+      : jitteredBackoffMs(input.retryIndex, input.random);
+  return Math.min(Math.max(0, desired), maxWait);
 }
 
 export function geminiUpstreamFrom(json: unknown, httpStatus?: number): GeminiUpstreamInfo {
@@ -214,14 +313,15 @@ export function geminiUpstreamFrom(json: unknown, httpStatus?: number): GeminiUp
   };
 }
 
-function rememberGeminiCall(json: unknown, httpStatus?: number): GeminiUpstreamInfo {
+function rememberGeminiCall(json: unknown, httpStatus: number | undefined, model: string): GeminiUpstreamInfo {
   const upstream = geminiUpstreamFrom(json, httpStatus);
-  recordGeminiScanLog({
+  recordGeminiAttempt({
+    model,
     status: upstream.upstreamStatus,
     error: upstream.upstreamError,
     message: upstream.upstreamMessage,
   });
-  return upstream;
+  return { ...upstream, model };
 }
 
 const GEMINI_URL = (model: string) =>
@@ -231,9 +331,11 @@ export async function defaultGeminiTransport(
   body: unknown,
   model: string,
   key: string,
-): Promise<{ ok: boolean; json: unknown; status: number }> {
+  opts?: { timeoutMs?: number },
+): Promise<GeminiTransportResult> {
+  const timeoutMs = opts?.timeoutMs ?? GEMINI_TIMEOUT_MS;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), Math.max(1, timeoutMs));
   try {
     const response = await fetch(GEMINI_URL(model), {
       method: "POST",
@@ -245,7 +347,12 @@ export async function defaultGeminiTransport(
       signal: controller.signal,
     });
     const json: unknown = await response.json().catch(() => null);
-    return { ok: response.ok, json, status: response.status };
+    return {
+      ok: response.ok,
+      json,
+      status: response.status,
+      retryAfterMs: parseRetryAfterMs(response.headers.get("retry-after")),
+    };
   } finally {
     clearTimeout(timer);
   }
@@ -327,21 +434,14 @@ export function parseGeminiFindingsPayload(raw: unknown, cropIds: readonly strin
   return { ok: true, findings: parsed.data, promptTokens: 0, completionTokens: 0, model };
 }
 
-export async function requestGeminiFindings(input: {
-  crops: RegionCrop[];
-  cardName: string;
-  key: string;
-  model?: string;
-  transport?: GeminiTransport;
-}): Promise<GeminiCallResult> {
-  const model = input.model || process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
-  const cropIds = input.crops.map((c) => c.id);
+function geminiFindingsBody(cardName: string, crops: RegionCrop[]) {
+  const cropIds = crops.map((c) => c.id);
   const parts: Array<Record<string, unknown>> = [
     {
-      text: `${GEMINI_FINDINGS_PROMPT}\n\nCard: ${input.cardName}. Crops (ids): ${cropIds.join(", ")}.`,
+      text: `${GEMINI_FINDINGS_PROMPT}\n\nCard: ${cardName}. Crops (ids): ${cropIds.join(", ")}.`,
     },
   ];
-  for (const crop of input.crops) {
+  for (const crop of crops) {
     parts.push({ text: `Crop id: ${crop.id}` });
     parts.push({
       inlineData: {
@@ -350,20 +450,35 @@ export async function requestGeminiFindings(input: {
       },
     });
   }
-  const body = {
-    systemInstruction: { parts: [{ text: GEMINI_FINDINGS_PROMPT }] },
-    contents: [{ role: "user", parts }],
-    generationConfig: {
-      temperature: 0,
-      responseMimeType: "application/json",
-      responseSchema: GEMINI_RESPONSE_SCHEMA,
+  return {
+    cropIds,
+    body: {
+      systemInstruction: { parts: [{ text: GEMINI_FINDINGS_PROMPT }] },
+      contents: [{ role: "user", parts }],
+      generationConfig: {
+        temperature: 0,
+        responseMimeType: "application/json",
+        responseSchema: GEMINI_RESPONSE_SCHEMA,
+      },
     },
   };
-  const transport = input.transport ?? defaultGeminiTransport;
-  const { ok, json, status } = await transport(body, model, input.key);
-  const upstream = rememberGeminiCall(json, status);
-  if (status != null && geminiHttpKind(status) === "busy") {
-    throw new GradingBusyError(status, undefined, upstream);
+}
+
+async function requestGeminiFindingsOnce(input: {
+  body: unknown;
+  cropIds: readonly string[];
+  key: string;
+  model: string;
+  transport: GeminiTransport;
+  timeoutMs: number;
+}): Promise<GeminiCallResult> {
+  const { ok, json, status, retryAfterMs } = await input.transport(input.body, input.model, input.key, {
+    timeoutMs: input.timeoutMs,
+  });
+  const upstream = rememberGeminiCall(json, status, input.model);
+  const retryAfter = retryAfterMs ?? retryDelayMsFromGeminiJson(json);
+  if (isRetryableGeminiBusy(status, upstream.upstreamError)) {
+    throw new GradingBusyError(status ?? 503, undefined, { ...upstream, retryAfterMs: retryAfter });
   }
   const extracted = extractText(json);
   if (!ok || !extracted.text) {
@@ -372,7 +487,7 @@ export async function requestGeminiFindings(input: {
       reason: "Gemini request failed or returned empty findings",
       promptTokens: extracted.prompt,
       completionTokens: extracted.completion,
-      model,
+      model: input.model,
       ...upstream,
     };
   }
@@ -385,12 +500,94 @@ export async function requestGeminiFindings(input: {
       reason: "Gemini response was not valid JSON",
       promptTokens: extracted.prompt,
       completionTokens: extracted.completion,
-      model,
+      model: input.model,
       ...upstream,
     };
   }
-  const result = parseGeminiFindingsPayload(parsedJson, cropIds);
-  return { ...result, promptTokens: extracted.prompt, completionTokens: extracted.completion, model, ...upstream };
+  const result = parseGeminiFindingsPayload(parsedJson, input.cropIds);
+  return {
+    ...result,
+    promptTokens: extracted.prompt,
+    completionTokens: extracted.completion,
+    model: input.model,
+    ...upstream,
+  };
+}
+
+export async function requestGeminiFindings(input: {
+  crops: RegionCrop[];
+  cardName: string;
+  key: string;
+  model?: string;
+  fallbackModel?: string | null;
+  transport?: GeminiTransport;
+  budgetMs?: number;
+  maxRetries?: number;
+  minAttemptMs?: number;
+  clock?: GeminiRetryClock;
+  startedAt?: number;
+  random?: () => number;
+}): Promise<GeminiCallResult> {
+  const model = input.model || resolveGeminiModel();
+  const resolvedFallback =
+    input.fallbackModel === undefined ? resolveGeminiFallbackModel() : input.fallbackModel;
+  const fallbackModel = resolvedFallback && resolvedFallback !== model ? resolvedFallback : null;
+  const maxRetries = input.maxRetries ?? GEMINI_PRIMARY_RETRIES;
+  const budgetMs = input.budgetMs ?? GEMINI_TIMEOUT_MS;
+  const minAttemptMs = input.minAttemptMs ?? GEMINI_MIN_ATTEMPT_MS;
+  const clock = input.clock ?? defaultRetryClock;
+  const startedAt = input.startedAt ?? clock.now();
+  const transport = input.transport ?? defaultGeminiTransport;
+  const { cropIds, body } = geminiFindingsBody(input.cardName, input.crops);
+
+  const remaining = () => budgetMs - (clock.now() - startedAt);
+
+  const runAttempt = (currentModel: string) =>
+    requestGeminiFindingsOnce({
+      body,
+      cropIds,
+      key: input.key,
+      model: currentModel,
+      transport,
+      timeoutMs: Math.max(1, remaining()),
+    });
+
+  const runWithRetries = async (currentModel: string, retries: number): Promise<GeminiCallResult> => {
+    let lastBusy: GradingBusyError | null = null;
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      if (attempt > 0) {
+        const wait = geminiRetryWaitMs({
+          retryIndex: attempt - 1,
+          remainingMs: remaining(),
+          minAttemptMs,
+          retryAfterMs: lastBusy?.retryAfterMs,
+          random: input.random,
+        });
+        if (wait == null) break;
+        await clock.sleep(wait);
+      }
+      if (remaining() < minAttemptMs) break;
+      try {
+        return await runAttempt(currentModel);
+      } catch (err) {
+        if (err instanceof GradingBusyError) {
+          lastBusy = err;
+          continue;
+        }
+        throw err;
+      }
+    }
+    if (lastBusy) throw lastBusy;
+    throw new GradingBusyError(503, undefined, { model: currentModel, upstreamStatus: 503 });
+  };
+
+  try {
+    return await runWithRetries(model, maxRetries);
+  } catch (err) {
+    if (!(err instanceof GradingBusyError) || !fallbackModel) throw err;
+    if (remaining() < minAttemptMs) throw err;
+    return await runAttempt(fallbackModel);
+  }
 }
 
 const CORNER_POS: Record<string, CornerFinding["position"]> = {

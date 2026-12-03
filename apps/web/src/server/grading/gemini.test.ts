@@ -1,15 +1,29 @@
 import { describe, expect, it, vi } from "vitest";
-import { GEMINI_TIMEOUT_MS, GRADE_RULES, defaultFindings, hasGradeLikeOutput } from "@tencheck/shared";
+import {
+  DEFAULT_GEMINI_FALLBACK_MODEL,
+  DEFAULT_GEMINI_MODEL,
+  GEMINI_TIMEOUT_MS,
+  GRADE_RULES,
+  defaultFindings,
+  hasGradeLikeOutput,
+} from "@tencheck/shared";
 import {
   applyGeminiToFindings,
   defaultGeminiTransport,
   estimateGeminiCostUsd,
   geminiHttpKind,
+  geminiRetryWaitMs,
+  isRetryableGeminiBusy,
   parseGeminiFindingsPayload,
+  parseRetryAfterMs,
   requestGeminiFindings,
+  resolveGeminiFallbackModel,
   EXPECTED_CROP_IDS,
   GEMINI_FINDINGS_PROMPT,
+  GEMINI_MIN_ATTEMPT_MS,
+  GEMINI_PRIMARY_RETRIES,
   GEMINI_RESPONSE_SCHEMA,
+  type GeminiTransport,
 } from "./gemini";
 import { GradingBusyError } from "./provider";
 
@@ -260,6 +274,8 @@ describe("Gemini findings parser", () => {
         crops: [{ id: "front_tl", png: Buffer.from("x"), width: 1, height: 1 }],
         cardName: "Test",
         key: "test-key",
+        maxRetries: 0,
+        fallbackModel: null,
         transport: async () => ({ ok: false, json: { error: "quota" }, status: 429 }),
       }),
     ).rejects.toBeInstanceOf(GradingBusyError);
@@ -272,6 +288,8 @@ describe("Gemini findings parser", () => {
         crops: [{ id: "front_tl", png: Buffer.from("x"), width: 1, height: 1 }],
         cardName: "Test",
         key: fakeKey,
+        maxRetries: 0,
+        fallbackModel: null,
         transport: async () => ({
           ok: false,
           status: 503,
@@ -295,6 +313,8 @@ describe("Gemini findings parser", () => {
         crops: [{ id: "front_tl", png: Buffer.from("x"), width: 1, height: 1 }],
         cardName: "Test",
         key: fakeKey,
+        maxRetries: 0,
+        fallbackModel: null,
         transport: async () => ({
           ok: false,
           status: 503,
@@ -381,5 +401,372 @@ describe("Gemini findings parser", () => {
         },
       }),
     ).rejects.toMatchObject({ name: "AbortError" });
+  });
+});
+
+const CROP = { id: "front_tl", png: Buffer.from("x"), width: 1, height: 1 };
+
+function okGeminiJson(ids: readonly string[] = [CROP.id]) {
+  return {
+    candidates: [
+      {
+        content: {
+          parts: [
+            {
+              text: JSON.stringify({
+                defects: ids.map((id) => defect(id)),
+                flags: CLEAN_FLAGS,
+                cut: { diamond_cut: "none", confidence: 0.93 },
+                design_borderless: DESIGN_BORDERLESS,
+                is_trading_card: TRADING_CARD,
+              }),
+            },
+          ],
+        },
+      },
+    ],
+    usageMetadata: { promptTokenCount: 11, candidatesTokenCount: 7 },
+  };
+}
+
+function busyJson(status: number, rpc: string, message = "This model is currently experiencing high demand.") {
+  return { error: { code: status, message, status: rpc } };
+}
+
+describe("Gemini overload retry and fallback", () => {
+  it("retries a 503 then succeeds on the same model", async () => {
+    vi.useFakeTimers();
+    const models: string[] = [];
+    const statuses: number[] = [];
+    const transport: GeminiTransport = async (_body, model) => {
+      models.push(model);
+      if (models.length === 1) {
+        statuses.push(503);
+        return { ok: false, status: 503, json: busyJson(503, "UNAVAILABLE") };
+      }
+      statuses.push(200);
+      return { ok: true, status: 200, json: okGeminiJson() };
+    };
+    try {
+      const pending = requestGeminiFindings({
+        crops: [CROP],
+        cardName: "Test",
+        key: "test-key",
+        model: DEFAULT_GEMINI_MODEL,
+        fallbackModel: null,
+        transport,
+      });
+      const assertion = pending.then((result) => result);
+      await vi.runAllTimersAsync();
+      const result = await assertion;
+      expect(result.ok).toBe(true);
+      expect(result.model).toBe(DEFAULT_GEMINI_MODEL);
+      expect(models).toEqual([DEFAULT_GEMINI_MODEL, DEFAULT_GEMINI_MODEL]);
+      expect(statuses).toEqual([503, 200]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("exhausts primary retries then succeeds once on the fallback model", async () => {
+    vi.useFakeTimers();
+    const models: string[] = [];
+    const transport: GeminiTransport = async (_body, model) => {
+      models.push(model);
+      if (model === DEFAULT_GEMINI_MODEL) {
+        return { ok: false, status: 503, json: busyJson(503, "UNAVAILABLE") };
+      }
+      return { ok: true, status: 200, json: okGeminiJson() };
+    };
+    try {
+      const pending = requestGeminiFindings({
+        crops: [CROP],
+        cardName: "Test",
+        key: "test-key",
+        model: DEFAULT_GEMINI_MODEL,
+        fallbackModel: DEFAULT_GEMINI_FALLBACK_MODEL,
+        transport,
+      });
+      const assertion = pending.then((result) => result);
+      await vi.runAllTimersAsync();
+      const result = await assertion;
+      expect(result.ok).toBe(true);
+      expect(result.model).toBe(DEFAULT_GEMINI_FALLBACK_MODEL);
+      expect(models.filter((m) => m === DEFAULT_GEMINI_MODEL)).toHaveLength(1 + GEMINI_PRIMARY_RETRIES);
+      expect(models.filter((m) => m === DEFAULT_GEMINI_FALLBACK_MODEL)).toEqual([DEFAULT_GEMINI_FALLBACK_MODEL]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("maps fallback 503 to grading_busy with status 503", async () => {
+    vi.useFakeTimers();
+    const transport: GeminiTransport = async () => ({
+      ok: false,
+      status: 503,
+      json: busyJson(503, "UNAVAILABLE"),
+    });
+    try {
+      const pending = requestGeminiFindings({
+        crops: [CROP],
+        cardName: "Test",
+        key: "test-key",
+        model: DEFAULT_GEMINI_MODEL,
+        fallbackModel: DEFAULT_GEMINI_FALLBACK_MODEL,
+        transport,
+      });
+      const assertion = expect(pending).rejects.toMatchObject({
+        name: "GradingBusyError",
+        code: "grading_busy",
+        status: 503,
+        upstreamStatus: 503,
+        upstreamError: "UNAVAILABLE",
+        model: DEFAULT_GEMINI_FALLBACK_MODEL,
+      });
+      await vi.runAllTimersAsync();
+      await assertion;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps 429 on the mapped busy error when every attempt is RESOURCE_EXHAUSTED", async () => {
+    vi.useFakeTimers();
+    const transport: GeminiTransport = async () => ({
+      ok: false,
+      status: 429,
+      json: busyJson(429, "RESOURCE_EXHAUSTED"),
+    });
+    try {
+      const pending = requestGeminiFindings({
+        crops: [CROP],
+        cardName: "Test",
+        key: "test-key",
+        model: DEFAULT_GEMINI_MODEL,
+        fallbackModel: DEFAULT_GEMINI_FALLBACK_MODEL,
+        transport,
+      });
+      const assertion = expect(pending).rejects.toMatchObject({
+        name: "GradingBusyError",
+        status: 429,
+        upstreamStatus: 429,
+        upstreamError: "RESOURCE_EXHAUSTED",
+      });
+      await vi.runAllTimersAsync();
+      await assertion;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not start an attempt once the remaining Gemini budget would be exceeded", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    const transport = vi.fn(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 44_500));
+      return { ok: false, status: 503, json: busyJson(503, "UNAVAILABLE") };
+    });
+    try {
+      const pending = requestGeminiFindings({
+        crops: [CROP],
+        cardName: "Test",
+        key: "test-key",
+        model: DEFAULT_GEMINI_MODEL,
+        fallbackModel: DEFAULT_GEMINI_FALLBACK_MODEL,
+        budgetMs: GEMINI_TIMEOUT_MS,
+        minAttemptMs: GEMINI_MIN_ATTEMPT_MS,
+        transport,
+      });
+      const assertion = expect(pending).rejects.toBeInstanceOf(GradingBusyError);
+      await vi.advanceTimersByTimeAsync(44_500);
+      await assertion;
+      expect(transport).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not retry 400, 401, 403, or parse/validation errors", async () => {
+    const calls: number[] = [];
+    for (const status of [400, 401, 403]) {
+      calls.length = 0;
+      const result = await requestGeminiFindings({
+        crops: [CROP],
+        cardName: "Test",
+        key: "test-key",
+        model: DEFAULT_GEMINI_MODEL,
+        fallbackModel: DEFAULT_GEMINI_FALLBACK_MODEL,
+        transport: async () => {
+          calls.push(status);
+          return {
+            ok: false,
+            status,
+            json: { error: { code: status, message: "no", status: "INVALID_ARGUMENT" } },
+          };
+        },
+      });
+      expect(result.ok).toBe(false);
+      expect(calls).toHaveLength(1);
+    }
+
+    const parseCalls: string[] = [];
+    const parsed = await requestGeminiFindings({
+      crops: [CROP],
+      cardName: "Test",
+      key: "test-key",
+      model: DEFAULT_GEMINI_MODEL,
+      fallbackModel: DEFAULT_GEMINI_FALLBACK_MODEL,
+      transport: async (_body, model) => {
+        parseCalls.push(model);
+        return {
+          ok: true,
+          status: 200,
+          json: { candidates: [{ content: { parts: [{ text: "not-json" }] } }] },
+        };
+      },
+    });
+    expect(parsed.ok).toBe(false);
+    if (parsed.ok) return;
+    expect(parsed.reason).toMatch(/not valid JSON/i);
+    expect(parseCalls).toEqual([DEFAULT_GEMINI_MODEL]);
+  });
+
+  it("records the model that actually returned findings", async () => {
+    vi.useFakeTimers();
+    const transport: GeminiTransport = async (_body, model) => {
+      if (model === DEFAULT_GEMINI_MODEL) {
+        return { ok: false, status: 503, json: busyJson(503, "UNAVAILABLE") };
+      }
+      return { ok: true, status: 200, json: okGeminiJson() };
+    };
+    try {
+      const pending = requestGeminiFindings({
+        crops: [CROP],
+        cardName: "Test",
+        key: "test-key",
+        model: DEFAULT_GEMINI_MODEL,
+        fallbackModel: DEFAULT_GEMINI_FALLBACK_MODEL,
+        transport,
+      });
+      const assertion = pending.then((result) => result);
+      await vi.runAllTimersAsync();
+      const result = await assertion;
+      expect(result.ok).toBe(true);
+      expect(result.model).toBe(DEFAULT_GEMINI_FALLBACK_MODEL);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("skips fallback when GEMINI_FALLBACK_MODEL is empty", async () => {
+    vi.useFakeTimers();
+    const prev = process.env.GEMINI_FALLBACK_MODEL;
+    process.env.GEMINI_FALLBACK_MODEL = "";
+    const models: string[] = [];
+    const transport: GeminiTransport = async (_body, model) => {
+      models.push(model);
+      return { ok: false, status: 503, json: busyJson(503, "UNAVAILABLE") };
+    };
+    try {
+      expect(resolveGeminiFallbackModel()).toBeNull();
+      const pending = requestGeminiFindings({
+        crops: [CROP],
+        cardName: "Test",
+        key: "test-key",
+        model: DEFAULT_GEMINI_MODEL,
+        transport,
+      });
+      const assertion = expect(pending).rejects.toBeInstanceOf(GradingBusyError);
+      await vi.runAllTimersAsync();
+      await assertion;
+      expect(models.every((m) => m === DEFAULT_GEMINI_MODEL)).toBe(true);
+      expect(models).toHaveLength(1 + GEMINI_PRIMARY_RETRIES);
+    } finally {
+      if (prev === undefined) delete process.env.GEMINI_FALLBACK_MODEL;
+      else process.env.GEMINI_FALLBACK_MODEL = prev;
+      vi.useRealTimers();
+    }
+  });
+
+  it("honors Retry-After capped by the remaining budget", () => {
+    expect(parseRetryAfterMs("2")).toBe(2_000);
+    expect(
+      geminiRetryWaitMs({
+        retryIndex: 0,
+        remainingMs: 10_000,
+        minAttemptMs: 1_000,
+        retryAfterMs: 2_000,
+      }),
+    ).toBe(2_000);
+    expect(
+      geminiRetryWaitMs({
+        retryIndex: 0,
+        remainingMs: 2_500,
+        minAttemptMs: 1_000,
+        retryAfterMs: 10_000,
+      }),
+    ).toBe(1_500);
+    expect(
+      geminiRetryWaitMs({
+        retryIndex: 0,
+        remainingMs: 800,
+        minAttemptMs: 1_000,
+        retryAfterMs: 2_000,
+      }),
+    ).toBeNull();
+  });
+
+  it("retries a mocked fetch 503 then succeeds on the same model", async () => {
+    vi.useFakeTimers();
+    let n = 0;
+    const fetch = vi.fn(async (url: string) => {
+      n += 1;
+      expect(String(url)).toContain(
+        `generativelanguage.googleapis.com/v1beta/models/${DEFAULT_GEMINI_MODEL}:generateContent`,
+      );
+      if (n === 1) {
+        return {
+          ok: false,
+          status: 503,
+          headers: new Headers({ "retry-after": "1" }),
+          json: async () => busyJson(503, "UNAVAILABLE"),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => okGeminiJson(),
+      };
+    });
+    vi.stubGlobal("fetch", fetch);
+    try {
+      const pending = requestGeminiFindings({
+        crops: [CROP],
+        cardName: "Test",
+        key: "fake-key",
+        model: DEFAULT_GEMINI_MODEL,
+        fallbackModel: null,
+      });
+      const assertion = pending.then((result) => result);
+      await vi.runAllTimersAsync();
+      const result = await assertion;
+      expect(result.ok).toBe(true);
+      expect(result.model).toBe(DEFAULT_GEMINI_MODEL);
+      expect(fetch).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("does not treat 400/401/403 as retryable busy", () => {
+    expect(isRetryableGeminiBusy(400, "UNAVAILABLE")).toBe(false);
+    expect(isRetryableGeminiBusy(401, "RESOURCE_EXHAUSTED")).toBe(false);
+    expect(isRetryableGeminiBusy(403, "UNAVAILABLE")).toBe(false);
+    expect(isRetryableGeminiBusy(503, "UNAVAILABLE")).toBe(true);
+    expect(isRetryableGeminiBusy(429, "RESOURCE_EXHAUSTED")).toBe(true);
+    expect(geminiHttpKind(500)).toBe("error");
+    expect(isRetryableGeminiBusy(500, "INTERNAL")).toBe(false);
   });
 });

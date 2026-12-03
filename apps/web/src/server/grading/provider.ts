@@ -39,6 +39,8 @@ export type GeminiUpstreamInfo = {
   upstreamStatus?: number;
   upstreamError?: string | null;
   upstreamMessage?: string | null;
+  model?: string;
+  retryAfterMs?: number | null;
 };
 
 export class GradingBusyError extends Error {
@@ -47,6 +49,8 @@ export class GradingBusyError extends Error {
   readonly upstreamStatus?: number;
   readonly upstreamError?: string | null;
   readonly upstreamMessage?: string | null;
+  readonly model?: string;
+  readonly retryAfterMs?: number | null;
   constructor(status = 503, message = FRIENDLY_GRADING_BUSY, upstream?: GeminiUpstreamInfo) {
     super(message);
     this.name = "GradingBusyError";
@@ -54,6 +58,8 @@ export class GradingBusyError extends Error {
     this.upstreamStatus = upstream?.upstreamStatus ?? status;
     this.upstreamError = upstream?.upstreamError;
     this.upstreamMessage = upstream?.upstreamMessage;
+    this.model = upstream?.model;
+    this.retryAfterMs = upstream?.retryAfterMs;
   }
 }
 
