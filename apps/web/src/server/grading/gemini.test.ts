@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
-import { GRADE_RULES, defaultFindings, hasGradeLikeOutput } from "@tencheck/shared";
+import { describe, expect, it, vi } from "vitest";
+import { GEMINI_TIMEOUT_MS, GRADE_RULES, defaultFindings, hasGradeLikeOutput } from "@tencheck/shared";
 import {
   applyGeminiToFindings,
+  defaultGeminiTransport,
   estimateGeminiCostUsd,
   geminiHttpKind,
   parseGeminiFindingsPayload,
@@ -262,5 +263,45 @@ describe("Gemini findings parser", () => {
         transport: async () => ({ ok: false, json: { error: "quota" }, status: 429 }),
       }),
     ).rejects.toBeInstanceOf(GradingBusyError);
+  });
+
+  it("aborts a hanging mocked Gemini fetch after GEMINI_TIMEOUT_MS", async () => {
+    vi.useFakeTimers();
+    const fetch = vi.fn((_url: string, init?: RequestInit) => {
+      expect(String(_url)).toContain("generativelanguage.googleapis.com");
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          const err = new Error("The operation was aborted.");
+          err.name = "AbortError";
+          reject(err);
+        });
+      });
+    });
+    vi.stubGlobal("fetch", fetch);
+    try {
+      const pending = defaultGeminiTransport({ contents: [] }, "test-model", "fake-key");
+      const assertion = expect(pending).rejects.toMatchObject({ name: "AbortError" });
+      await vi.advanceTimersByTimeAsync(GEMINI_TIMEOUT_MS);
+      await assertion;
+      expect(fetch).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("lets a mocked transport AbortError propagate so the route can return JSON", async () => {
+    const abort = new Error("The operation was aborted.");
+    abort.name = "AbortError";
+    await expect(
+      requestGeminiFindings({
+        crops: [{ id: "front_tl", png: Buffer.from("x"), width: 1, height: 1 }],
+        cardName: "Test",
+        key: "test-key",
+        transport: async () => {
+          throw abort;
+        },
+      }),
+    ).rejects.toMatchObject({ name: "AbortError" });
   });
 });

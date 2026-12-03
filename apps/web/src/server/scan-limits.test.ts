@@ -27,6 +27,11 @@ describe("scan payload-size guard", () => {
     expect(httpStatusForScanCode("payload_too_large")).toBe(413);
     expect(new PayloadTooLargeError().code).toBe("payload_too_large");
   });
+
+  it("maps timeout to HTTP 504", () => {
+    expect(httpStatusForScanCode("timeout")).toBe(504);
+    expect(new ScanTimeoutError().code).toBe("timeout");
+  });
 });
 
 describe("scan handler deadline", () => {
