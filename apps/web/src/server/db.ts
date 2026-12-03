@@ -3,6 +3,7 @@ import path from "node:path";
 import Database from "better-sqlite3";
 import { drizzle, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import * as schema from "./schema";
+import { createDefaultScanStore, createNoopScanStore, type ScanStore } from "./scan-store";
 
 export type AppDb = BetterSQLite3Database<typeof schema>;
 
@@ -68,9 +69,10 @@ export type DbHandles = {
   sqlite: Database.Database;
   dataDir: string;
   uploadDir: string;
+  scanStore: ScanStore;
 };
 
-export function openDb(databasePath: string): DbHandles {
+export function openDb(databasePath: string, options?: { scanStore?: ScanStore }): DbHandles {
   const memory = databasePath === ":memory:";
   const resolved = memory ? ":memory:" : path.resolve(databasePath);
   const dataDir = memory ? getDataDir() : path.dirname(resolved);
@@ -82,7 +84,13 @@ export function openDb(databasePath: string): DbHandles {
   sqlite.exec(DDL);
   migrateColumns(sqlite);
   const db = drizzle(sqlite, { schema });
-  return { db, sqlite, dataDir, uploadDir };
+  return {
+    db,
+    sqlite,
+    dataDir,
+    uploadDir,
+    scanStore: options?.scanStore ?? createNoopScanStore(),
+  };
 }
 
 function hasColumn(sqlite: Database.Database, table: string, column: string): boolean {
@@ -116,13 +124,16 @@ export function getDatabasePath(): string {
 
 export function getDb(): DbHandles {
   if (!defaultHandles) {
+    // Shared across the sqlite-file and :memory: fallback so a failed open
+    // still replicates scans for GET on other isolates.
+    const scanStore = createDefaultScanStore();
     try {
-      defaultHandles = openDb(getDatabasePath());
+      defaultHandles = openDb(getDatabasePath(), { scanStore });
     } catch (error) {
       // Vercel serverless is writable only under /tmp; native sqlite may still
       // fail to open a file there. Fall back to an in-memory DB for preview.
       if (!process.env.VERCEL) throw error;
-      defaultHandles = openDb(":memory:");
+      defaultHandles = openDb(":memory:", { scanStore });
     }
   }
   return defaultHandles;
