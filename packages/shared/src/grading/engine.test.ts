@@ -43,6 +43,67 @@ function G(grader: "psa" | "cgc" | "sgc", f: GradeFindings) {
   return RULES_ENGINE.grade(grader, f);
 }
 
+const SGC_URL = "https://gosgc.com/card-grading/scale";
+const SGC_DATE = "2026-12-02";
+const SGC_CAPTURE = join(
+  dirname(fileURLToPath(import.meta.url)),
+  "../../../../grading-eval/rules/sources/sgc-scale-2026-12-02.md",
+);
+
+function sgcKey(step: { grade: number; label: string }): string {
+  if (step.label === "10 PRI (Pristine)") return "10 PRI";
+  if (step.label === "10 GM (Gem)") return "10 GM";
+  return String(step.grade);
+}
+
+function sgcCaptureText(): Record<string, string> {
+  const raw = readFileSync(SGC_CAPTURE, "utf8");
+  const out: Record<string, string> = {};
+  for (const part of raw.split(/\n## Grade /).slice(1)) {
+    const nl = part.indexOf("\n");
+    const head = part.slice(0, nl);
+    const body = part.slice(nl + 1);
+    out[head.split(" \u2014 ")[0]!.trim()] = body.trim();
+  }
+  return out;
+}
+
+function* walk(value: unknown, path = ""): Generator<[string, unknown]> {
+  yield [path, value];
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) yield* walk(value[i], `${path}[${i}]`);
+  } else if (value && typeof value === "object") {
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      yield* walk(v, path ? `${path}.${k}` : k);
+    }
+  }
+}
+
+function monotonicWarnings(): string[] {
+  const sev = GRADE_RULES.severity_order;
+  const warnings: string[] = [];
+  for (const [gk, g] of Object.entries(GRADE_RULES.graders)) {
+    const st = g.steps;
+    for (let i = 0; i < st.length - 1; i++) {
+      const a = st[i]!;
+      const b = st[i + 1]!;
+      for (const attr of ["corners", "edges"] as const) {
+        if (sev.indexOf(b[attr].max_severity) < sev.indexOf(a[attr].max_severity)) {
+          warnings.push(`${gk} ${b.label} ${attr} stricter than ${a.label}`);
+        }
+      }
+      for (const face of ["front_max", "back_max"] as const) {
+        const x = a.centering[face];
+        const y = b.centering[face];
+        if (x != null && y != null && y < x) {
+          warnings.push(`${gk} ${b.label} centering ${face} stricter than ${a.label}`);
+        }
+      }
+    }
+  }
+  return warnings;
+}
+
 describe("grade-rules.json 1.0.0", () => {
   it("validates at load and matches the Grading Lead drop path", () => {
     const parsed = parseGradeRules(bundled);
@@ -82,6 +143,10 @@ describe("grade-rules.json 1.0.0", () => {
     }
     expect(GRADE_RULES.graders.psa.numeric_steps).not.toContain(9.5);
     expect(GRADE_RULES.graders.psa.half_grades.no_9_5).toBe(true);
+    expect(GRADE_RULES.graders.sgc.steps).toHaveLength(15);
+    expect(GRADE_RULES.graders.sgc.numeric_steps).toEqual([
+      1, 1.5, 2, 3, 4, 5, 6, 7, 7.5, 8, 8.5, 9, 9.5, 10,
+    ]);
   });
 
   it("keeps published centering values", () => {
@@ -157,7 +222,7 @@ describe("golden findings (port of test_grade_rules.py)", () => {
 
   it("back 80/20", () => {
     // PSA/CGC enforce a 75/25 back for 10; CGC 9.5 inherits 75/25 (assumption) -> 9;
-    // SGC now caps the back the same way (Alex 2026-12-01) -> 9, not 10 GM
+    // SGC back 90 below Gem (TenCheck interpretation, locked 2026-12-02) -> 9, not 10 GM
     assertGrade(clean(52, 80), {
       psa: [9, "MINT 9"],
       cgc: [9, "Mint 9"],
@@ -182,7 +247,7 @@ describe("golden findings (port of test_grade_rules.py)", () => {
     assertGrade(f, {
       psa: [8.5, "NM-MT 8"],
       cgc: [10, "Gem Mint 10"],
-      sgc: [9.5, "9.5"],
+      sgc: [8.5, "8.5 NM/MT+"],
     });
   });
 
@@ -192,7 +257,7 @@ describe("golden findings (port of test_grade_rules.py)", () => {
     assertGrade(f, {
       psa: [4.5, "VG-EX 4"],
       cgc: [4.5, "VG/Ex+"],
-      sgc: [4.5, "4 VG/EX"],
+      sgc: [4, "4 VG/EX"],
     });
   });
 
@@ -219,7 +284,7 @@ describe("golden findings (port of test_grade_rules.py)", () => {
     assertGrade(f, {
       psa: [1, "PR 1"],
       cgc: [1, "Poor 1"],
-      sgc: [1, "1 Poor"],
+      sgc: [1.5, "1.5 Fair"],
     });
   });
 
@@ -513,6 +578,10 @@ describe("estimateFromEngine product envelope", () => {
     expect(cgc.reasons).toEqual(["missing_finding"]);
     expect(cgc).not.toHaveProperty("grade");
     expect(G("psa", f).status).toBe("graded");
+    const sgc = G("sgc", f);
+    expect(sgc.status).toBe("retake");
+    expect(sgc.reasons).toEqual(["missing_finding"]);
+    expect(sgc).not.toHaveProperty("grade");
     const g = clean();
     const { alteration_suspected: _omit, ...flags } = g.flags;
     g.flags = flags;
@@ -569,8 +638,6 @@ describe("estimateFromEngine product envelope", () => {
     const f = clean(52, 55);
     f.corners[0]!.severity = "slight";
     f.corners[0]!.type = "whitening";
-    f.corners[1]!.severity = "slight";
-    f.corners[1]!.type = "whitening";
     expect(G("sgc", f).grade).toBe(9.5);
     const result = evaluateFindings(f, GRADE_RULES, [], "SGC");
     const est = estimateFromEngine({
@@ -620,6 +687,351 @@ describe("estimateFromEngine product envelope", () => {
     });
     expect(est.grade_range).toEqual({ low: 6.5, high: 6.5 });
     expect(est.most_likely).toBe(6.5);
+  });
+});
+
+describe("SgcOwnRules (port of test_grade_rules.py)", () => {
+  const sgc = GRADE_RULES.graders.sgc;
+
+  it("has no proxy_of or borrowed PSA/CGC sources", () => {
+    const text = JSON.stringify(sgc);
+    for (const [path, obj] of walk(sgc)) {
+      if (obj && typeof obj === "object" && !Array.isArray(obj)) {
+        expect("proxy_of" in obj, path).toBe(false);
+      }
+    }
+    for (const needle of ["proxy_of", "PROXY", "psacard.com", "gamestop.com", "cgccards.com", "psa:", "cgc:"]) {
+      expect(text.includes(needle), needle).toBe(false);
+    }
+    for (const [path, obj] of walk(sgc)) {
+      if (obj && typeof obj === "object" && !Array.isArray(obj) && "source_url" in obj) {
+        expect((obj as { source_url: string }).source_url, path).toBe(SGC_URL);
+        expect((obj as { checked_date?: string }).checked_date, path).toBe(SGC_DATE);
+      }
+    }
+    expect(sgc.half_grades.mode).not.toBe("rule");
+    expect(sgc.half_grades.eligible_base_grades).toBeUndefined();
+  });
+
+  it("cites the 2026-12-02 capture on every SGC grade", () => {
+    const cap = sgcCaptureText();
+    expect(Object.keys(cap)).toHaveLength(20);
+    const seen = new Set<string>();
+    for (const s of sgc.steps) {
+      const k = sgcKey(s);
+      seen.add(k);
+      expect(s.definition_quote, k).toBe(cap[k]);
+      expect(s.definition_source_url, k).toBe(SGC_URL);
+      expect(s.definition_checked_date, k).toBe(SGC_DATE);
+      expect(s.definition_capture_path, k).toMatch(/sgc-scale-2026-12-02\.md$/);
+      for (const attr of ["centering", "corners", "edges", "surface", "cut"] as const) {
+        const block = s[attr];
+        if (!block) continue;
+        expect(block.source_url, `${k}.${attr}`).toBe(SGC_URL);
+        expect(block.checked_date, `${k}.${attr}`).toBe(SGC_DATE);
+        const quote = "basis_quote" in block ? (block as { basis_quote?: string }).basis_quote : undefined;
+        if (quote) expect(cap[k], `${k}.${attr} basis_quote is not verbatim`).toContain(quote);
+      }
+    }
+    for (const u of sgc.unmodeled_grades ?? []) {
+      const k = String(u.grade);
+      seen.add(k);
+      expect(u.definition_quote).toBe(cap[k]);
+      expect(u.awardable).toBe(false);
+    }
+    expect(seen).toEqual(new Set(Object.keys(cap)));
+    expect(sgc.source_capture?.checked_date).toBe(SGC_DATE);
+    expect(sgc.source_capture?.page_last_updated).toBeNull();
+    expect(sgc.source_capture?.alex_quote).toMatch(/Fix the SGC issue/);
+  });
+
+  it("keeps stated ratios published and matching the capture", () => {
+    const cap = sgcCaptureText();
+    for (const s of sgc.steps) {
+      const k = sgcKey(s);
+      const m = /(\d\d)\/(\d\d)/.exec(cap[k] ?? "");
+      const c = s.centering;
+      if (m) {
+        const ratio = Number(m[1]);
+        expect(c.front_max, k).toBe(ratio);
+        expect(c.stated_ratio?.value, k).toBe(ratio);
+        expect(c.stated_ratio?.status, k).toBe("published");
+        expect(cap[k], k).toContain(c.stated_ratio?.quote ?? "\0");
+      } else {
+        expect(c.stated_ratio, k).toBeUndefined();
+        expect(c.interpretation, k).toBe(true);
+      }
+    }
+  });
+
+  it("keeps centering ratios from the 2026-11-28 capture plus explicit 8.5/7.5", () => {
+    const old: Record<string, number | null> = {
+      "10 PRI": 50,
+      "10 GM": 55,
+      "9": 60,
+      "8": 65,
+      "7": 70,
+      "6": 75,
+      "5": 80,
+      "4": 85,
+      "3": 90,
+      "2": 90,
+      "1.5": 90,
+    };
+    const got = Object.fromEntries(sgc.steps.map((s) => [sgcKey(s), s.centering.front_max]));
+    for (const [k, v] of Object.entries(old)) {
+      expect(got[k], k).toBe(v);
+    }
+    expect([got["8.5"], got["7.5"]]).toEqual([65, 70]);
+    expect(got["9.5"]).toBe(55);
+    expect(got["1"]).toBeNull();
+  });
+
+  it("never outputs unmodeled plus-grades 6.5/5.5/4.5/3.5/2.5", () => {
+    const unmodeled = new Set((sgc.unmodeled_grades ?? []).map((u) => u.grade));
+    expect(unmodeled).toEqual(new Set([6.5, 5.5, 4.5, 3.5, 2.5]));
+    const awardable = new Set(sgc.steps.map((s) => s.grade));
+    expect([...unmodeled].some((g) => awardable.has(g))).toBe(false);
+    expect([...unmodeled].some((g) => sgc.numeric_steps.includes(g))).toBe(false);
+    const seen = new Set<number>();
+    for (const front of [50.3, 52, 58, 63, 68, 72, 78, 83, 88]) {
+      for (const [sev, typ] of [
+        ["none", "none"],
+        ["slight", "whitening"],
+        ["minor", "fuzzy"],
+        ["moderate", "rounding"],
+        ["heavy", "rounding"],
+      ] as const) {
+        for (let n = 0; n < 5; n++) {
+          const f = clean(front, 60);
+          for (let i = 0; i < n; i++) {
+            f.corners[i]!.severity = sev;
+            f.corners[i]!.type = typ;
+          }
+          const out = G("sgc", f);
+          if (out.status === "graded" && out.grade != null) seen.add(out.grade);
+        }
+      }
+    }
+    expect([...seen].filter((g) => unmodeled.has(g))).toEqual([]);
+  });
+
+  it("is monotonic on corners, edges, centering, cut, and surface", () => {
+    const sev = GRADE_RULES.severity_order;
+    const cuts = GRADE_RULES.diamond_cut_order;
+    const bound = (lim: { max_severity: string; max_counts: Record<string, number> }, k: string) => {
+      if (sev.indexOf(k) > sev.indexOf(lim.max_severity)) return 0;
+      let b = 4;
+      for (const [k1, n] of Object.entries(lim.max_counts)) {
+        if (sev.indexOf(k1) <= sev.indexOf(k)) b = Math.min(b, n);
+      }
+      return b;
+    };
+    const dominates = (
+      lo: { max_severity: string; max_counts: Record<string, number> },
+      hi: { max_severity: string; max_counts: Record<string, number> },
+      where: string,
+    ) => {
+      expect(sev.indexOf(lo.max_severity), where).toBeGreaterThanOrEqual(sev.indexOf(hi.max_severity));
+      for (const [k, n] of Object.entries(lo.max_counts)) {
+        expect(n, `${where} count at ${k}`).toBeGreaterThanOrEqual(bound(hi, k));
+      }
+    };
+    const st = sgc.steps;
+    for (let i = 0; i < st.length - 1; i++) {
+      const hi = st[i]!;
+      const lo = st[i + 1]!;
+      const w = `${hi.label} -> ${lo.label}`;
+      for (const attr of ["corners", "edges"] as const) dominates(lo[attr], hi[attr], `${w} ${attr}`);
+      for (const face of ["front_max", "back_max"] as const) {
+        const a = hi.centering[face];
+        const b = lo.centering[face];
+        if (a != null && b != null) expect(b, `${w} centering ${face}`).toBeGreaterThanOrEqual(a);
+      }
+      if (hi.cut && lo.cut) {
+        expect(cuts.indexOf(lo.cut.max), `${w} cut`).toBeGreaterThanOrEqual(cuts.indexOf(hi.cut.max));
+      }
+      const types = new Set([...Object.keys(hi.surface.rules), ...Object.keys(lo.surface.rules)]);
+      for (const t of types) {
+        const a = hi.surface.rules[t] ?? hi.surface.default;
+        const b = lo.surface.rules[t] ?? lo.surface.default;
+        dominates(b, a, `${w} surface ${t}`);
+      }
+      dominates(lo.surface.default, hi.surface.default, `${w} surface default`);
+    }
+    expect(monotonicWarnings().filter((line) => line.startsWith("sgc"))).toEqual([]);
+  });
+
+  it("drops the old SGC 9 vs 9.5 monotonic warning", () => {
+    const by = Object.fromEntries(sgc.steps.map((s) => [s.grade, s]));
+    const sev = GRADE_RULES.severity_order;
+    for (const attr of ["corners", "edges"] as const) {
+      expect(sev.indexOf(by[9]![attr].max_severity)).toBeGreaterThanOrEqual(
+        sev.indexOf(by[9.5]![attr].max_severity),
+      );
+    }
+    expect(monotonicWarnings().filter((line) => line.includes("sgc"))).toEqual([]);
+  });
+
+  it("grades from SGC's own wording, not PSA's", () => {
+    const one = clean();
+    one.corners[0]!.severity = "slight";
+    one.corners[0]!.type = "whitening";
+    expect([G("sgc", one).grade, G("sgc", one).label]).toEqual([9.5, "9.5 Mint+"]);
+    expect(G("psa", one).grade).toBe(8.5);
+    const two = clean(52, 55);
+    two.corners[0]!.severity = "slight";
+    two.corners[0]!.type = "whitening";
+    two.corners[1]!.severity = "slight";
+    two.corners[1]!.type = "whitening";
+    expect(G("sgc", two).grade).toBe(8.5);
+    const fuzzy = clean();
+    fuzzy.corners[0]!.severity = "minor";
+    fuzzy.corners[0]!.type = "fuzzy";
+    expect(G("sgc", fuzzy).grade).toBe(7);
+    expect(G("cgc", fuzzy).grade).toBe(9);
+    const print = clean();
+    print.surface.push({ type: "print_line", face: "front", severity: "slight", count: 1, confidence: 0.93 });
+    expect(G("sgc", print).grade).toBe(9.5);
+    expect(G("psa", print).grade).toBe(10);
+    const crease = clean();
+    crease.surface.push({ type: "crease", face: "front", severity: "slight", count: 1, confidence: 0.93 });
+    expect([G("sgc", crease).grade, G("sgc", crease).label]).toEqual([5, "5 EX"]);
+    const scratches = clean();
+    scratches.surface.push({ type: "scratch", face: "front", severity: "minor", count: 3, confidence: 0.93 });
+    expect(G("sgc", scratches).grade).toBe(8.5);
+    const writing = clean();
+    writing.surface.push({ type: "writing", face: "back", severity: "minor", count: 1, confidence: 0.93 });
+    expect(G("sgc", writing).grade).toBe(2);
+    expect(G("sgc", writing).qualifiers).toEqual([]);
+  });
+
+  it("grades diamond-cut for SGC (very_slight/slight = 7, moderate = 6)", () => {
+    for (const [cut, grade] of [
+      ["none", 10],
+      ["very_slight", 7],
+      ["slight", 7],
+      ["moderate", 6],
+    ] as const) {
+      const f = clean();
+      f.cut = { diamond_cut: cut, confidence: 0.93 };
+      const out = G("sgc", f);
+      expect(out.grade, cut).toBe(grade);
+      if (cut !== "none") expect(out.binding).toEqual(["cut"]);
+    }
+  });
+
+  it("locks SGC back centering as TenCheck interpretation", () => {
+    const label = "SGC back centering: TenCheck interpretation";
+    const bc = sgc.back_centering;
+    expect(bc?.display_label).toBe(label);
+    expect(bc?.status).toBe("assumption");
+    expect(bc?.interpretation).toBe(true);
+    expect(bc?.notes).toMatch(/Decided 2026-12-02/);
+    expect(bc?.notes).toMatch(/keep the current SGC back centering limits, labeled as our interpretation/);
+    expect(bc?.notes).toMatch(/not SGC text/);
+    expect(bc?.back_limits).toEqual({
+      "10 PRI": 50,
+      "10 GM": 75,
+      "9.5": 75,
+      "9_through_1.5": 90,
+      "1": null,
+    });
+    const expected: Record<string, number | null> = {
+      "10 PRI": 50,
+      "10 GM": 75,
+      "9.5": 75,
+      "9": 90,
+      "8.5": 90,
+      "8": 90,
+      "7.5": 90,
+      "7": 90,
+      "6": 90,
+      "5": 90,
+      "4": 90,
+      "3": 90,
+      "2": 90,
+      "1.5": 90,
+      "1": null,
+    };
+    const quote = "keep the current SGC back centering limits, labeled as our interpretation";
+    for (const s of sgc.steps) {
+      const k = sgcKey(s);
+      expect(s.centering.back_max, k).toBe(expected[k]);
+      expect(s.centering.interpretation, k).toBe(true);
+      expect(s.centering.status, k).toBe("assumption");
+      expect(s.centering.display_label, k).toBe(label);
+      expect(s.centering.notes, k).toMatch(/Decided 2026-12-02/);
+      expect(s.centering.notes, k).toContain(quote);
+      expect(s.centering.notes, k).toMatch(/TenCheck's interpretation, not SGC text/);
+    }
+  });
+
+  it("keeps SGC goldens unchanged vs 509ad425 (back limits locked)", () => {
+    expect(G("sgc", clean(52, 80)).grade).toBe(9);
+    expect(G("sgc", clean(54, 70)).label).toBe("10 GM (Gem)");
+    expect(G("sgc", clean(50.3, 50.4)).label).toBe("10 PRI (Pristine)");
+    const one = clean();
+    one.corners[0]!.severity = "slight";
+    one.corners[0]!.type = "whitening";
+    expect([G("sgc", one).grade, G("sgc", one).label]).toEqual([9.5, "9.5 Mint+"]);
+    const two = clean(52, 55);
+    two.corners[0]!.severity = "slight";
+    two.corners[0]!.type = "whitening";
+    two.corners[1]!.severity = "slight";
+    two.corners[1]!.type = "whitening";
+    expect(G("sgc", two).grade).toBe(8.5);
+    const crease = clean();
+    crease.surface.push({ type: "crease", face: "front", severity: "slight", count: 1, confidence: 0.93 });
+    expect([G("sgc", crease).grade, G("sgc", crease).label]).toEqual([5, "5 EX"]);
+    const missing = clean();
+    missing.corners[0]!.severity = "severe";
+    missing.corners[0]!.type = "missing_piece";
+    expect(G("sgc", missing).grade).toBe(1.5);
+  });
+
+  it("uses explicit 8.5/7.5 steps, not a PSA +0.5 rule", () => {
+    const f = clean(52, 55);
+    f.corners[0]!.severity = "minor";
+    f.corners[0]!.type = "fuzzy";
+    f.corners[1]!.severity = "minor";
+    f.corners[1]!.type = "fuzzy";
+    const out = G("sgc", f);
+    expect(out.grade).toBe(7);
+    expect(out.label?.endsWith("+0.5")).toBe(false);
+    expect(G("sgc", clean(73, 60)).grade).toBe(6);
+  });
+
+  it("treats one missing corner piece as 1.5 Fair", () => {
+    const f = clean();
+    f.corners[0]!.severity = "severe";
+    f.corners[0]!.type = "missing_piece";
+    expect(G("sgc", f).grade).toBe(1.5);
+    f.corners[1]!.severity = "severe";
+    f.corners[1]!.type = "missing_piece";
+    expect(G("sgc", f).grade).toBe(1);
+  });
+
+  it("withholds a grade on retake and cannot_grade", () => {
+    const low = clean();
+    low.corners[0]!.confidence = 0.5;
+    const retake = G("sgc", low);
+    expect(retake.status).toBe("retake");
+    expect(retake).not.toHaveProperty("grade");
+    const alt = clean();
+    alt.flags.alteration_suspected = { value: true, confidence: 0.9 };
+    const blocked = G("sgc", alt);
+    expect(blocked.status).toBe("cannot_grade");
+    expect(blocked).not.toHaveProperty("grade");
+  });
+
+  it("retakes SGC when the cut finding is missing", () => {
+    const f = clean();
+    f.cut = undefined;
+    const out = G("sgc", f);
+    expect(out.status).toBe("retake");
+    expect(out.reasons).toEqual(["missing_finding"]);
+    expect(out).not.toHaveProperty("grade");
   });
 });
 

@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { collectGradeLikePaths, hasGradeLikeOutput, largerPercent, ratioFromLargerPercent } from "./findings";
+import {
+  collectGradeLikePaths,
+  defaultFindings,
+  hasGradeLikeOutput,
+  largerPercent,
+  ratioFromLargerPercent,
+} from "./findings";
 
 describe("model output must not contain a grade", () => {
   it("rejects grade keys, company labels, and grade_range objects", () => {
@@ -9,6 +15,12 @@ describe("model output must not contain a grade", () => {
     expect(hasGradeLikeOutput({ notes: "Looks like a PSA 10" })).toBe(true);
     expect(hasGradeLikeOutput({ defects: [{ type: "none", location: "front_tl" }] })).toBe(false);
     expect(collectGradeLikePaths({ psa: 9 })).toEqual(["$.psa"]);
+  });
+});
+
+describe("defaultFindings", () => {
+  it("includes cut so SGC and CGC can grade without a missing_finding retake", () => {
+    expect(defaultFindings().cut).toEqual({ diamond_cut: "none", confidence: 0.95 });
   });
 });
 

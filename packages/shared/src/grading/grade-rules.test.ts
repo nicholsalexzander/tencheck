@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import bundled from "./grade-rules.json";
-import { GRADE_RULES, parseGradeRules, provenanceSchema } from "./grade-rules";
+import { GRADE_RULES, backCenteringDisplayLabel, parseGradeRules, provenanceSchema } from "./grade-rules";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -18,6 +18,25 @@ describe("grade-rules.json 1.0.0", () => {
     expect(GRADE_RULES.retake_rules.find((r) => r.id === "finding_confidence")?.threshold).toBe(0.8);
     expect(GRADE_RULES.retake_rules.find((r) => r.id === "range_too_wide")?.threshold).toBe(1.0);
     expect(GRADE_RULES.algorithm.range.certain_confidence).toBe(0.9);
+    expect(GRADE_RULES.graders.sgc.steps).toHaveLength(15);
+    expect(GRADE_RULES.graders.sgc.back_centering?.display_label).toBe(
+      "SGC back centering: TenCheck interpretation",
+    );
+    expect(GRADE_RULES.graders.sgc.back_centering?.back_limits).toEqual({
+      "10 PRI": 50,
+      "10 GM": 75,
+      "9.5": 75,
+      "9_through_1.5": 90,
+      "1": null,
+    });
+  });
+
+  it("exposes the SGC back-centering label from JSON and hides it for PSA/CGC", () => {
+    const fromJson = GRADE_RULES.graders.sgc.back_centering?.display_label;
+    expect(fromJson).toBe("SGC back centering: TenCheck interpretation");
+    expect(backCenteringDisplayLabel("SGC")).toBe(fromJson);
+    expect(backCenteringDisplayLabel("PSA")).toBeNull();
+    expect(backCenteringDisplayLabel("CGC")).toBeNull();
   });
 
   it("requires provenance fields and matching interpretation", () => {

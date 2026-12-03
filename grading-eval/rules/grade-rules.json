@@ -385,7 +385,7 @@
     },
     {
       "id": "missing_finding",
-      "condition": "fewer than 4 corners or 4 edges, any centering axis null (unless design_borderless is true at confidence >= 0.90), surface_scan_confidence missing, or flags.alteration_suspected missing; for a grader whose steps limit diamond cut (CGC), cut missing",
+      "condition": "fewer than 4 corners or 4 edges, any centering axis null (unless design_borderless is true at confidence >= 0.90), surface_scan_confidence missing, or flags.alteration_suspected missing; for a grader whose steps limit diamond cut (CGC and SGC), cut missing",
       "threshold": null,
       "reason": "Never fill a gap with a guess. Borderless/full-art cards with a confirmed design_borderless flag skip the centering-axis requirement instead of retaking.",
       "status": "assumption",
@@ -3533,9 +3533,17 @@
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
+            "checked_date": "2026-12-02",
             "basis_quote": "50/50 centering",
-            "notes": "Face not stated; Pristine applied to BOTH faces (conservative). Confirmed Alex 2026-12-01. Engine adds measurement_tolerance_points."
+            "notes": "SGC publishes one ratio per grade and does not name a face. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. The stated ratio is applied to the front. Decided 2026-12-02, Alex (relayed via Chief): \"A: keep the current SGC back centering limits, labeled as our interpretation\". The back limits are TenCheck's interpretation, not SGC text: 50 at 10 PRI on both faces, front 55 / back 75 at 10 GM and 9.5, published front ratio and back 90 from Mint 9 down to 1.5, no figure at Poor 1. Engine adds measurement_tolerance_points at 50. Pristine applied to BOTH faces (conservative), confirmed Alex 2026-12-01.",
+            "stated_ratio": {
+              "value": 50,
+              "status": "published",
+              "quote": "50/50 centering",
+              "source_url": "https://gosgc.com/card-grading/scale",
+              "checked_date": "2026-12-02"
+            },
+            "display_label": "SGC back centering: TenCheck interpretation"
           },
           "corners": {
             "max_severity": "none",
@@ -3543,9 +3551,9 @@
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "four sharp corners+ ... no visible wear under magnification",
-            "notes": "The '+' has no captured footnote."
+            "checked_date": "2026-12-02",
+            "basis_quote": "four sharp corners*",
+            "notes": "The '*' has no footnote on the page; read literally, no corner wear."
           },
           "edges": {
             "max_severity": "none",
@@ -3553,7 +3561,7 @@
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
+            "checked_date": "2026-12-02",
             "basis_quote": "no visible wear under magnification"
           },
           "surface": {
@@ -3566,13 +3574,27 @@
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "free of stains, no breaks in surface gloss, no print or refractor lines, crisp focus"
+            "checked_date": "2026-12-02",
+            "basis_quote": "free of stains, no breaks in surface gloss, no print or refractor lines",
+            "notes": "Print spots are not mentioned at Pristine; none allowed. 'crisp focus' -> focus_registration none."
           },
-          "definition_quote": "A \"virtually flawless\" card. 50/50 centering, crisp focus, four sharp corners+, free of stains, no breaks in surface gloss, no print or refractor lines, and no visible wear under magnification.",
+          "cut": {
+            "max": "none",
+            "status": "assumption",
+            "interpretation": true,
+            "source_url": "https://gosgc.com/card-grading/scale",
+            "checked_date": "2026-12-02",
+            "notes": "SGC names no diamond-cut allowance at this grade (first mention is 7: 'slightly skewed (diamond) cut'), so none is allowed."
+          },
+          "definition_quote": "A \"virtually flawless\" card. 50/50 centering, crisp focus, four sharp corners*, free of stains, no breaks in surface gloss, no print or refractor lines, and no visible wear under magnification.",
           "definition_source_url": "https://gosgc.com/card-grading/scale",
-          "definition_checked_date": "2026-11-28",
-          "special_label": "pristine_10"
+          "definition_checked_date": "2026-12-02",
+          "definition_capture_path": "../sgc-live/sgc-scale-2026-12-02.md",
+          "definition_capture_copy": "sources/sgc-scale-2026-12-02.md",
+          "special_label": "pristine_10",
+          "forbidden_corner_types": [
+            "missing_piece"
+          ]
         },
         {
           "grade": 10,
@@ -3584,9 +3606,17 @@
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "10 GM: 55/45 centering (live capture)",
-            "notes": "SGC publishes one ratio per grade and does not say front or back. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. Back uses the PSA/CGC pattern as a stricter assumption: 75/25 at Gem (front 55) and 90/10 from Mint 9 down."
+            "checked_date": "2026-12-02",
+            "basis_quote": "55/45 or better centering",
+            "notes": "SGC publishes one ratio per grade and does not name a face. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. The stated ratio is applied to the front. Decided 2026-12-02, Alex (relayed via Chief): \"A: keep the current SGC back centering limits, labeled as our interpretation\". The back limits are TenCheck's interpretation, not SGC text: 50 at 10 PRI on both faces, front 55 / back 75 at 10 GM and 9.5, published front ratio and back 90 from Mint 9 down to 1.5, no figure at Poor 1. Engine adds measurement_tolerance_points at 50.",
+            "stated_ratio": {
+              "value": 55,
+              "status": "published",
+              "quote": "55/45 or better centering",
+              "source_url": "https://gosgc.com/card-grading/scale",
+              "checked_date": "2026-12-02"
+            },
+            "display_label": "SGC back centering: TenCheck interpretation"
           },
           "corners": {
             "max_severity": "none",
@@ -3594,8 +3624,9 @@
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "four sharp corners, no visible wear"
+            "checked_date": "2026-12-02",
+            "basis_quote": "four sharp corners*",
+            "notes": "The '*' has no footnote on the page; read literally, no corner wear."
           },
           "edges": {
             "max_severity": "slight",
@@ -3605,9 +3636,9 @@
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
+            "checked_date": "2026-12-02",
             "basis_quote": "no visible wear",
-            "notes": "'Visible' read as naked-eye; one zoom-only edge flaw tolerated."
+            "notes": "'Visible' read as naked-eye: one zoom-only edge flaw tolerated (assumption)."
           },
           "surface": {
             "default": {
@@ -3626,13 +3657,27 @@
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "slight print spot under close scrutiny allowed"
+            "checked_date": "2026-12-02",
+            "basis_quote": "A slight print spot visible under close scrutiny is allowable",
+            "notes": "Only a print spot is allowed; stains, gloss breaks and print/refractor lines are listed as absent."
           },
-          "definition_quote": "55/45 or better centering, sharp focus, four sharp corners, no visible wear; slight print spot under close scrutiny allowed.",
+          "cut": {
+            "max": "none",
+            "status": "assumption",
+            "interpretation": true,
+            "source_url": "https://gosgc.com/card-grading/scale",
+            "checked_date": "2026-12-02",
+            "notes": "SGC names no diamond-cut allowance at this grade (first mention is 7: 'slightly skewed (diamond) cut'), so none is allowed."
+          },
+          "definition_quote": "55/45 or better centering, sharp focus, four sharp corners*, free of stains, no breaks in surface gloss, no print or refractor lines, and no visible wear. A slight print spot visible under close scrutiny is allowable if it does not detract from the aesthetics of the card.",
           "definition_source_url": "https://gosgc.com/card-grading/scale",
-          "definition_checked_date": "2026-11-28",
-          "special_label": "gem_mint_10"
+          "definition_checked_date": "2026-12-02",
+          "definition_capture_path": "../sgc-live/sgc-scale-2026-12-02.md",
+          "definition_capture_copy": "sources/sgc-scale-2026-12-02.md",
+          "special_label": "gem_mint_10",
+          "forbidden_corner_types": [
+            "missing_piece"
+          ]
         },
         {
           "grade": 9.5,
@@ -3644,30 +3689,34 @@
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "notes": "No ratio published for 9.5; inherits 10 GM front 55 / back 75 ('appears Gem at first glance')."
+            "checked_date": "2026-12-02",
+            "basis_quote": "at first glance appears to be Gem Mint 10",
+            "notes": "SGC states no ratio for 9.5. Inherits SGC's own 10 GM figure ('appears to be Gem Mint 10') = front 55; back 75. Decided 2026-12-02, Alex (relayed via Chief): \"A: keep the current SGC back centering limits, labeled as our interpretation\". The back limits are TenCheck's interpretation, not SGC text: 50 at 10 PRI on both faces, front 55 / back 75 at 10 GM and 9.5, published front ratio and back 90 from Mint 9 down to 1.5, no figure at Poor 1.",
+            "display_label": "SGC back centering: TenCheck interpretation"
           },
           "corners": {
             "max_severity": "slight",
             "max_counts": {
-              "slight": 2
+              "slight": 1
             },
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "Appears Gem at first glance, tiny flaw(s)."
+            "checked_date": "2026-12-02",
+            "basis_quote": "it may have a tiny flaw(s)",
+            "notes": "'tiny' = slight; 'flaw(s)' read as one per attribute so 9.5 is never looser than 9 (monotonic)."
           },
           "edges": {
             "max_severity": "slight",
             "max_counts": {
-              "slight": 2
+              "slight": 1
             },
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "Appears Gem at first glance, tiny flaw(s)."
+            "checked_date": "2026-12-02",
+            "basis_quote": "it may have a tiny flaw(s)",
+            "notes": "SGC names no edge defect; edges share the tiny-flaw allowance (assumption)."
           },
           "surface": {
             "default": {
@@ -3678,7 +3727,7 @@
               "print_spot": {
                 "max_severity": "slight",
                 "max_counts": {
-                  "slight": 2
+                  "slight": 1
                 }
               },
               "print_line": {
@@ -3694,6 +3743,24 @@
                 }
               },
               "scuff": {
+                "max_severity": "slight",
+                "max_counts": {
+                  "slight": 1
+                }
+              },
+              "dent": {
+                "max_severity": "slight",
+                "max_counts": {
+                  "slight": 1
+                }
+              },
+              "gloss_loss": {
+                "max_severity": "slight",
+                "max_counts": {
+                  "slight": 1
+                }
+              },
+              "focus_registration": {
                 "max_severity": "slight",
                 "max_counts": {
                   "slight": 1
@@ -3706,21 +3773,38 @@
                   "print_spot",
                   "print_line",
                   "scratch",
-                  "scuff"
+                  "scuff",
+                  "dent",
+                  "gloss_loss",
+                  "focus_registration"
                 ],
                 "min_severity": "slight",
-                "max_items": 2
+                "max_items": 1
               }
             ],
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "tiny flaw(s)"
+            "checked_date": "2026-12-02",
+            "basis_quote": "it may have a tiny flaw(s)",
+            "notes": "Flaw type is not named; soft surface types allowed at slight, one in total. Stains, creases and tears not allowed."
           },
-          "definition_quote": "Appears Gem at first glance, tiny flaw(s).",
+          "cut": {
+            "max": "none",
+            "status": "assumption",
+            "interpretation": true,
+            "source_url": "https://gosgc.com/card-grading/scale",
+            "checked_date": "2026-12-02",
+            "notes": "SGC names no diamond-cut allowance at this grade (first mention is 7: 'slightly skewed (diamond) cut'), so none is allowed."
+          },
+          "definition_quote": "Is a card that at first glance appears to be Gem Mint 10 upon close inspection it may have a tiny flaw(s) that keeps it from grading GEM MT 10.",
           "definition_source_url": "https://gosgc.com/card-grading/scale",
-          "definition_checked_date": "2026-11-28"
+          "definition_checked_date": "2026-12-02",
+          "definition_capture_path": "../sgc-live/sgc-scale-2026-12-02.md",
+          "definition_capture_copy": "sources/sgc-scale-2026-12-02.md",
+          "forbidden_corner_types": [
+            "missing_piece"
+          ]
         },
         {
           "grade": 9,
@@ -3732,31 +3816,41 @@
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "9 Mint: 60/40 centering (live capture)",
-            "notes": "SGC publishes one ratio per grade and does not say front or back. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. Back uses the PSA/CGC pattern as a stricter assumption: 75/25 at Gem (front 55) and 90/10 from Mint 9 down."
+            "checked_date": "2026-12-02",
+            "basis_quote": "60/40 or better centering",
+            "notes": "SGC publishes one ratio per grade and does not name a face. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. The stated ratio is applied to the front. Decided 2026-12-02, Alex (relayed via Chief): \"A: keep the current SGC back centering limits, labeled as our interpretation\". The back limits are TenCheck's interpretation, not SGC text: 50 at 10 PRI on both faces, front 55 / back 75 at 10 GM and 9.5, published front ratio and back 90 from Mint 9 down to 1.5, no figure at Poor 1. Engine adds measurement_tolerance_points at 50.",
+            "stated_ratio": {
+              "value": 60,
+              "status": "published",
+              "quote": "60/40 or better centering",
+              "source_url": "https://gosgc.com/card-grading/scale",
+              "checked_date": "2026-12-02"
+            },
+            "display_label": "SGC back centering: TenCheck interpretation"
           },
           "corners": {
-            "max_severity": "none",
-            "max_counts": {},
+            "max_severity": "slight",
+            "max_counts": {
+              "slight": 1
+            },
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "only one of the following minor flaws (no corner flaw listed)",
-            "notes": "PROXY. SGC's lower-grade defect wording was not captured on 2026-11-28 (only centering). TenCheck reuses PSA 9 corners limits (from https://www.gamestop.com/card-grading-service, checked 2026-12-01). Replace once the SGC text is re-read in a browser.",
-            "proxy_of": "psa:9:corners"
+            "checked_date": "2026-12-02",
+            "basis_quote": "a slight nick to one corner",
+            "notes": "'four sharp corners*' plus the listed minor flaw 'a slight nick to one corner' (one corner, slight)."
           },
           "edges": {
-            "max_severity": "none",
-            "max_counts": {},
+            "max_severity": "slight",
+            "max_counts": {
+              "slight": 1
+            },
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "only one of the following minor flaws (no edge flaw listed)",
-            "notes": "PROXY. SGC's lower-grade defect wording was not captured on 2026-11-28 (only centering). TenCheck reuses PSA 9 edges limits (from https://www.gamestop.com/card-grading-service, checked 2026-12-01). Replace once the SGC text is re-read in a browser.",
-            "proxy_of": "psa:9:edges"
+            "checked_date": "2026-12-02",
+            "basis_quote": "A minor flaw may exist upon close examination",
+            "notes": "SGC names no edge defect; an edge flaw counts as the one 'minor flaw' (assumption)."
           },
           "surface": {
             "default": {
@@ -3764,49 +3858,221 @@
               "max_counts": {}
             },
             "rules": {
-              "wax_stain@back": {
-                "max_severity": "slight",
-                "max_counts": {
-                  "slight": 1
-                }
-              },
               "print_spot": {
                 "max_severity": "minor",
                 "max_counts": {
-                  "slight": 1
+                  "minor": 1
                 }
               },
               "print_line": {
                 "max_severity": "minor",
                 "max_counts": {
-                  "slight": 1
+                  "minor": 1
                 }
               },
-              "border_discoloration": {
-                "max_severity": "slight",
-                "max_counts": {}
+              "scratch": {
+                "max_severity": "minor",
+                "max_counts": {
+                  "minor": 1
+                }
+              },
+              "scuff": {
+                "max_severity": "minor",
+                "max_counts": {
+                  "minor": 1
+                }
+              },
+              "dent": {
+                "max_severity": "minor",
+                "max_counts": {
+                  "minor": 1
+                }
+              },
+              "gloss_loss": {
+                "max_severity": "minor",
+                "max_counts": {
+                  "minor": 1
+                }
+              },
+              "focus_registration": {
+                "max_severity": "minor",
+                "max_counts": {
+                  "minor": 1
+                }
               }
             },
             "groups": [
               {
                 "types": [
-                  "wax_stain@back",
                   "print_spot",
                   "print_line",
-                  "border_discoloration"
+                  "scratch",
+                  "scuff",
+                  "dent",
+                  "gloss_loss",
+                  "focus_registration"
                 ],
                 "min_severity": "slight",
-                "max_types": 1
+                "max_items": 1
               }
             ],
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "only one of: a very slight wax stain on reverse, a minor printing imperfection or slightly off white borders",
-            "notes": "PROXY. SGC's lower-grade defect wording was not captured on 2026-11-28 (only centering). TenCheck reuses PSA 9 surface limits (from https://www.gamestop.com/card-grading-service, checked 2026-12-01). Replace once the SGC text is re-read in a browser.",
-            "proxy_of": "psa:9:surface"
-          }
+            "checked_date": "2026-12-02",
+            "basis_quote": "A minor flaw may be, but is not limited to",
+            "notes": "'A minor flaw' = one flaw in total across the soft types (gloss break/scratch, print line, focus/color, print spot; scuff and dent are scratch-family)."
+          },
+          "cut": {
+            "max": "none",
+            "status": "assumption",
+            "interpretation": true,
+            "source_url": "https://gosgc.com/card-grading/scale",
+            "checked_date": "2026-12-02",
+            "notes": "SGC names no diamond-cut allowance at this grade (first mention is 7: 'slightly skewed (diamond) cut'), so none is allowed."
+          },
+          "definition_quote": "60/40 or better centering, sharp focus and four sharp corners*. A minor flaw may exist upon close examination. A minor flaw may be, but is not limited to: a slight nick to one corner, a small gloss break or surface scratch, a minor print line or minor refractor line, a minor focus or color imperfection, or a small print spot.",
+          "definition_source_url": "https://gosgc.com/card-grading/scale",
+          "definition_checked_date": "2026-12-02",
+          "definition_capture_path": "../sgc-live/sgc-scale-2026-12-02.md",
+          "definition_capture_copy": "sources/sgc-scale-2026-12-02.md",
+          "forbidden_corner_types": [
+            "missing_piece"
+          ]
+        },
+        {
+          "grade": 8.5,
+          "label": "8.5 NM/MT+",
+          "centering": {
+            "front_max": 65,
+            "back_max": 90,
+            "approximately": false,
+            "status": "assumption",
+            "interpretation": true,
+            "source_url": "https://gosgc.com/card-grading/scale",
+            "checked_date": "2026-12-02",
+            "basis_quote": "65/35 or better centering",
+            "notes": "SGC publishes one ratio per grade and does not name a face. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. The stated ratio is applied to the front. Decided 2026-12-02, Alex (relayed via Chief): \"A: keep the current SGC back centering limits, labeled as our interpretation\". The back limits are TenCheck's interpretation, not SGC text: 50 at 10 PRI on both faces, front 55 / back 75 at 10 GM and 9.5, published front ratio and back 90 from Mint 9 down to 1.5, no figure at Poor 1. Engine adds measurement_tolerance_points at 50.",
+            "stated_ratio": {
+              "value": 65,
+              "status": "published",
+              "quote": "65/35 or better centering",
+              "source_url": "https://gosgc.com/card-grading/scale",
+              "checked_date": "2026-12-02"
+            },
+            "display_label": "SGC back centering: TenCheck interpretation"
+          },
+          "corners": {
+            "max_severity": "slight",
+            "max_counts": {
+              "slight": 3
+            },
+            "status": "assumption",
+            "interpretation": true,
+            "source_url": "https://gosgc.com/card-grading/scale",
+            "checked_date": "2026-12-02",
+            "basis_quote": "a slight nick to one corner",
+            "notes": "'A few minor flaws' with 'a slight nick to one corner' as the corner example: a few = 3 corners at slight."
+          },
+          "edges": {
+            "max_severity": "slight",
+            "max_counts": {
+              "slight": 3
+            },
+            "status": "assumption",
+            "interpretation": true,
+            "source_url": "https://gosgc.com/card-grading/scale",
+            "checked_date": "2026-12-02",
+            "basis_quote": "A few minor flaws may exist upon close examination",
+            "notes": "SGC names no edge defect; a few = 3 (assumption)."
+          },
+          "surface": {
+            "default": {
+              "max_severity": "none",
+              "max_counts": {}
+            },
+            "rules": {
+              "print_spot": {
+                "max_severity": "minor",
+                "max_counts": {
+                  "minor": 3
+                }
+              },
+              "print_line": {
+                "max_severity": "minor",
+                "max_counts": {
+                  "minor": 3
+                }
+              },
+              "scratch": {
+                "max_severity": "minor",
+                "max_counts": {
+                  "minor": 3
+                }
+              },
+              "scuff": {
+                "max_severity": "minor",
+                "max_counts": {
+                  "minor": 3
+                }
+              },
+              "dent": {
+                "max_severity": "minor",
+                "max_counts": {
+                  "minor": 3
+                }
+              },
+              "gloss_loss": {
+                "max_severity": "minor",
+                "max_counts": {
+                  "minor": 3
+                }
+              },
+              "focus_registration": {
+                "max_severity": "minor",
+                "max_counts": {
+                  "minor": 3
+                }
+              }
+            },
+            "groups": [
+              {
+                "types": [
+                  "print_spot",
+                  "print_line",
+                  "scratch",
+                  "scuff",
+                  "dent",
+                  "gloss_loss",
+                  "focus_registration"
+                ],
+                "min_severity": "slight",
+                "max_items": 3
+              }
+            ],
+            "status": "assumption",
+            "interpretation": true,
+            "source_url": "https://gosgc.com/card-grading/scale",
+            "checked_date": "2026-12-02",
+            "basis_quote": "A few minor flaws may exist upon close examination",
+            "notes": "a few = 3 flaws in total across the soft types."
+          },
+          "cut": {
+            "max": "none",
+            "status": "assumption",
+            "interpretation": true,
+            "source_url": "https://gosgc.com/card-grading/scale",
+            "checked_date": "2026-12-02",
+            "notes": "SGC names no diamond-cut allowance at this grade (first mention is 7: 'slightly skewed (diamond) cut'), so none is allowed."
+          },
+          "definition_quote": "65/35 or better centering, four sharp corners*. A few minor flaws may exist upon close examination. A minor flaw may be, but is not limited to: a slight nick to one corner, a small gloss break or surface scratch, a minor print line or minor refractor line, a minor focus or color imperfection, or a small print spot.",
+          "definition_source_url": "https://gosgc.com/card-grading/scale",
+          "definition_checked_date": "2026-12-02",
+          "definition_capture_path": "../sgc-live/sgc-scale-2026-12-02.md",
+          "definition_capture_copy": "sources/sgc-scale-2026-12-02.md",
+          "forbidden_corner_types": [
+            "missing_piece"
+          ]
         },
         {
           "grade": 8,
@@ -3818,35 +4084,41 @@
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "8 NM/MT: 65/35 centering (live capture)",
-            "notes": "SGC publishes one ratio per grade and does not say front or back. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. Back uses the PSA/CGC pattern as a stricter assumption: 75/25 at Gem (front 55) and 90/10 from Mint 9 down."
+            "checked_date": "2026-12-02",
+            "basis_quote": "65/35 or better centering",
+            "notes": "SGC publishes one ratio per grade and does not name a face. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. The stated ratio is applied to the front. Decided 2026-12-02, Alex (relayed via Chief): \"A: keep the current SGC back centering limits, labeled as our interpretation\". The back limits are TenCheck's interpretation, not SGC text: 50 at 10 PRI on both faces, front 55 / back 75 at 10 GM and 9.5, published front ratio and back 90 from Mint 9 down to 1.5, no figure at Poor 1. Engine adds measurement_tolerance_points at 50.",
+            "stated_ratio": {
+              "value": 65,
+              "status": "published",
+              "quote": "65/35 or better centering",
+              "source_url": "https://gosgc.com/card-grading/scale",
+              "checked_date": "2026-12-02"
+            },
+            "display_label": "SGC back centering: TenCheck interpretation"
           },
           "corners": {
             "max_severity": "slight",
             "max_counts": {
-              "slight": 2
+              "slight": 4
             },
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "slightest fraying at one or two corners",
-            "notes": "PROXY. SGC's lower-grade defect wording was not captured on 2026-11-28 (only centering). TenCheck reuses PSA 8 corners limits (from https://www.gamestop.com/card-grading-service, checked 2026-12-01). Replace once the SGC text is re-read in a browser.",
-            "proxy_of": "psa:8:corners"
+            "checked_date": "2026-12-02",
+            "basis_quote": "corners sharp to the naked eye but may exhibit slight wear under closer examination",
+            "notes": "Slight wear under closer examination may be on any corner (no count given)."
           },
           "edges": {
             "max_severity": "slight",
             "max_counts": {
-              "slight": 2
+              "slight": 3
             },
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "appears Mint 9 at first glance",
-            "notes": "PROXY. SGC's lower-grade defect wording was not captured on 2026-11-28 (only centering). TenCheck reuses PSA 8 edges limits (from https://www.gamestop.com/card-grading-service, checked 2026-12-01). Replace once the SGC text is re-read in a browser.",
-            "proxy_of": "psa:8:edges"
+            "checked_date": "2026-12-02",
+            "basis_quote": "A few small flaws may exist upon close examination",
+            "notes": "SGC names no edge defect; a few = 3 (assumption)."
           },
           "surface": {
             "default": {
@@ -3854,38 +4126,221 @@
               "max_counts": {}
             },
             "rules": {
-              "wax_stain@back": {
-                "max_severity": "slight",
-                "max_counts": {
-                  "slight": 1
-                }
-              },
               "print_spot": {
                 "max_severity": "minor",
                 "max_counts": {
-                  "slight": 2
+                  "minor": 3
                 }
               },
               "print_line": {
                 "max_severity": "minor",
                 "max_counts": {
-                  "slight": 1
+                  "minor": 3
                 }
               },
-              "border_discoloration": {
-                "max_severity": "slight",
-                "max_counts": {}
+              "scratch": {
+                "max_severity": "minor",
+                "max_counts": {
+                  "minor": 3
+                }
+              },
+              "scuff": {
+                "max_severity": "minor",
+                "max_counts": {
+                  "minor": 3
+                }
+              },
+              "dent": {
+                "max_severity": "minor",
+                "max_counts": {
+                  "minor": 3
+                }
+              },
+              "gloss_loss": {
+                "max_severity": "minor",
+                "max_counts": {
+                  "minor": 3
+                }
+              },
+              "focus_registration": {
+                "max_severity": "minor",
+                "max_counts": {
+                  "minor": 3
+                }
               }
             },
-            "groups": [],
+            "groups": [
+              {
+                "types": [
+                  "print_spot",
+                  "print_line",
+                  "scratch",
+                  "scuff",
+                  "dent",
+                  "gloss_loss",
+                  "focus_registration"
+                ],
+                "min_severity": "slight",
+                "max_items": 3
+              }
+            ],
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "a very slight wax stain on reverse, ... a minor printing imperfection, and/or slightly off-white borders",
-            "notes": "PROXY. SGC's lower-grade defect wording was not captured on 2026-11-28 (only centering). TenCheck reuses PSA 8 surface limits (from https://www.gamestop.com/card-grading-service, checked 2026-12-01). Replace once the SGC text is re-read in a browser.",
-            "proxy_of": "psa:8:surface"
-          }
+            "checked_date": "2026-12-02",
+            "basis_quote": "A few small flaws may exist upon close examination",
+            "notes": "'small' read as the same size as 'minor' at 8.5. Surface limits match 8.5; centering/corners separate them."
+          },
+          "cut": {
+            "max": "none",
+            "status": "assumption",
+            "interpretation": true,
+            "source_url": "https://gosgc.com/card-grading/scale",
+            "checked_date": "2026-12-02",
+            "notes": "SGC names no diamond-cut allowance at this grade (first mention is 7: 'slightly skewed (diamond) cut'), so none is allowed."
+          },
+          "definition_quote": "65/35 or better centering, corners sharp to the naked eye but may exhibit slight wear under closer examination. A few small flaws may exist upon close examination. A small flaw may be, but is not limited to: very minor wear on one corner, a gloss break or surface scratch, a print line or refractor line, a focus or color imperfection, or a print spot.",
+          "definition_source_url": "https://gosgc.com/card-grading/scale",
+          "definition_checked_date": "2026-12-02",
+          "definition_capture_path": "../sgc-live/sgc-scale-2026-12-02.md",
+          "definition_capture_copy": "sources/sgc-scale-2026-12-02.md",
+          "forbidden_corner_types": [
+            "missing_piece"
+          ]
+        },
+        {
+          "grade": 7.5,
+          "label": "7.5 NM+",
+          "centering": {
+            "front_max": 70,
+            "back_max": 90,
+            "approximately": false,
+            "status": "assumption",
+            "interpretation": true,
+            "source_url": "https://gosgc.com/card-grading/scale",
+            "checked_date": "2026-12-02",
+            "basis_quote": "70/30 or better centering",
+            "notes": "SGC publishes one ratio per grade and does not name a face. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. The stated ratio is applied to the front. Decided 2026-12-02, Alex (relayed via Chief): \"A: keep the current SGC back centering limits, labeled as our interpretation\". The back limits are TenCheck's interpretation, not SGC text: 50 at 10 PRI on both faces, front 55 / back 75 at 10 GM and 9.5, published front ratio and back 90 from Mint 9 down to 1.5, no figure at Poor 1. Engine adds measurement_tolerance_points at 50.",
+            "stated_ratio": {
+              "value": 70,
+              "status": "published",
+              "quote": "70/30 or better centering",
+              "source_url": "https://gosgc.com/card-grading/scale",
+              "checked_date": "2026-12-02"
+            },
+            "display_label": "SGC back centering: TenCheck interpretation"
+          },
+          "corners": {
+            "max_severity": "slight",
+            "max_counts": {
+              "slight": 4
+            },
+            "status": "assumption",
+            "interpretation": true,
+            "source_url": "https://gosgc.com/card-grading/scale",
+            "checked_date": "2026-12-02",
+            "basis_quote": "very minor wear on one corner",
+            "notes": "Only 'very minor wear on one corner' is named; never looser-than-8 is carried (8 allows slight on all corners)."
+          },
+          "edges": {
+            "max_severity": "slight",
+            "max_counts": {
+              "slight": 3
+            },
+            "status": "assumption",
+            "interpretation": true,
+            "source_url": "https://gosgc.com/card-grading/scale",
+            "checked_date": "2026-12-02",
+            "basis_quote": "a few small flaws may exist upon close examination",
+            "notes": "SGC names no edge defect; a few = 3 (assumption)."
+          },
+          "surface": {
+            "default": {
+              "max_severity": "none",
+              "max_counts": {}
+            },
+            "rules": {
+              "print_spot": {
+                "max_severity": "minor",
+                "max_counts": {
+                  "minor": 3
+                }
+              },
+              "print_line": {
+                "max_severity": "minor",
+                "max_counts": {
+                  "minor": 3
+                }
+              },
+              "scratch": {
+                "max_severity": "minor",
+                "max_counts": {
+                  "minor": 3
+                }
+              },
+              "scuff": {
+                "max_severity": "minor",
+                "max_counts": {
+                  "minor": 3
+                }
+              },
+              "dent": {
+                "max_severity": "minor",
+                "max_counts": {
+                  "minor": 3
+                }
+              },
+              "gloss_loss": {
+                "max_severity": "minor",
+                "max_counts": {
+                  "minor": 3
+                }
+              },
+              "focus_registration": {
+                "max_severity": "minor",
+                "max_counts": {
+                  "minor": 3
+                }
+              }
+            },
+            "groups": [
+              {
+                "types": [
+                  "print_spot",
+                  "print_line",
+                  "scratch",
+                  "scuff",
+                  "dent",
+                  "gloss_loss",
+                  "focus_registration"
+                ],
+                "min_severity": "slight",
+                "max_items": 3
+              }
+            ],
+            "status": "assumption",
+            "interpretation": true,
+            "source_url": "https://gosgc.com/card-grading/scale",
+            "checked_date": "2026-12-02",
+            "basis_quote": "a few small flaws may exist upon close examination",
+            "notes": "Same list as 8."
+          },
+          "cut": {
+            "max": "none",
+            "status": "assumption",
+            "interpretation": true,
+            "source_url": "https://gosgc.com/card-grading/scale",
+            "checked_date": "2026-12-02",
+            "notes": "SGC names no diamond-cut allowance at this grade (first mention is 7: 'slightly skewed (diamond) cut'), so none is allowed."
+          },
+          "definition_quote": "70/30 or better centering, a few small flaws may exist upon close examination. A small flaw may be, but is not limited to: very minor wear on one corner, a gloss break or surface scratch, a print line or refractor line, a focus or color imperfection, or a print spot.",
+          "definition_source_url": "https://gosgc.com/card-grading/scale",
+          "definition_checked_date": "2026-12-02",
+          "definition_capture_path": "../sgc-live/sgc-scale-2026-12-02.md",
+          "definition_capture_copy": "sources/sgc-scale-2026-12-02.md",
+          "forbidden_corner_types": [
+            "missing_piece"
+          ]
         },
         {
           "grade": 7,
@@ -3897,9 +4352,17 @@
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "7 NRMT: 70/30 centering (live capture)",
-            "notes": "SGC publishes one ratio per grade and does not say front or back. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. Back uses the PSA/CGC pattern as a stricter assumption: 75/25 at Gem (front 55) and 90/10 from Mint 9 down."
+            "checked_date": "2026-12-02",
+            "basis_quote": "70/30 or better centering",
+            "notes": "SGC publishes one ratio per grade and does not name a face. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. The stated ratio is applied to the front. Decided 2026-12-02, Alex (relayed via Chief): \"A: keep the current SGC back centering limits, labeled as our interpretation\". The back limits are TenCheck's interpretation, not SGC text: 50 at 10 PRI on both faces, front 55 / back 75 at 10 GM and 9.5, published front ratio and back 90 from Mint 9 down to 1.5, no figure at Poor 1. Engine adds measurement_tolerance_points at 50.",
+            "stated_ratio": {
+              "value": 70,
+              "status": "published",
+              "quote": "70/30 or better centering",
+              "source_url": "https://gosgc.com/card-grading/scale",
+              "checked_date": "2026-12-02"
+            },
+            "display_label": "SGC back centering: TenCheck interpretation"
           },
           "corners": {
             "max_severity": "minor",
@@ -3909,23 +4372,21 @@
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "slight fraying on some corners",
-            "notes": "PROXY. SGC's lower-grade defect wording was not captured on 2026-11-28 (only centering). TenCheck reuses PSA 7 corners limits (from https://www.gamestop.com/card-grading-service, checked 2026-12-01). Replace once the SGC text is re-read in a browser.",
-            "proxy_of": "psa:7:corners"
+            "checked_date": "2026-12-02",
+            "basis_quote": "slight wear on some corners",
+            "notes": "'slight wear on some corners' (visible, not zoom-only) = minor on some (3) corners."
           },
           "edges": {
-            "max_severity": "minor",
+            "max_severity": "slight",
             "max_counts": {
-              "minor": 2
+              "slight": 3
             },
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "just a slight surface wear visible upon close inspection",
-            "notes": "PROXY. SGC's lower-grade defect wording was not captured on 2026-11-28 (only centering). TenCheck reuses PSA 7 edges limits (from https://www.gamestop.com/card-grading-service, checked 2026-12-01). Replace once the SGC text is re-read in a browser.",
-            "proxy_of": "psa:7:edges"
+            "checked_date": "2026-12-02",
+            "basis_quote": "slight wear on some corners",
+            "notes": "SGC names no edge defect at 7; carried from 7.5 (assumption)."
           },
           "surface": {
             "default": {
@@ -3933,62 +4394,66 @@
               "max_counts": {}
             },
             "rules": {
-              "scuff": {
-                "max_severity": "slight",
-                "max_counts": {
-                  "slight": 2
-                }
-              },
               "scratch": {
-                "max_severity": "slight",
-                "max_counts": {
-                  "slight": 1
-                }
+                "max_severity": "minor",
+                "max_counts": {}
+              },
+              "scuff": {
+                "max_severity": "minor",
+                "max_counts": {}
+              },
+              "dent": {
+                "max_severity": "minor",
+                "max_counts": {}
+              },
+              "gloss_loss": {
+                "max_severity": "minor",
+                "max_counts": {}
               },
               "focus_registration": {
-                "max_severity": "slight",
+                "max_severity": "minor",
+                "max_counts": {}
+              },
+              "print_line": {
+                "max_severity": "minor",
                 "max_counts": {}
               },
               "print_spot": {
                 "max_severity": "minor",
                 "max_counts": {
-                  "minor": 1
+                  "minor": 3
                 }
-              },
-              "print_line": {
-                "max_severity": "minor",
-                "max_counts": {
-                  "minor": 1
-                }
-              },
-              "wax_stain@back": {
-                "max_severity": "minor",
-                "max_counts": {
-                  "minor": 1
-                }
-              },
-              "wax_stain@front": {
-                "max_severity": "none",
-                "max_counts": {}
-              },
-              "gloss_loss": {
-                "max_severity": "slight",
-                "max_counts": {}
-              },
-              "border_discoloration": {
-                "max_severity": "slight",
-                "max_counts": {}
               }
             },
             "groups": [],
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "slight surface wear upon close inspection; focus slightly out-of register; minor printing blemish; slight wax staining on the back only; most gloss retained",
-            "notes": "PROXY. SGC's lower-grade defect wording was not captured on 2026-11-28 (only centering). TenCheck reuses PSA 7 surface limits (from https://www.gamestop.com/card-grading-service, checked 2026-12-01). Replace once the SGC text is re-read in a browser.",
-            "proxy_of": "psa:7:surface"
-          }
+            "checked_date": "2026-12-02",
+            "basis_quote": "minor scratching, some print spots or speckling, and print lines or refractor lines are acceptable",
+            "notes": "'some print spots' = 3. Gloss/focus not named at 7: carried from 8 at minor."
+          },
+          "cut": {
+            "max": "slight",
+            "status": "assumption",
+            "interpretation": true,
+            "source_url": "https://gosgc.com/card-grading/scale",
+            "checked_date": "2026-12-02",
+            "basis_quote": "Card may exhibit a slightly skewed (diamond) cut",
+            "notes": "'slightly skewed' -> diamond cut 'slight'."
+          },
+          "definition_quote": "70/30 or better centering, slight wear on some corners, minor scratching, some print spots or speckling, and print lines or refractor lines are acceptable. Card may exhibit a slightly skewed (diamond) cut.",
+          "definition_source_url": "https://gosgc.com/card-grading/scale",
+          "definition_checked_date": "2026-12-02",
+          "definition_capture_path": "../sgc-live/sgc-scale-2026-12-02.md",
+          "definition_capture_copy": "sources/sgc-scale-2026-12-02.md",
+          "forbidden_corner_types": [
+            "missing_piece"
+          ],
+          "forbidden_edge_types": [
+            "chipping",
+            "tear"
+          ]
         },
         {
           "grade": 6,
@@ -4000,33 +4465,41 @@
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "6 EX/NM: 75/25 centering (live capture)",
-            "notes": "SGC publishes one ratio per grade and does not say front or back. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. Back uses the PSA/CGC pattern as a stricter assumption: 75/25 at Gem (front 55) and 90/10 from Mint 9 down."
+            "checked_date": "2026-12-02",
+            "basis_quote": "75/25 or better centering",
+            "notes": "SGC publishes one ratio per grade and does not name a face. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. The stated ratio is applied to the front. Decided 2026-12-02, Alex (relayed via Chief): \"A: keep the current SGC back centering limits, labeled as our interpretation\". The back limits are TenCheck's interpretation, not SGC text: 50 at 10 PRI on both faces, front 55 / back 75 at 10 GM and 9.5, published front ratio and back 90 from Mint 9 down to 1.5, no figure at Poor 1. Engine adds measurement_tolerance_points at 50.",
+            "stated_ratio": {
+              "value": 75,
+              "status": "published",
+              "quote": "75/25 or better centering",
+              "source_url": "https://gosgc.com/card-grading/scale",
+              "checked_date": "2026-12-02"
+            },
+            "display_label": "SGC back centering: TenCheck interpretation"
           },
           "corners": {
             "max_severity": "minor",
-            "max_counts": {},
-            "status": "assumption",
-            "interpretation": true,
-            "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "slightly graduated fraying",
-            "notes": "PROXY. SGC's lower-grade defect wording was not captured on 2026-11-28 (only centering). TenCheck reuses PSA 6 corners limits (from https://www.gamestop.com/card-grading-service, checked 2026-12-01). Replace once the SGC text is re-read in a browser.",
-            "proxy_of": "psa:6:corners"
-          },
-          "edges": {
-            "max_severity": "minor",
             "max_counts": {
-              "minor": 2
+              "minor": 4
             },
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "very slight notching on edges",
-            "notes": "PROXY. SGC's lower-grade defect wording was not captured on 2026-11-28 (only centering). TenCheck reuses PSA 6 edges limits (from https://www.gamestop.com/card-grading-service, checked 2026-12-01). Replace once the SGC text is re-read in a browser.",
-            "proxy_of": "psa:6:edges"
+            "checked_date": "2026-12-02",
+            "basis_quote": "slight fuzzing of corners may be evident",
+            "notes": "'slight fuzzing ... may be evident' -> fuzzy corners at minor on any corner."
+          },
+          "edges": {
+            "max_severity": "minor",
+            "max_counts": {
+              "minor": 4
+            },
+            "status": "assumption",
+            "interpretation": true,
+            "source_url": "https://gosgc.com/card-grading/scale",
+            "checked_date": "2026-12-02",
+            "basis_quote": "slight notching of edges may exist",
+            "notes": "'slight notching' -> minor (may be evident at this grade)."
           },
           "surface": {
             "default": {
@@ -4034,50 +4507,34 @@
               "max_counts": {}
             },
             "rules": {
-              "scuff": {
-                "max_severity": "minor",
-                "max_counts": {
-                  "minor": 1
-                }
-              },
               "scratch": {
-                "max_severity": "slight",
-                "max_counts": {
-                  "slight": 1
-                }
-              },
-              "focus_registration": {
-                "max_severity": "slight",
+                "max_severity": "minor",
                 "max_counts": {}
               },
-              "print_spot": {
+              "scuff": {
                 "max_severity": "minor",
-                "max_counts": {
-                  "minor": 2
-                }
+                "max_counts": {}
               },
-              "print_line": {
+              "dent": {
                 "max_severity": "minor",
-                "max_counts": {
-                  "minor": 1
-                }
-              },
-              "wax_stain@back": {
-                "max_severity": "minor",
-                "max_counts": {
-                  "minor": 1
-                }
-              },
-              "wax_stain@front": {
-                "max_severity": "none",
                 "max_counts": {}
               },
               "gloss_loss": {
                 "max_severity": "minor",
                 "max_counts": {}
               },
-              "border_discoloration": {
+              "print_line": {
                 "max_severity": "minor",
+                "max_counts": {}
+              },
+              "print_spot": {
+                "max_severity": "minor",
+                "max_counts": {
+                  "minor": 3
+                }
+              },
+              "focus_registration": {
+                "max_severity": "moderate",
                 "max_counts": {}
               }
             },
@@ -4085,11 +4542,31 @@
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "visible surface wear or a printing defect which does not detract; a very light scratch only upon close inspection; some gloss loss; minor wax stain on reverse; some off-whiteness",
-            "notes": "PROXY. SGC's lower-grade defect wording was not captured on 2026-11-28 (only centering). TenCheck reuses PSA 6 surface limits (from https://www.gamestop.com/card-grading-service, checked 2026-12-01). Replace once the SGC text is re-read in a browser.",
-            "proxy_of": "psa:6:surface"
-          }
+            "checked_date": "2026-12-02",
+            "basis_quote": "focus or register may be off",
+            "notes": "Focus/register off -> moderate. Other soft types carried from 7."
+          },
+          "cut": {
+            "max": "moderate",
+            "status": "assumption",
+            "interpretation": true,
+            "source_url": "https://gosgc.com/card-grading/scale",
+            "checked_date": "2026-12-02",
+            "basis_quote": "skewed cut may be more evident",
+            "notes": "'skewed cut may be more evident' than 7's slight -> 'moderate'."
+          },
+          "definition_quote": "75/25 or better centering, slight fuzzing of corners may be evident, skewed cut may be more evident, focus or register may be off, and slight notching of edges may exist.",
+          "definition_source_url": "https://gosgc.com/card-grading/scale",
+          "definition_checked_date": "2026-12-02",
+          "definition_capture_path": "../sgc-live/sgc-scale-2026-12-02.md",
+          "definition_capture_copy": "sources/sgc-scale-2026-12-02.md",
+          "forbidden_corner_types": [
+            "missing_piece"
+          ],
+          "forbidden_edge_types": [
+            "chipping",
+            "tear"
+          ]
         },
         {
           "grade": 5,
@@ -4101,33 +4578,41 @@
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "5 EX: 80/20 centering (live capture)",
-            "notes": "SGC publishes one ratio per grade and does not say front or back. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. Back uses the PSA/CGC pattern as a stricter assumption: 75/25 at Gem (front 55) and 90/10 from Mint 9 down."
+            "checked_date": "2026-12-02",
+            "basis_quote": "80/20 or better centering",
+            "notes": "SGC publishes one ratio per grade and does not name a face. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. The stated ratio is applied to the front. Decided 2026-12-02, Alex (relayed via Chief): \"A: keep the current SGC back centering limits, labeled as our interpretation\". The back limits are TenCheck's interpretation, not SGC text: 50 at 10 PRI on both faces, front 55 / back 75 at 10 GM and 9.5, published front ratio and back 90 from Mint 9 down to 1.5, no figure at Poor 1. Engine adds measurement_tolerance_points at 50.",
+            "stated_ratio": {
+              "value": 80,
+              "status": "published",
+              "quote": "80/20 or better centering",
+              "source_url": "https://gosgc.com/card-grading/scale",
+              "checked_date": "2026-12-02"
+            },
+            "display_label": "SGC back centering: TenCheck interpretation"
           },
           "corners": {
             "max_severity": "moderate",
             "max_counts": {
-              "moderate": 2
+              "moderate": 4
             },
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "very minor rounding of the corners is becoming evident",
-            "notes": "PROXY. SGC's lower-grade defect wording was not captured on 2026-11-28 (only centering). TenCheck reuses PSA 5 corners limits (from https://www.gamestop.com/card-grading-service, checked 2026-12-01). Replace once the SGC text is re-read in a browser.",
-            "proxy_of": "psa:5:corners"
+            "checked_date": "2026-12-02",
+            "basis_quote": "minor rounding or fuzzing of corners",
+            "notes": "SGC 'minor rounding' = TenCheck 'very minor rounding' = moderate."
           },
           "edges": {
-            "max_severity": "minor",
-            "max_counts": {},
+            "max_severity": "moderate",
+            "max_counts": {
+              "moderate": 4
+            },
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "minor chipping on edges",
-            "notes": "PROXY. SGC's lower-grade defect wording was not captured on 2026-11-28 (only centering). TenCheck reuses PSA 5 edges limits (from https://www.gamestop.com/card-grading-service, checked 2026-12-01). Replace once the SGC text is re-read in a browser.",
-            "proxy_of": "psa:5:edges"
+            "checked_date": "2026-12-02",
+            "basis_quote": "roughness or chipping along edge (no layering)",
+            "notes": "Roughness/chipping up to moderate; 'no layering' read as no tear."
           },
           "surface": {
             "default": {
@@ -4135,46 +4620,40 @@
               "max_counts": {}
             },
             "rules": {
-              "scuff": {
-                "max_severity": "minor",
-                "max_counts": {}
+              "crease": {
+                "max_severity": "slight",
+                "max_counts": {
+                  "slight": 1
+                }
               },
               "scratch": {
-                "max_severity": "slight",
-                "max_counts": {
-                  "slight": 5
-                }
-              },
-              "focus_registration": {
-                "max_severity": "slight",
+                "max_severity": "moderate",
                 "max_counts": {}
               },
-              "print_spot": {
+              "scuff": {
                 "max_severity": "moderate",
-                "max_counts": {
-                  "moderate": 1
-                }
-              },
-              "print_line": {
-                "max_severity": "moderate",
-                "max_counts": {
-                  "moderate": 1
-                }
-              },
-              "wax_stain@back": {
-                "max_severity": "minor",
                 "max_counts": {}
               },
-              "wax_stain@front": {
-                "max_severity": "none",
+              "dent": {
+                "max_severity": "moderate",
                 "max_counts": {}
               },
               "gloss_loss": {
                 "max_severity": "moderate",
                 "max_counts": {}
               },
-              "border_discoloration": {
+              "print_line": {
                 "max_severity": "minor",
+                "max_counts": {}
+              },
+              "print_spot": {
+                "max_severity": "minor",
+                "max_counts": {
+                  "minor": 3
+                }
+              },
+              "focus_registration": {
+                "max_severity": "moderate",
                 "max_counts": {}
               }
             },
@@ -4182,11 +4661,29 @@
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "surface wear or printing defects more visible; gloss loss more apparent; several light scratches upon close inspection; some off-whiteness",
-            "notes": "PROXY. SGC's lower-grade defect wording was not captured on 2026-11-28 (only centering). TenCheck reuses PSA 5 surface limits (from https://www.gamestop.com/card-grading-service, checked 2026-12-01). Replace once the SGC text is re-read in a browser.",
-            "proxy_of": "psa:5:surface"
-          }
+            "checked_date": "2026-12-02",
+            "basis_quote": "one VERY slight surface or \"spider\" crease may exist on one side of the card",
+            "notes": "One very slight crease = crease slight, count 1 (both faces together). Gloss may be lost and some scratching = moderate."
+          },
+          "cut": {
+            "max": "moderate",
+            "status": "assumption",
+            "interpretation": true,
+            "source_url": "https://gosgc.com/card-grading/scale",
+            "checked_date": "2026-12-02",
+            "notes": "SGC silent; carried from 6."
+          },
+          "definition_quote": "80/20 or better centering, minor rounding or fuzzing of corners, roughness or chipping along edge (no layering), one VERY slight surface or \"spider\" crease may exist on one side of the card, gloss may be lost from surface with some scratching that does not detract from the aesthetics of the card.",
+          "definition_source_url": "https://gosgc.com/card-grading/scale",
+          "definition_checked_date": "2026-12-02",
+          "definition_capture_path": "../sgc-live/sgc-scale-2026-12-02.md",
+          "definition_capture_copy": "sources/sgc-scale-2026-12-02.md",
+          "forbidden_corner_types": [
+            "missing_piece"
+          ],
+          "forbidden_edge_types": [
+            "tear"
+          ]
         },
         {
           "grade": 4,
@@ -4198,33 +4695,41 @@
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "4 VG/EX: 85/15 centering (live capture)",
-            "notes": "SGC publishes one ratio per grade and does not say front or back. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. Back uses the PSA/CGC pattern as a stricter assumption: 75/25 at Gem (front 55) and 90/10 from Mint 9 down."
+            "checked_date": "2026-12-02",
+            "basis_quote": "85/15 or better centering",
+            "notes": "SGC publishes one ratio per grade and does not name a face. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. The stated ratio is applied to the front. Decided 2026-12-02, Alex (relayed via Chief): \"A: keep the current SGC back centering limits, labeled as our interpretation\". The back limits are TenCheck's interpretation, not SGC text: 50 at 10 PRI on both faces, front 55 / back 75 at 10 GM and 9.5, published front ratio and back 90 from Mint 9 down to 1.5, no figure at Poor 1. Engine adds measurement_tolerance_points at 50.",
+            "stated_ratio": {
+              "value": 85,
+              "status": "published",
+              "quote": "85/15 or better centering",
+              "source_url": "https://gosgc.com/card-grading/scale",
+              "checked_date": "2026-12-02"
+            },
+            "display_label": "SGC back centering: TenCheck interpretation"
           },
           "corners": {
             "max_severity": "moderate",
-            "max_counts": {},
-            "status": "assumption",
-            "interpretation": true,
-            "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "corners may be slightly rounded",
-            "notes": "PROXY. SGC's lower-grade defect wording was not captured on 2026-11-28 (only centering). TenCheck reuses PSA 4 corners limits (from https://www.gamestop.com/card-grading-service, checked 2026-12-01). Replace once the SGC text is re-read in a browser.",
-            "proxy_of": "psa:4:corners"
-          },
-          "edges": {
-            "max_severity": "moderate",
             "max_counts": {
-              "moderate": 2
+              "moderate": 4
             },
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "(no edge wording at 4; between 5 'minor chipping' and 3 'noticeable wear')",
-            "notes": "PROXY. SGC's lower-grade defect wording was not captured on 2026-11-28 (only centering). TenCheck reuses PSA 4 edges limits (from https://www.gamestop.com/card-grading-service, checked 2026-12-01). Replace once the SGC text is re-read in a browser.",
-            "proxy_of": "psa:4:edges"
+            "checked_date": "2026-12-02",
+            "basis_quote": "corners are slightly rounded with modest surface wear",
+            "notes": "'slightly rounded' = moderate; same band as 5 (SGC's 5 and 4 corner wording is near-synonymous)."
+          },
+          "edges": {
+            "max_severity": "moderate",
+            "max_counts": {
+              "moderate": 4
+            },
+            "status": "assumption",
+            "interpretation": true,
+            "source_url": "https://gosgc.com/card-grading/scale",
+            "checked_date": "2026-12-02",
+            "basis_quote": "A light tear or surface break may exist",
+            "notes": "SGC names no edge wording at 4 apart from a light tear; carried from 5, tear allowed up to moderate."
           },
           "surface": {
             "default": {
@@ -4232,46 +4737,52 @@
               "max_counts": {}
             },
             "rules": {
-              "scuff": {
-                "max_severity": "minor",
-                "max_counts": {}
-              },
-              "scratch": {
-                "max_severity": "minor",
-                "max_counts": {}
-              },
-              "focus_registration": {
-                "max_severity": "slight",
-                "max_counts": {}
-              },
               "crease": {
+                "max_severity": "minor",
+                "max_counts": {
+                  "minor": 2
+                }
+              },
+              "tear": {
                 "max_severity": "minor",
                 "max_counts": {
                   "minor": 1
                 }
               },
-              "print_spot": {
-                "max_severity": "moderate",
-                "max_counts": {}
-              },
-              "print_line": {
-                "max_severity": "moderate",
-                "max_counts": {}
-              },
-              "wax_stain@back": {
+              "surface_break": {
                 "max_severity": "minor",
+                "max_counts": {
+                  "minor": 1
+                }
+              },
+              "scratch": {
+                "max_severity": "moderate",
                 "max_counts": {}
               },
-              "wax_stain@front": {
-                "max_severity": "none",
+              "scuff": {
+                "max_severity": "moderate",
+                "max_counts": {}
+              },
+              "dent": {
+                "max_severity": "moderate",
                 "max_counts": {}
               },
               "gloss_loss": {
                 "max_severity": "moderate",
                 "max_counts": {}
               },
-              "border_discoloration": {
+              "print_line": {
                 "max_severity": "minor",
+                "max_counts": {}
+              },
+              "print_spot": {
+                "max_severity": "minor",
+                "max_counts": {
+                  "minor": 3
+                }
+              },
+              "focus_registration": {
+                "max_severity": "moderate",
                 "max_counts": {}
               }
             },
@@ -4279,11 +4790,26 @@
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "surface wear noticeable but modest; light scuffing or light scratches; some gloss retained; borders slightly off-white; a light crease may be visible",
-            "notes": "PROXY. SGC's lower-grade defect wording was not captured on 2026-11-28 (only centering). TenCheck reuses PSA 4 surface limits (from https://www.gamestop.com/card-grading-service, checked 2026-12-01). Replace once the SGC text is re-read in a browser.",
-            "proxy_of": "psa:4:surface"
-          }
+            "checked_date": "2026-12-02",
+            "basis_quote": "Light hairline crease may show on one or both sides",
+            "notes": "Light hairline crease = crease minor, one or both sides = 2. A light tear or surface break = minor, 1."
+          },
+          "cut": {
+            "max": "moderate",
+            "status": "assumption",
+            "interpretation": true,
+            "source_url": "https://gosgc.com/card-grading/scale",
+            "checked_date": "2026-12-02",
+            "notes": "SGC silent; carried from 5."
+          },
+          "definition_quote": "85/15 or better centering, corners are slightly rounded with modest surface wear. Light hairline crease may show on one or both sides. A light tear or surface break may exist.",
+          "definition_source_url": "https://gosgc.com/card-grading/scale",
+          "definition_checked_date": "2026-12-02",
+          "definition_capture_path": "../sgc-live/sgc-scale-2026-12-02.md",
+          "definition_capture_copy": "sources/sgc-scale-2026-12-02.md",
+          "forbidden_corner_types": [
+            "missing_piece"
+          ]
         },
         {
           "grade": 3,
@@ -4295,33 +4821,41 @@
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "3 VG: 90/10 centering (live capture)",
-            "notes": "SGC publishes one ratio per grade and does not say front or back. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. Back uses the PSA/CGC pattern as a stricter assumption: 75/25 at Gem (front 55) and 90/10 from Mint 9 down."
+            "checked_date": "2026-12-02",
+            "basis_quote": "90/10 or better centering",
+            "notes": "SGC publishes one ratio per grade and does not name a face. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. The stated ratio is applied to the front. Decided 2026-12-02, Alex (relayed via Chief): \"A: keep the current SGC back centering limits, labeled as our interpretation\". The back limits are TenCheck's interpretation, not SGC text: 50 at 10 PRI on both faces, front 55 / back 75 at 10 GM and 9.5, published front ratio and back 90 from Mint 9 down to 1.5, no figure at Poor 1. Engine adds measurement_tolerance_points at 50.",
+            "stated_ratio": {
+              "value": 90,
+              "status": "published",
+              "quote": "90/10 or better centering",
+              "source_url": "https://gosgc.com/card-grading/scale",
+              "checked_date": "2026-12-02"
+            },
+            "display_label": "SGC back centering: TenCheck interpretation"
           },
           "corners": {
             "max_severity": "heavy",
             "max_counts": {
-              "heavy": 2
+              "heavy": 4
             },
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "some rounding of the corners, though not extreme",
-            "notes": "PROXY. SGC's lower-grade defect wording was not captured on 2026-11-28 (only centering). TenCheck reuses PSA 3 corners limits (from https://www.gamestop.com/card-grading-service, checked 2026-12-01). Replace once the SGC text is re-read in a browser.",
-            "proxy_of": "psa:3:corners"
+            "checked_date": "2026-12-02",
+            "basis_quote": "corners more rounded--but not excessive",
+            "notes": "'more rounded but not excessive' = heavy."
           },
           "edges": {
             "max_severity": "moderate",
-            "max_counts": {},
+            "max_counts": {
+              "moderate": 4
+            },
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "edges may exhibit noticeable wear",
-            "notes": "PROXY. SGC's lower-grade defect wording was not captured on 2026-11-28 (only centering). TenCheck reuses PSA 3 edges limits (from https://www.gamestop.com/card-grading-service, checked 2026-12-01). Replace once the SGC text is re-read in a browser.",
-            "proxy_of": "psa:3:edges"
+            "checked_date": "2026-12-02",
+            "basis_quote": "stronger creasing may exist",
+            "notes": "SGC silent on edges at 3; carried from 4."
           },
           "surface": {
             "default": {
@@ -4329,70 +4863,89 @@
               "max_counts": {}
             },
             "rules": {
-              "scuff": {
-                "max_severity": "minor",
-                "max_counts": {}
-              },
-              "scratch": {
-                "max_severity": "minor",
+              "crease": {
+                "max_severity": "moderate",
                 "max_counts": {}
               },
               "focus_registration": {
-                "max_severity": "moderate",
-                "max_counts": {}
-              },
-              "crease": {
-                "max_severity": "minor",
-                "max_counts": {
-                  "minor": 1
-                }
-              },
-              "print_spot": {
-                "max_severity": "moderate",
-                "max_counts": {}
-              },
-              "print_line": {
-                "max_severity": "moderate",
-                "max_counts": {}
-              },
-              "stain@front": {
-                "max_severity": "slight",
-                "max_counts": {}
-              },
-              "stain@back": {
-                "max_severity": "slight",
-                "max_counts": {}
-              },
-              "wax_stain@front": {
-                "max_severity": "slight",
-                "max_counts": {}
-              },
-              "wax_stain@back": {
-                "max_severity": "moderate",
-                "max_counts": {}
-              },
-              "gloss_loss": {
                 "max_severity": "heavy",
+                "max_counts": {}
+              },
+              "stain": {
+                "max_severity": "moderate",
+                "max_counts": {}
+              },
+              "wax_stain": {
+                "max_severity": "moderate",
                 "max_counts": {}
               },
               "border_discoloration": {
                 "max_severity": "moderate",
                 "max_counts": {}
               },
+              "tear": {
+                "max_severity": "minor",
+                "max_counts": {
+                  "minor": 1
+                }
+              },
+              "surface_break": {
+                "max_severity": "minor",
+                "max_counts": {
+                  "minor": 1
+                }
+              },
+              "scratch": {
+                "max_severity": "moderate",
+                "max_counts": {}
+              },
+              "scuff": {
+                "max_severity": "moderate",
+                "max_counts": {}
+              },
               "dent": {
+                "max_severity": "moderate",
+                "max_counts": {}
+              },
+              "gloss_loss": {
+                "max_severity": "moderate",
+                "max_counts": {}
+              },
+              "print_line": {
                 "max_severity": "minor",
                 "max_counts": {}
+              },
+              "print_spot": {
+                "max_severity": "minor",
+                "max_counts": {
+                  "minor": 3
+                }
               }
             },
             "groups": [],
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "surface wear; light scuffing/scratches; focus somewhat off-register; much gloss lost; borders yellowed; a crease may be visible; slight stain on obverse; reverse wax more prominent",
-            "notes": "PROXY. SGC's lower-grade defect wording was not captured on 2026-11-28 (only centering). TenCheck reuses PSA 3 surface limits (from https://www.gamestop.com/card-grading-service, checked 2026-12-01). Replace once the SGC text is re-read in a browser.",
-            "proxy_of": "psa:3:surface"
-          }
+            "checked_date": "2026-12-02",
+            "basis_quote": "stronger creasing may exist. Poorer focus, registration, and discoloration, and staining are more noticeable",
+            "notes": "'stronger creasing' = moderate; 'poorer focus, registration' = heavy; discoloration and staining 'more noticeable' = moderate."
+          },
+          "cut": {
+            "max": "moderate",
+            "status": "assumption",
+            "interpretation": true,
+            "source_url": "https://gosgc.com/card-grading/scale",
+            "checked_date": "2026-12-02",
+            "notes": "SGC silent; carried from 4."
+          },
+          "definition_quote": "90/10 or better centering, corners more rounded--but not excessive, stronger creasing may exist. Poorer focus, registration, and discoloration, and staining are more noticeable.",
+          "definition_source_url": "https://gosgc.com/card-grading/scale",
+          "definition_checked_date": "2026-12-02",
+          "definition_capture_path": "../sgc-live/sgc-scale-2026-12-02.md",
+          "definition_capture_copy": "sources/sgc-scale-2026-12-02.md",
+          "forbidden_corner_types": [
+            "missing_piece"
+          ]
         },
         {
           "grade": 2,
@@ -4404,31 +4957,41 @@
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "2 Good: 90/10 centering (live capture)",
-            "notes": "SGC publishes one ratio per grade and does not say front or back. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. Back uses the PSA/CGC pattern as a stricter assumption: 75/25 at Gem (front 55) and 90/10 from Mint 9 down."
+            "checked_date": "2026-12-02",
+            "basis_quote": "Centered 90/10 or better",
+            "notes": "SGC publishes one ratio per grade and does not name a face. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. The stated ratio is applied to the front. Decided 2026-12-02, Alex (relayed via Chief): \"A: keep the current SGC back centering limits, labeled as our interpretation\". The back limits are TenCheck's interpretation, not SGC text: 50 at 10 PRI on both faces, front 55 / back 75 at 10 GM and 9.5, published front ratio and back 90 from Mint 9 down to 1.5, no figure at Poor 1. Engine adds measurement_tolerance_points at 50.",
+            "stated_ratio": {
+              "value": 90,
+              "status": "published",
+              "quote": "Centered 90/10 or better",
+              "source_url": "https://gosgc.com/card-grading/scale",
+              "checked_date": "2026-12-02"
+            },
+            "display_label": "SGC back centering: TenCheck interpretation"
           },
           "corners": {
             "max_severity": "heavy",
-            "max_counts": {},
+            "max_counts": {
+              "heavy": 4
+            },
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "corners show accelerated rounding",
-            "notes": "PROXY. SGC's lower-grade defect wording was not captured on 2026-11-28 (only centering). TenCheck reuses PSA 2 corners limits (from https://www.gamestop.com/card-grading-service, checked 2026-12-01). Replace once the SGC text is re-read in a browser.",
-            "proxy_of": "psa:2:corners"
+            "checked_date": "2026-12-02",
+            "basis_quote": "rounded and/or fraying corners",
+            "notes": "'rounded and/or fraying corners' = heavy."
           },
           "edges": {
-            "max_severity": "heavy",
-            "max_counts": {},
+            "max_severity": "moderate",
+            "max_counts": {
+              "moderate": 4
+            },
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "chipping of enamel on obverse",
-            "notes": "PROXY. SGC's lower-grade defect wording was not captured on 2026-11-28 (only centering). TenCheck reuses PSA 2 edges limits (from https://www.gamestop.com/card-grading-service, checked 2026-12-01). Replace once the SGC text is re-read in a browser.",
-            "proxy_of": "psa:2:edges"
+            "checked_date": "2026-12-02",
+            "basis_quote": "This card usually exhibits one or more of these characteristics",
+            "notes": "SGC names no edge defect at 2; carried from 3."
           },
           "surface": {
             "default": {
@@ -4436,53 +4999,63 @@
               "max_counts": {}
             },
             "rules": {
-              "scuff": {
-                "max_severity": "moderate",
-                "max_counts": {}
-              },
-              "scratch": {
-                "max_severity": "moderate",
-                "max_counts": {}
-              },
-              "focus_registration": {
-                "max_severity": "moderate",
-                "max_counts": {}
-              },
-              "crease": {
-                "max_severity": "moderate",
-                "max_counts": {
-                  "moderate": 3
-                }
-              },
               "print_spot": {
                 "max_severity": "heavy",
                 "max_counts": {}
               },
-              "print_line": {
+              "crease": {
+                "max_severity": "heavy",
+                "max_counts": {}
+              },
+              "pitting": {
+                "max_severity": "heavy",
+                "max_counts": {}
+              },
+              "focus_registration": {
                 "max_severity": "heavy",
                 "max_counts": {}
               },
               "stain": {
-                "max_severity": "minor",
+                "max_severity": "heavy",
                 "max_counts": {}
               },
               "wax_stain": {
-                "max_severity": "moderate",
-                "max_counts": {}
-              },
-              "gloss_loss": {
-                "max_severity": "severe",
+                "max_severity": "heavy",
                 "max_counts": {}
               },
               "border_discoloration": {
                 "max_severity": "heavy",
                 "max_counts": {}
               },
+              "scuff": {
+                "max_severity": "heavy",
+                "max_counts": {}
+              },
+              "gloss_loss": {
+                "max_severity": "heavy",
+                "max_counts": {}
+              },
+              "tear": {
+                "max_severity": "heavy",
+                "max_counts": {}
+              },
+              "surface_break": {
+                "max_severity": "heavy",
+                "max_counts": {}
+              },
+              "writing": {
+                "max_severity": "heavy",
+                "max_counts": {}
+              },
+              "scratch": {
+                "max_severity": "moderate",
+                "max_counts": {}
+              },
               "dent": {
                 "max_severity": "moderate",
                 "max_counts": {}
               },
-              "pitting": {
+              "print_line": {
                 "max_severity": "minor",
                 "max_counts": {}
               }
@@ -4491,11 +5064,26 @@
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "scratching, scuffing, light staining, or chipping of enamel; several creases; gloss may be completely absent; considerable discoloration",
-            "notes": "PROXY. SGC's lower-grade defect wording was not captured on 2026-11-28 (only centering). TenCheck reuses PSA 2 surface limits (from https://www.gamestop.com/card-grading-service, checked 2026-12-01). Replace once the SGC text is re-read in a browser.",
-            "proxy_of": "psa:2:surface"
-          }
+            "checked_date": "2026-12-02",
+            "basis_quote": "heavy print spots, heavy crease(s), pinhole(s), color or focus imperfections or discoloration, surface scuffing or tear",
+            "notes": "Pinhole(s) -> pitting. 'ink or pencil marking(s)' -> writing. 'lack of all or some original gloss' -> gloss_loss heavy. Scratch/dent/print line not named: carried."
+          },
+          "cut": {
+            "max": "moderate",
+            "status": "assumption",
+            "interpretation": true,
+            "source_url": "https://gosgc.com/card-grading/scale",
+            "checked_date": "2026-12-02",
+            "notes": "SGC silent; carried from 3."
+          },
+          "definition_quote": "Centered 90/10 or better. This card usually exhibits one or more of these characteristics: heavy print spots, heavy crease(s), pinhole(s), color or focus imperfections or discoloration, surface scuffing or tear, rounded and/or fraying corners, ink or pencil marking(s), and lack of all or some original gloss.",
+          "definition_source_url": "https://gosgc.com/card-grading/scale",
+          "definition_checked_date": "2026-12-02",
+          "definition_capture_path": "../sgc-live/sgc-scale-2026-12-02.md",
+          "definition_capture_copy": "sources/sgc-scale-2026-12-02.md",
+          "forbidden_corner_types": [
+            "missing_piece"
+          ]
         },
         {
           "grade": 1.5,
@@ -4507,59 +5095,111 @@
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "1.5 Fair: 90/10 centering (live capture)",
-            "notes": "SGC publishes one ratio per grade and does not say front or back. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. Back uses the PSA/CGC pattern as a stricter assumption: 75/25 at Gem (front 55) and 90/10 from Mint 9 down."
+            "checked_date": "2026-12-02",
+            "basis_quote": "Centered 90/10 or better",
+            "notes": "SGC publishes one ratio per grade and does not name a face. Alex 2026-12-01 ('All 7 as recommended', relayed via Chief): check both faces. The stated ratio is applied to the front. Decided 2026-12-02, Alex (relayed via Chief): \"A: keep the current SGC back centering limits, labeled as our interpretation\". The back limits are TenCheck's interpretation, not SGC text: 50 at 10 PRI on both faces, front 55 / back 75 at 10 GM and 9.5, published front ratio and back 90 from Mint 9 down to 1.5, no figure at Poor 1. Engine adds measurement_tolerance_points at 50.",
+            "stated_ratio": {
+              "value": 90,
+              "status": "published",
+              "quote": "Centered 90/10 or better",
+              "source_url": "https://gosgc.com/card-grading/scale",
+              "checked_date": "2026-12-02"
+            },
+            "display_label": "SGC back centering: TenCheck interpretation"
           },
           "corners": {
             "max_severity": "severe",
-            "max_counts": {},
+            "max_counts": {
+              "severe": 1
+            },
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "corners will show extreme wear ... cannot achieve this grade if it is missing ... an entire corner",
-            "notes": "PROXY. SGC's lower-grade defect wording was not captured on 2026-11-28 (only centering). TenCheck reuses PSA 1.5 corners limits (from https://www.gamestop.com/card-grading-service, checked 2026-12-01). Replace once the SGC text is re-read in a browser.",
-            "proxy_of": "psa:1.5:corners"
+            "checked_date": "2026-12-02",
+            "basis_quote": "a small portion of the card may be missing",
+            "notes": "'a small portion' = one corner with missing_piece (severe, count 1); other corners up to heavy."
           },
           "edges": {
             "max_severity": "severe",
-            "max_counts": {},
+            "max_counts": {
+              "severe": 1
+            },
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "advanced stages of wear including ... chipping",
-            "notes": "PROXY. SGC's lower-grade defect wording was not captured on 2026-11-28 (only centering). TenCheck reuses PSA 1.5 edges limits (from https://www.gamestop.com/card-grading-service, checked 2026-12-01). Replace once the SGC text is re-read in a browser.",
-            "proxy_of": "psa:1.5:edges"
+            "checked_date": "2026-12-02",
+            "basis_quote": "a small portion of the card may be missing",
+            "notes": "Same reading for an edge."
           },
           "surface": {
             "default": {
-              "max_severity": "severe",
+              "max_severity": "none",
               "max_counts": {}
             },
             "rules": {
-              "missing_surface": {
-                "max_severity": "none",
-                "max_counts": {}
-              },
-              "surface_break": {
-                "max_severity": "none",
-                "max_counts": {}
-              },
-              "staple_hole": {
-                "max_severity": "none",
-                "max_counts": {}
-              },
-              "tear": {
-                "max_severity": "none",
+              "print_spot": {
+                "max_severity": "severe",
                 "max_counts": {}
               },
               "crease": {
-                "max_severity": "heavy",
+                "max_severity": "severe",
                 "max_counts": {}
               },
-              "warping": {
+              "pitting": {
+                "max_severity": "severe",
+                "max_counts": {}
+              },
+              "focus_registration": {
+                "max_severity": "severe",
+                "max_counts": {}
+              },
+              "scuff": {
+                "max_severity": "severe",
+                "max_counts": {}
+              },
+              "scratch": {
+                "max_severity": "severe",
+                "max_counts": {}
+              },
+              "dent": {
+                "max_severity": "severe",
+                "max_counts": {}
+              },
+              "gloss_loss": {
+                "max_severity": "severe",
+                "max_counts": {}
+              },
+              "tear": {
+                "max_severity": "severe",
+                "max_counts": {}
+              },
+              "surface_break": {
+                "max_severity": "severe",
+                "max_counts": {}
+              },
+              "writing": {
+                "max_severity": "severe",
+                "max_counts": {}
+              },
+              "stain": {
+                "max_severity": "severe",
+                "max_counts": {}
+              },
+              "wax_stain": {
+                "max_severity": "severe",
+                "max_counts": {}
+              },
+              "border_discoloration": {
+                "max_severity": "severe",
+                "max_counts": {}
+              },
+              "missing_surface": {
+                "max_severity": "severe",
+                "max_counts": {
+                  "severe": 1
+                }
+              },
+              "print_line": {
                 "max_severity": "minor",
                 "max_counts": {}
               }
@@ -4568,17 +5208,23 @@
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "advanced wear incl. scuffing, scratching, pitting, chipping and staining; one or more heavy creases; must be fully intact",
-            "notes": "PROXY. SGC's lower-grade defect wording was not captured on 2026-11-28 (only centering). TenCheck reuses PSA 1.5 surface limits (from https://www.gamestop.com/card-grading-service, checked 2026-12-01). Replace once the SGC text is re-read in a browser.",
-            "proxy_of": "psa:1.5:surface"
+            "checked_date": "2026-12-02",
+            "basis_quote": "This card usually exhibits several of these characteristics",
+            "notes": "'several of these characteristics' is not a measurable limit: every listed type is allowed up to severe. A small portion missing = missing_surface, count 1."
           },
-          "forbidden_corner_types": [
-            "missing_piece"
-          ],
-          "forbidden_edge_types": [
-            "tear"
-          ]
+          "cut": {
+            "max": "moderate",
+            "status": "assumption",
+            "interpretation": true,
+            "source_url": "https://gosgc.com/card-grading/scale",
+            "checked_date": "2026-12-02",
+            "notes": "SGC silent; carried from 2."
+          },
+          "definition_quote": "Centered 90/10 or better. This card usually exhibits several of these characteristics: heavy print spots, heavy crease(s), pinhole(s), color or focus imperfections or discoloration, surface scuffing or tears, rounded and/or fraying corners, ink or pencil marking(s), and lack of all or some original gloss, a small portion of the card may be missing.",
+          "definition_source_url": "https://gosgc.com/card-grading/scale",
+          "definition_checked_date": "2026-12-02",
+          "definition_capture_path": "../sgc-live/sgc-scale-2026-12-02.md",
+          "definition_capture_copy": "sources/sgc-scale-2026-12-02.md"
         },
         {
           "grade": 1,
@@ -4590,8 +5236,9 @@
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "notes": "No centering figure captured for Poor 1."
+            "checked_date": "2026-12-02",
+            "notes": "SGC states no centering figure for Poor 1 (floor step: always passes). Decided 2026-12-02, Alex (relayed via Chief): \"A: keep the current SGC back centering limits, labeled as our interpretation\". The back limits are TenCheck's interpretation, not SGC text: 50 at 10 PRI on both faces, front 55 / back 75 at 10 GM and 9.5, published front ratio and back 90 from Mint 9 down to 1.5, no figure at Poor 1.",
+            "display_label": "SGC back centering: TenCheck interpretation"
           },
           "corners": {
             "max_severity": "severe",
@@ -4599,10 +5246,9 @@
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "may be missing one or two small pieces",
-            "notes": "PROXY. SGC's lower-grade defect wording was not captured on 2026-11-28 (only centering). TenCheck reuses PSA 1 corners limits (from https://www.gamestop.com/card-grading-service, checked 2026-12-01). Replace once the SGC text is re-read in a browser.",
-            "proxy_of": "psa:1:corners"
+            "checked_date": "2026-12-02",
+            "basis_quote": "small portions of the card may be missing",
+            "notes": "Floor step: SGC lists 'many' characteristics, no limit."
           },
           "edges": {
             "max_severity": "severe",
@@ -4610,10 +5256,9 @@
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "may be missing one or two small pieces",
-            "notes": "PROXY. SGC's lower-grade defect wording was not captured on 2026-11-28 (only centering). TenCheck reuses PSA 1 edges limits (from https://www.gamestop.com/card-grading-service, checked 2026-12-01). Replace once the SGC text is re-read in a browser.",
-            "proxy_of": "psa:1:edges"
+            "checked_date": "2026-12-02",
+            "basis_quote": "small portions of the card may be missing",
+            "notes": "Floor step: no limit."
           },
           "surface": {
             "default": {
@@ -4625,26 +5270,25 @@
             "status": "assumption",
             "interpretation": true,
             "source_url": "https://gosgc.com/card-grading/scale",
-            "checked_date": "2026-11-28",
-            "basis_quote": "major creasing that nearly breaks through all layers; extreme discoloration; warping or destructive defect",
-            "notes": "PROXY. SGC's lower-grade defect wording was not captured on 2026-11-28 (only centering). TenCheck reuses PSA 1 surface limits (from https://www.gamestop.com/card-grading-service, checked 2026-12-01). Replace once the SGC text is re-read in a browser.",
-            "proxy_of": "psa:1:surface"
-          }
+            "checked_date": "2026-12-02",
+            "basis_quote": "This card usually exhibits many of these characteristics",
+            "notes": "Floor step: no limit (staple holes and warping are not named by SGC at any grade, so they only reach this floor)."
+          },
+          "definition_quote": "This card usually exhibits many of these characteristics: heavy print spots, heavy crease(s), pinhole(s), color or focus imperfections or discoloration, surface scuffing or tears, rounded and/or fraying corners, ink or pencil marking(s), and lack of all or some original gloss, small portions of the card may be missing.",
+          "definition_source_url": "https://gosgc.com/card-grading/scale",
+          "definition_checked_date": "2026-12-02",
+          "definition_capture_path": "../sgc-live/sgc-scale-2026-12-02.md",
+          "definition_capture_copy": "sources/sgc-scale-2026-12-02.md"
         }
       ],
       "numeric_steps": [
         1,
         1.5,
         2,
-        2.5,
         3,
-        3.5,
         4,
-        4.5,
         5,
-        5.5,
         6,
-        6.5,
         7,
         7.5,
         8,
@@ -4653,34 +5297,91 @@
         9.5,
         10
       ],
+      "unmodeled_grades": [
+        {
+          "grade": 6.5,
+          "label": "6.5 EX/NM+",
+          "base_grade": 6,
+          "definition_quote": "An EX/NM card that exhibits high-end overall quality and eye appeal.",
+          "definition_capture_path": "../sgc-live/sgc-scale-2026-12-02.md",
+          "definition_capture_copy": "sources/sgc-scale-2026-12-02.md",
+          "awardable": false,
+          "status": "assumption",
+          "interpretation": true,
+          "source_url": "https://gosgc.com/card-grading/scale",
+          "checked_date": "2026-12-02",
+          "basis_quote": "An EX/NM card that exhibits high-end overall quality and eye appeal.",
+          "notes": "SGC defines this grade only as the high end of the grade below ('high-end overall quality and eye appeal'). No measurable criterion, so TenCheck never outputs it; a card that meets the base grade's limits gets the base grade."
+        },
+        {
+          "grade": 5.5,
+          "label": "5.5 EX+",
+          "base_grade": 5,
+          "definition_quote": "An EX card that exhibits high-end overall quality and eye appeal.",
+          "definition_capture_path": "../sgc-live/sgc-scale-2026-12-02.md",
+          "definition_capture_copy": "sources/sgc-scale-2026-12-02.md",
+          "awardable": false,
+          "status": "assumption",
+          "interpretation": true,
+          "source_url": "https://gosgc.com/card-grading/scale",
+          "checked_date": "2026-12-02",
+          "basis_quote": "An EX card that exhibits high-end overall quality and eye appeal.",
+          "notes": "SGC defines this grade only as the high end of the grade below ('high-end overall quality and eye appeal'). No measurable criterion, so TenCheck never outputs it; a card that meets the base grade's limits gets the base grade."
+        },
+        {
+          "grade": 4.5,
+          "label": "4.5 VG/EX+",
+          "base_grade": 4,
+          "definition_quote": "A VG/EX card that exhibits high-end overall quality and eye appeal.",
+          "definition_capture_path": "../sgc-live/sgc-scale-2026-12-02.md",
+          "definition_capture_copy": "sources/sgc-scale-2026-12-02.md",
+          "awardable": false,
+          "status": "assumption",
+          "interpretation": true,
+          "source_url": "https://gosgc.com/card-grading/scale",
+          "checked_date": "2026-12-02",
+          "basis_quote": "A VG/EX card that exhibits high-end overall quality and eye appeal.",
+          "notes": "SGC defines this grade only as the high end of the grade below ('high-end overall quality and eye appeal'). No measurable criterion, so TenCheck never outputs it; a card that meets the base grade's limits gets the base grade."
+        },
+        {
+          "grade": 3.5,
+          "label": "3.5 VG+",
+          "base_grade": 3,
+          "definition_quote": "A VG card that exhibits high-end overall quality and eye appeal.",
+          "definition_capture_path": "../sgc-live/sgc-scale-2026-12-02.md",
+          "definition_capture_copy": "sources/sgc-scale-2026-12-02.md",
+          "awardable": false,
+          "status": "assumption",
+          "interpretation": true,
+          "source_url": "https://gosgc.com/card-grading/scale",
+          "checked_date": "2026-12-02",
+          "basis_quote": "A VG card that exhibits high-end overall quality and eye appeal.",
+          "notes": "SGC defines this grade only as the high end of the grade below ('high-end overall quality and eye appeal'). No measurable criterion, so TenCheck never outputs it; a card that meets the base grade's limits gets the base grade."
+        },
+        {
+          "grade": 2.5,
+          "label": "2.5 GOOD+",
+          "base_grade": 2,
+          "definition_quote": "A GOOD card that exhibits high-end overall quality and eye appeal.",
+          "definition_capture_path": "../sgc-live/sgc-scale-2026-12-02.md",
+          "definition_capture_copy": "sources/sgc-scale-2026-12-02.md",
+          "awardable": false,
+          "status": "assumption",
+          "interpretation": true,
+          "source_url": "https://gosgc.com/card-grading/scale",
+          "checked_date": "2026-12-02",
+          "basis_quote": "A GOOD card that exhibits high-end overall quality and eye appeal.",
+          "notes": "SGC defines this grade only as the high end of the grade below ('high-end overall quality and eye appeal'). No measurable criterion, so TenCheck never outputs it; a card that meets the base grade's limits gets the base grade."
+        }
+      ],
       "half_grades": {
-        "mode": "rule",
-        "eligible_base_grades": [
-          2,
-          3,
-          4,
-          5,
-          6,
-          7,
-          8
-        ],
-        "no_9_5": false,
-        "rule": {
-          "requires_unqualified": true,
-          "centering_margin_points": 5,
-          "max_capping_attributes": 1,
-          "non_capping_attributes_must_pass": "base_grade_plus_1"
-        },
-        "published_half_centering_front_max": {
-          "8.5": 65,
-          "7.5": 70
-        },
+        "mode": "explicit_steps",
         "status": "assumption",
         "interpretation": true,
         "source_url": "https://gosgc.com/card-grading/scale",
-        "checked_date": "2026-11-28",
-        "basis_quote": "Half grades 1.5-9.5 are listed; 8.5 NM/MT+ 65/35 and 7.5 NM+ 70/30 (same ratios as 8 and 7). SGC 'eliminates tweeners'; descriptions are guidelines.",
-        "notes": "SGC publishes no half-point criteria beyond those ratios. TenCheck reuses the PSA-style half rule (assumption). 9.5 is an explicit step; 1.5 Fair is an explicit step."
+        "checked_date": "2026-12-02",
+        "basis_quote": "SGC lists 20 grades (10 PRI, 10 GM, 9.5 ... 1). 9.5, 8.5, 7.5 and 1.5 have their own wording and are explicit steps. 6.5, 5.5, 4.5, 3.5 and 2.5 are described only as the high end of the grade below.",
+        "notes": "No PSA-style half-point rule is applied to SGC. The five plus-grades without criteria are never output (round down)."
       },
       "special_grades": [
         {
@@ -4690,8 +5391,8 @@
           "status": "published",
           "interpretation": false,
           "source_url": "https://gosgc.com/card-grading/scale",
-          "checked_date": "2026-11-28",
-          "basis_quote": "A \"virtually flawless\" card. 50/50 centering, crisp focus, four sharp corners+, free of stains, no breaks in surface gloss, no print or refractor lines, and no visible wear under magnification."
+          "checked_date": "2026-12-02",
+          "basis_quote": "A \"virtually flawless\" card. 50/50 centering, crisp focus, four sharp corners*, free of stains, no breaks in surface gloss, no print or refractor lines, and no visible wear under magnification."
         },
         {
           "grade": 10,
@@ -4700,21 +5401,45 @@
           "status": "published",
           "interpretation": false,
           "source_url": "https://gosgc.com/card-grading/scale",
-          "checked_date": "2026-11-28",
-          "basis_quote": "55/45 or better centering, sharp focus, four sharp corners, no visible wear; slight print spot under close scrutiny allowed."
+          "checked_date": "2026-12-02",
+          "basis_quote": "55/45 or better centering, sharp focus, four sharp corners*, free of stains, no breaks in surface gloss, no print or refractor lines, and no visible wear. A slight print spot visible under close scrutiny is allowable if it does not detract from the aesthetics of the card."
         }
       ],
-      "gold_label": "Not on the live scale page 2026-11-28; never output 'Gold Label'.",
+      "gold_label": "Not on SGC's scale page (2026-12-02 capture); never output 'Gold Label'.",
       "qualifiers": [],
       "ignore_surface_types": [],
-      "cut_handling": "SGC scale page (as captured) does not address cut; not graded by the engine.",
-      "recheck_2026_12_01": "Alex approved one public-page read. WebFetch -> HTTP 500; curl -> HTTP 403 Cloudflare challenge. 2026-11-28 live capture reused; PSA defect proxy for 9 and below kept. No scraping, no retry loop.",
+      "cut_handling": "SGC names diamond cut at 7 ('slightly skewed') and 6 ('skewed cut may be more evident'). Grades 10-7.5 allow none; 5 and below carry 6's moderate. Because SGC steps now limit diamond cut, a missing cut finding is a retake for SGC (same rule as CGC).",
+      "source_capture": {
+        "source_url": "https://gosgc.com/card-grading/scale",
+        "checked_date": "2026-12-02",
+        "capture_path": "../sgc-live/sgc-scale-2026-12-02.md",
+        "capture_copy": "sources/sgc-scale-2026-12-02.md",
+        "method": "Chief, real browser (Cloudflare interstitial auto-passed), all 20 grade tabs verbatim.",
+        "page_last_updated": null,
+        "note": "The page shows no last-updated date. The '*' after 'four sharp corners' (10 PRI, 10 GM, 9, 8.5) has no footnote anywhere on the page.",
+        "alex_quote": "Fix the SGC issue I don't want it to use PSA rules I want it to use its own rules if SGC is picked as the grading option. (Alex 2026-12-02, relayed via Chief)"
+      },
+      "back_centering": {
+        "display_label": "SGC back centering: TenCheck interpretation",
+        "back_limits": {
+          "10 PRI": 50,
+          "10 GM": 75,
+          "9.5": 75,
+          "9_through_1.5": 90,
+          "1": null
+        },
+        "status": "assumption",
+        "interpretation": true,
+        "source_url": "https://gosgc.com/card-grading/scale",
+        "checked_date": "2026-12-02",
+        "notes": "Decided 2026-12-02, Alex (relayed via Chief): \"A: keep the current SGC back centering limits, labeled as our interpretation\". The back limits are TenCheck's interpretation, not SGC text: 50 at 10 PRI on both faces, front 55 / back 75 at 10 GM and 9.5, published front ratio and back 90 from Mint 9 down to 1.5, no figure at Poor 1."
+      },
       "no_grade_flags": {
         "status": "assumption",
         "interpretation": true,
         "source_url": "https://gosgc.com/card-grading/scale",
-        "checked_date": "2026-11-28",
-        "notes": "SGC no-grade codes not captured; suspected alteration => cannot_grade."
+        "checked_date": "2026-12-02",
+        "notes": "SGC no-grade codes not on the scale page; suspected alteration => cannot_grade."
       }
     }
   },

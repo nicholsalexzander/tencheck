@@ -9,7 +9,7 @@ import {
   showAttributeTiles,
   viewForScan,
 } from "./result-view";
-import { mapPredictedRange } from "@tencheck/shared";
+import { GRADE_RULES, mapPredictedRange } from "@tencheck/shared";
 
 describe("per-company result view", () => {
   it("PSA shows TenCheck attribute tiles and never a 9.5", () => {
@@ -52,6 +52,18 @@ describe("per-company result view", () => {
     expect(view.pristine).toBe(false);
     expect(view.scaleNotes.join(" ")).toMatch(/9\.5/);
     expect(view.displayValues.nineLabel).toBe("SGC 9");
+    expect(view.scaleNotes).toContain(GRADE_RULES.graders.sgc.back_centering?.display_label);
+  });
+
+  it("shows the JSON SGC back-centering label only when SGC is selected", () => {
+    const fromJson = GRADE_RULES.graders.sgc.back_centering?.display_label;
+    expect(fromJson).toBe("SGC back centering: TenCheck interpretation");
+    expect(scaleNotes("SGC")).toContain(fromJson);
+    expect(viewForScan(demoScan("SGC")).scaleNotes).toContain(fromJson);
+    expect(scaleNotes("PSA")).not.toContain(fromJson);
+    expect(scaleNotes("CGC")).not.toContain(fromJson);
+    expect(viewForScan(demoScan("PSA")).scaleNotes).not.toContain(fromJson);
+    expect(viewForScan(demoScan("CGC")).scaleNotes).not.toContain(fromJson);
   });
 
   it("per-scan override remaps the same estimate onto another company", () => {
