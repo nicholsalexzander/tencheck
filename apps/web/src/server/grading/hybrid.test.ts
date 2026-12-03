@@ -38,11 +38,13 @@ function cleanPayload(
   ids: readonly string[] = EXPECTED_CROP_IDS,
   tweak?: (id: string) => { type: string; severity: string },
   flags = CLEAN_FLAGS,
+  design_borderless = { value: false, confidence: 0.95 },
 ) {
   return {
     defects: defectsFor(ids, tweak),
     flags,
     cut: { diamond_cut: "none" as const, confidence: 0.93 },
+    design_borderless,
   };
 }
 
@@ -462,6 +464,44 @@ describe("HybridGradingProvider", () => {
       if (prev.prov) process.env.GRADING_PROVIDER = prev.prov;
       else delete process.env.GRADING_PROVIDER;
     }
+  });
+
+  it("skips centering on a confirmed borderless flag even when CV measured 80/20", async () => {
+    const provider = new HybridGradingProvider({
+      apiKey: "test-key",
+      transport: transportWith(cleanPayload(EXPECTED_CROP_IDS, undefined, CLEAN_FLAGS, { value: true, confidence: 0.95 })),
+    });
+    const out = await provider.grade({
+      front: syntheticCardPng({ ...LARGE, left: 80, right: 20, top: 50, bottom: 50 }),
+      back: syntheticCardPng({ ...LARGE, face: "back", left: 80, right: 20, top: 50, bottom: 50 }),
+      cardCategory: "sports",
+      cardName: "Borderless 80/20",
+      grader: "PSA",
+    });
+    expect(out.estimate.reshoot_required).toBe(false);
+    expect(out.estimate.company_predictions?.PSA.engine_status).toBe("graded");
+    expect(out.estimate.company_predictions?.PSA.point_grade).toBe(10);
+    expect(out.estimate.company_predictions?.PSA.caps).not.toHaveProperty("centering");
+    expect(out.estimate.centering_measurements?.measurable).toBe(false);
+    expect(out.estimate.centering_measurements?.notes).toBe("centering not measurable");
+  });
+
+  it("retakes a borderless flag below 0.90", async () => {
+    const provider = new HybridGradingProvider({
+      apiKey: "test-key",
+      transport: transportWith(cleanPayload(EXPECTED_CROP_IDS, undefined, CLEAN_FLAGS, { value: true, confidence: 0.85 })),
+    });
+    const out = await provider.grade({
+      front: syntheticCardPng({ ...LARGE, left: 50, right: 50, top: 50, bottom: 50 }),
+      back: syntheticCardPng({ ...LARGE, face: "back", left: 50, right: 50, top: 50, bottom: 50 }),
+      cardCategory: "sports",
+      cardName: "Uncertain borderless",
+      grader: "PSA",
+    });
+    expect(out.estimate.reshoot_required).toBe(true);
+    expect(out.estimate.grade_range).toBeUndefined();
+    expect(out.estimate.company_predictions?.PSA.engine_status).toBe("retake");
+    expect(out.estimate.retake_reasons?.join(" ")).toMatch(/centering_confidence/);
   });
 
   it("warns when TENCHECK_DEMO_STUB=1 is set in production", () => {

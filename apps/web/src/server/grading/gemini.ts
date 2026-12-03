@@ -50,6 +50,7 @@ Also report, with your own 0-1 confidence:
 - flags.multiple_cards_or_slab (more than one card, or a graded slab)
 - flags.alteration_suspected (trimming, coloring, pressing, or other alteration)
 - cut.diamond_cut (one of ${CUTS.join(", ")}) and cut.confidence
+- design_borderless: {value, confidence}. True when the card is borderless or full-art with no measurable printed frame. This is a finding, not a grade. Do not invent a centering ratio or a numeric grade for it.
 
 If a region is unreadable (blur, glare, crop), set confidence below 0.5 and type "none". Never invent damage you cannot see. Never compensate by guessing a grade.`;
 
@@ -79,6 +80,7 @@ export const geminiFindingsResponseSchema = z
       diamond_cut: z.string(),
       confidence: z.number().min(0).max(1),
     }),
+    design_borderless: flagFindingSchema,
   })
   .strict();
 
@@ -131,8 +133,13 @@ export const GEMINI_RESPONSE_SCHEMA = {
       },
       required: ["diamond_cut", "confidence"],
     },
+    design_borderless: {
+      type: "object",
+      properties: { value: { type: "boolean" }, confidence: { type: "number" } },
+      required: ["value", "confidence"],
+    },
   },
-  required: ["defects", "flags", "cut"],
+  required: ["defects", "flags", "cut", "design_borderless"],
 };
 
 export type GeminiCallResult =
@@ -400,6 +407,13 @@ export function applyGeminiToFindings(
 
   return {
     ...base,
+    centering: {
+      ...base.centering,
+      design_borderless: {
+        value: gemini.design_borderless.value,
+        confidence: gemini.design_borderless.confidence,
+      },
+    },
     corners: [...corners.values()],
     edges: [...edges.values()],
     surface,

@@ -64,9 +64,10 @@ export type EngineGradeResult = {
   qualifiers?: string[];
   range?: { low: number; high: number; confidence?: number; confidence_label?: string };
   caps?: Record<string, number>;
-  cap_indexes?: Record<AttributeName, number>;
+  cap_indexes?: Partial<Record<AttributeName, number>>;
   binding?: string[];
   binding_status?: string[];
+  notes?: string[];
 };
 
 export type EngineResult = {
@@ -92,7 +93,7 @@ export type EngineResult = {
 
 type Limit = { max_severity: string; max_counts: Record<string, number> };
 type Normalized = {
-  centering: { front: number; back: number };
+  centering: { front: number | null; back: number | null };
   centering_uncertainty: number;
   design_borderless: boolean;
   card_category: string;
@@ -101,6 +102,11 @@ type Normalized = {
   edges: GradeFindings["edges"];
   surface: GradeFindings["surface"];
 };
+
+function borderlessFlag(findings: GradeFindings): { value: boolean; confidence: number } {
+  const d = findings.centering?.design_borderless;
+  return { value: Boolean(d?.value), confidence: Number(d?.confidence || 0) };
+}
 
 type GraderBlock = GradeRulesFile["graders"]["psa"];
 
@@ -171,7 +177,9 @@ export class RulesEngine {
       if (lim == null) continue;
       if (lim === 50) lim += this.measTol;
       if (optimistic && block.approximately) lim += this.approxTol;
-      if (f[face] > lim) return false;
+      const value = f[face];
+      if (value == null) throw new Error("unmeasured centering axis");
+      if (value > lim) return false;
     }
     return true;
   }
@@ -234,7 +242,9 @@ export class RulesEngine {
 
   attrPass(g: GraderBlock, step: GradeStep, F: Normalized, attr: AttributeName, optimistic = false): boolean {
     if (attr === "centering") {
-      if (F.design_borderless) return true;
+      if (F.design_borderless) {
+        throw new Error("centering was excluded from the cap; attr_pass(centering) must not be called");
+      }
       return this.centeringOk(step.centering, F.centering, F.card_category, optimistic);
     }
     if (attr === "corners") return this.ceOk(step.corners, F.corners, step.forbidden_corner_types);
@@ -244,23 +254,23 @@ export class RulesEngine {
     return false;
   }
 
+  /** Centering is omitted when not measurable so a filled 50/50 cannot inflate the cap. */
+  private attrs(F: Normalized): AttributeName[] {
+    return F.design_borderless ? ATTRS.filter((a) => a !== "centering") : [...ATTRS];
+  }
+
   private gradePoint(g: GraderBlock, F: Normalized, optimistic = false) {
     const steps = g.steps;
-    const caps: Record<AttributeName, number> = {
-      centering: 0,
-      corners: 0,
-      edges: 0,
-      surface: 0,
-      cut: 0,
-    };
-    for (const a of ATTRS) {
+    const attrs = this.attrs(F);
+    const caps: Partial<Record<AttributeName, number>> = {};
+    for (const a of attrs) {
       const found = steps.findIndex((s) => this.attrPass(g, s, F, a, optimistic));
       caps[a] = found >= 0 ? found : steps.length - 1;
     }
-    const worst = Math.max(...ATTRS.map((a) => caps[a]));
+    const worst = Math.max(...attrs.map((a) => caps[a]!));
     let idx = steps.length - 1;
     for (let i = worst; i < steps.length; i++) {
-      if (ATTRS.every((a) => this.attrPass(g, steps[i]!, F, a, optimistic))) {
+      if (attrs.every((a) => this.attrPass(g, steps[i]!, F, a, optimistic))) {
         idx = i;
         break;
       }
@@ -290,8 +300,10 @@ export class RulesEngine {
       const m = hg.rule?.centering_margin_points ?? 0;
       const centOk =
         F.design_borderless !== true &&
-        (c.front_max == null || F.centering.front <= c.front_max - m) &&
-        (c.back_max == null || F.centering.back <= c.back_max - m);
+        (c.front_max == null ||
+          (F.centering.front != null && F.centering.front <= c.front_max - m)) &&
+        (c.back_max == null ||
+          (F.centering.back != null && F.centering.back <= c.back_max - m));
       if (up && centOk) {
         const fails = ATTRS.filter((a) => a !== "centering" && !this.attrPass(g, up, F, a, optimistic));
         if (fails.length === 1) {
@@ -300,12 +312,12 @@ export class RulesEngine {
         }
       }
     }
-    const binding = ATTRS.filter((a) => caps[a] === worst);
+    const binding = attrs.filter((a) => caps[a] === worst);
     const bindingStatus = [
       ...new Set(
         binding
-          .filter((a) => a in steps[caps[a]]!)
-          .map((a) => this.blockStatus(steps[caps[a]]!, a, F))
+          .filter((a) => a in steps[caps[a]!]!)
+          .map((a) => this.blockStatus(steps[caps[a]!]!, a, F))
           .filter((s): s is string => Boolean(s)),
       ),
     ].sort();
@@ -314,10 +326,11 @@ export class RulesEngine {
       label,
       step_index: idx,
       qualifiers: quals,
-      caps: Object.fromEntries(ATTRS.map((a) => [a, steps[caps[a]]!.grade])) as Record<AttributeName, number>,
+      caps: Object.fromEntries(attrs.map((a) => [a, steps[caps[a]!]!.grade])) as Record<string, number>,
       cap_indexes: { ...caps },
       binding,
       binding_status: bindingStatus,
+      notes: F.design_borderless ? ["centering not measurable"] : [],
     };
   }
 
@@ -339,36 +352,50 @@ export class RulesEngine {
         }
       }
     }
-    G.centering.front = F.centering.front + direction * F.centering_uncertainty;
-    G.centering.back = F.centering.back + direction * F.centering_uncertainty;
+    for (const face of ["front", "back"] as const) {
+      if (F.design_borderless || F.centering[face] == null) {
+        G.centering[face] = F.centering[face];
+      } else {
+        G.centering[face] = F.centering[face]! + direction * F.centering_uncertainty;
+      }
+    }
     return G;
   }
 
   normalize(findings: GradeFindings): Normalized {
     const c = findings.centering;
-    const borderless = c.design_borderless;
-    const axisVal = (value: number | null, name: string): number => {
-      if (value == null) throw new Error(`unmeasured ${name}`);
-      return value;
-    };
-    return {
-      centering: {
-        front: Math.max(axisVal(c.front_lr.value, "front_lr"), axisVal(c.front_tb.value, "front_tb")),
-        back: Math.max(axisVal(c.back_lr.value, "back_lr"), axisVal(c.back_tb.value, "back_tb")),
-      },
-      centering_uncertainty: Math.max(
-        c.front_lr.uncertainty_points,
-        c.front_tb.uncertainty_points,
-        c.back_lr.uncertainty_points,
-        c.back_tb.uncertainty_points,
-      ),
-      design_borderless: Boolean(borderless?.value) && (borderless?.confidence ?? 0) >= 0.9,
+    const { value, confidence } = borderlessFlag(findings);
+    const F: Normalized = {
+      centering: { front: null, back: null },
+      centering_uncertainty: 0,
+      design_borderless: value && confidence >= 0.9,
       card_category: findings.flags.card_category ?? "sports",
       cut: findings.cut?.diamond_cut ?? null,
       corners: clone(findings.corners),
       edges: clone(findings.edges),
       surface: clone(findings.surface),
     };
+    if (F.design_borderless) {
+      // Ignore any measured ratio so a filled 50/50 cannot inflate the grade.
+      F.centering = { front: null, back: null };
+      F.centering_uncertainty = 0;
+      return F;
+    }
+    const axisVal = (axis: { value: number | null } | undefined, name: string): number => {
+      if (axis?.value == null) throw new Error(`unmeasured ${name}`);
+      return axis.value;
+    };
+    F.centering = {
+      front: Math.max(axisVal(c.front_lr, "front_lr"), axisVal(c.front_tb, "front_tb")),
+      back: Math.max(axisVal(c.back_lr, "back_lr"), axisVal(c.back_tb, "back_tb")),
+    };
+    F.centering_uncertainty = Math.max(
+      c.front_lr.uncertainty_points,
+      c.front_tb.uncertainty_points,
+      c.back_lr.uncertainty_points,
+      c.back_tb.uncertainty_points,
+    );
+    return F;
   }
 
   retakeReasons(findings: GradeFindings): string[] {
@@ -400,10 +427,14 @@ export class RulesEngine {
       if (p.frame_margin_pct < Number(R.framing)) out.push("framing");
       if (p.occlusion) out.push("occlusion");
     }
-    const c = findings.centering;
-    const axes = [c?.front_lr, c?.front_tb, c?.back_lr, c?.back_tb];
+    const c = findings.centering ?? {};
+    const { value: flag, confidence: flagConf } = borderlessFlag(findings);
+    if (flag && flagConf < 0.9) out.push("centering_confidence");
+    const axes = [c.front_lr, c.front_tb, c.back_lr, c.back_tb];
+    const skipCentering = flag && flagConf >= 0.9;
+    const axesMissing = !skipCentering && axes.some((a) => a == null || a.value == null);
     if (
-      axes.some((a) => a == null || a.value == null) ||
+      axesMissing ||
       (findings.corners?.length ?? 0) !== 4 ||
       (findings.edges?.length ?? 0) !== 4 ||
       new Set(Object.keys(findings.surface_scan_confidence ?? {})).size !== 2 ||
@@ -411,8 +442,12 @@ export class RulesEngine {
     ) {
       return [...new Set([...out, "missing_finding"])].sort();
     }
-    if (axes.some((a) => a!.confidence < Number(R.centering_confidence))) out.push("centering_confidence");
-    if (axes.some((a) => a!.uncertainty_points > Number(R.centering_uncertainty))) out.push("centering_uncertainty");
+    if (!skipCentering) {
+      if (axes.some((a) => a!.confidence < Number(R.centering_confidence))) out.push("centering_confidence");
+      if (axes.some((a) => a!.uncertainty_points > Number(R.centering_uncertainty))) {
+        out.push("centering_uncertainty");
+      }
+    }
     const confs: number[] = [];
     for (const k of ["corners", "edges", "surface"] as const) {
       for (const i of findings[k]) confs.push(i.confidence);
@@ -459,10 +494,14 @@ export class RulesEngine {
       for (const i of findings[k]) confs.push(i.confidence);
     }
     confs.push(...Object.values(findings.surface_scan_confidence));
-    confs.push(c.front_lr.confidence, c.front_tb.confidence, c.back_lr.confidence, c.back_tb.confidence);
+    if (F.design_borderless) {
+      confs.push(c.design_borderless?.confidence || 0);
+    } else {
+      confs.push(c.front_lr.confidence, c.front_tb.confidence, c.back_lr.confidence, c.back_tb.confidence);
+    }
     let conf = Math.min(...confs);
     if (low !== high) conf *= 0.85;
-    if (point.binding_status.includes("assumption")) conf *= 0.9;
+    if (point.binding_status.includes("assumption") || F.design_borderless) conf *= 0.9;
     conf = Math.round(conf * 1000) / 1000;
     let lab: "high" | "medium" | "low" = conf >= 0.85 ? "high" : conf >= 0.7 ? "medium" : "low";
     if (validatedN < 30 && lab === "high") lab = "medium";
@@ -477,6 +516,7 @@ export class RulesEngine {
       cap_indexes: point.cap_indexes,
       binding: point.binding,
       binding_status: point.binding_status,
+      ...(point.notes.length ? { notes: point.notes } : {}),
     };
   }
 }
@@ -642,6 +682,8 @@ export function evaluateFindings(
     ...new Set([...photoReasons, ...extraRetakeReasons, ...(raw[selectedKey].reasons ?? [])]),
   ];
   const c = findings.centering;
+  const { value: borderlessValue, confidence: borderlessConf } = borderlessFlag(findings);
+  const skipCentering = borderlessValue && borderlessConf >= 0.9;
   const frontMeasured = axisMeasured(c?.front_lr) && axisMeasured(c?.front_tb);
   const backMeasured = axisMeasured(c?.back_lr) && axisMeasured(c?.back_tb);
   const attributeCaps = {
@@ -672,14 +714,16 @@ export function evaluateFindings(
     ? [`Retake: ${reasons.join("; ")}`, ...unmeasured].join(". ") + (unmeasured.length ? "." : "")
     : cannot
       ? CANNOT_GRADE_USER_MESSAGE
-      : [
-          frontMeasured
-            ? `Front worse-axis ${ratio(worseAxis(c.front_lr, c.front_tb))}`
-            : "Front not measured",
-          backMeasured
-            ? `back worse-axis ${ratio(worseAxis(c.back_lr, c.back_tb))}`
-            : "back not measured",
-        ].join("; ") + ".";
+      : skipCentering
+        ? "centering not measurable"
+        : [
+            frontMeasured
+              ? `Front worse-axis ${ratio(worseAxis(c.front_lr, c.front_tb))}`
+              : "Front not measured",
+            backMeasured
+              ? `back worse-axis ${ratio(worseAxis(c.back_lr, c.back_tb))}`
+              : "back not measured",
+          ].join("; ") + ".";
   return {
     retake: { required: anyRetake, reasons },
     cannot_grade: cannot,
@@ -687,13 +731,13 @@ export function evaluateFindings(
     raw,
     attributeCaps,
     centering: {
-      front_lr: ratio(c?.front_lr?.value),
-      front_tb: ratio(c?.front_tb?.value),
-      front_worse: ratio(worseAxis(c?.front_lr, c?.front_tb)),
-      back_lr: ratio(c?.back_lr?.value),
-      back_tb: ratio(c?.back_tb?.value),
-      back_worse: ratio(worseAxis(c?.back_lr, c?.back_tb)),
-      measurable: frontMeasured && backMeasured,
+      front_lr: skipCentering ? null : ratio(c?.front_lr?.value),
+      front_tb: skipCentering ? null : ratio(c?.front_tb?.value),
+      front_worse: skipCentering ? null : ratio(worseAxis(c?.front_lr, c?.front_tb)),
+      back_lr: skipCentering ? null : ratio(c?.back_lr?.value),
+      back_tb: skipCentering ? null : ratio(c?.back_tb?.value),
+      back_worse: skipCentering ? null : ratio(worseAxis(c?.back_lr, c?.back_tb)),
+      measurable: skipCentering ? false : frontMeasured && backMeasured,
       notes: centeringNotes,
     },
   };

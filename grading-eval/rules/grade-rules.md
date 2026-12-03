@@ -1,6 +1,6 @@
 # TenCheck grade rules v1.0.0: findings to PSA, CGC and SGC grades
 
-Generated 2026-12-01 (America/Detroit). Machine file: [`grade-rules.json`](grade-rules.json), built by `build_rules.py` from `rules_psa.py`, `rules_cgc.py`, `rules_sgc.py`, `rules_schema.py`. Reference engine: `rules_engine.py`. Validator and golden tests: `python3 test_grade_rules.py -v` (24 tests, all passing).
+Generated 2026-12-01 (America/Detroit). Machine file: [`grade-rules.json`](grade-rules.json), built by `build_rules.py` from `rules_psa.py`, `rules_cgc.py`, `rules_sgc.py`, `rules_schema.py`. Reference engine: `rules_engine.py`. Validator and golden tests: `python3 test_grade_rules.py -v` (29 tests, all passing).
 
 > **Binding rule (Alex):** "It cannot absolutely cannot make up a score on its own it must use the actual data laid over their parameters to give a score period."
 >
@@ -27,11 +27,12 @@ Every threshold object carries `status`, `interpretation`, `source_url` and `che
 | PSA | https://www.gamestop.com/card-grading-service | 2026-12-01 | curl (HTTP 200), saved to `sources/gamestop-card-grading-2026-12-01.txt` | The full PSA 9–1 paragraphs with centering, the half-point blurb, and MK/MC. This is PSA's official submission partner republishing PSA's text. Marked `published` with a note: **re-read on psacard.com in a browser before any public claim.** |
 | PSA | https://www.psacard.com/articles/articleview/5212/introducing-psa-half-grades-more-precise-grading-your-cards | 2026-12-01 | WebFetch | Half grades, no 9.5, centering focus, and "five to ten percentage points better … at minimum". |
 | CGC | https://www.cgccards.com/card-grading/grading-scale/ | 2026-12-01 | WebFetch (live) | Full text for Pristine 10, Gem Mint 10 and every step from 9.5 to 1, diamond-cut wording, AU/AA/ART, and Perfect 10 retired. |
-| SGC | https://gosgc.com/card-grading/scale | 2026-11-28 | Live browser capture (`../sgc-live/sgc-live-2026-11-28.md` plus screenshot) | 10 PRI and 10 GM text, the 9.5 text, and one centering ratio per grade. **Re-check on 2026-12-01 failed** (WebFetch HTTP 500 from Cloudflare). There was no scraping. The capture did not record SGC's defect wording for 9 and below. |
+| SGC | https://gosgc.com/card-grading/scale | 2026-11-28 | Live browser capture (`../sgc-live/sgc-live-2026-11-28.md` plus screenshot) | 10 PRI and 10 GM text, the 9.5 text, and one centering ratio per grade. The capture did not record SGC's defect wording for 9 and below. **2026-12-01 one-time re-read (Alex approved):** WebFetch returned HTTP 500; curl returned HTTP 403 (Cloudflare challenge page). No retry, no scraping. PSA defect proxy for 9 and below stays until a browser read succeeds. |
 
 ## 3. Findings schema (what the model and OpenCV must report)
 
 - **Centering:** `front_lr`, `front_tb`, `back_lr` and `back_tb` are the larger-border share in percent, so 60 means 60/40. Each comes with a `confidence` and `uncertainty_points`, and OpenCV is the only producer. A face's value is max(lr, tb), following PSA's "most off-center part of the card".
+- **Borderless / full-art:** `centering.design_borderless` is `{value, confidence}`. If it is true at confidence ≥ 0.90, centering is **not measurable**: there is no retake for null axes, the centering cap is omitted (measured ratios are ignored, so a filled 50/50 cannot inflate the grade), half-points that need a centering margin are blocked, the note is `centering not measurable`, and confidence gets the assumption ×0.90. If the flag is true below 0.90, the result is a retake.
 - **Severity enum** (defined once in `findings_schema.severity_scale`), from best to worst:
   - `none`
   - `slight`: visible only under zoom or magnification
@@ -67,7 +68,7 @@ Each step has `centering {front_max, back_max, approximately}`, plus `corners`, 
 1. **Retake check.** Run every retake rule in §5. Any hit returns `status:"retake"` with its reasons, and no grade.
 2. **Alteration.** If `alteration_suspected` is true with confidence ≥ 0.80, return `cannot_grade`. We never assert an N-code or AA from a photo.
 3. **Per-attribute caps.** For each of centering, corners, edges, surface and cut, the cap is the highest step in list order whose block passes.
-4. **Weakest attribute.** The base grade is the highest step at or below min(caps) that passes all attributes. Where two steps share grade 10, the first in the list is the special label (Pristine / 10 PRI) and the second is Gem Mint / 10 GM.
+4. **Weakest attribute.** The base grade is the highest step at or below min(caps) that passes all attributes still in the cap set. If centering is not measurable, it is omitted from that set. Where two steps share grade 10, the first in the list is the special label (Pristine / 10 PRI) and the second is Gem Mint / 10 GM.
 5. **Qualifiers.** PSA MK comes from writing and PSA MC from a miscut. A qualified card never gets a half-point.
 6. **Half-points.** This applies to PSA and SGC with `mode:"rule"` (an assumption). The card gets base + 0.5 only if all of these hold:
    - it is unqualified
@@ -142,9 +143,9 @@ The 9–1 figures come from PSA's partner page and need a psacard.com browser re
 **Published:** Gem Mint 10 at 55 front / 75 back, Mint 9 at 60/90 for sports and non-sports, the label set (Pristine 10, Gem Mint 10, and Perfect 10 retired), AU/AA/ART, and that every half step is defined.
 
 **Assumption:**
-- **Pristine 50/50.** CGC names no face, so it's applied to both faces with 0.5 points of measurement tolerance.
-- **Single-ratio steps (8 at 65, 7.5 at 65, 7 at 70, 6 at 75, 4.5 at 85, 3.5 at 90).** CGC never says front or back, so these follow the same front-only reading as SGC, with the back at 90 inherited from Mint 9.
-- **Steps with no ratio** (9.5, 8.5, 6.5, 5.5, 5, 4, 3, 2.5, 2) inherit the next lower published figure.
+- **Pristine 50/50.** CGC names no face, so it's applied to both faces with 0.5 points of measurement tolerance. Confirmed Alex 2026-12-01. Gem Mint 10 stays the published 55/45 front and 75/25 back.
+- **Single-ratio steps (8 at 65, 7.5 at 65, 7 at 70, 6 at 75, 4.5 at 85, 3.5 at 90).** CGC never says front or back, so these use the stated ratio on the front, with the back at 90 inherited from Mint 9.
+- **Steps with no ratio.** 9.5, 8.5, 6.5, 4, 3, 2.5 and 2 inherit the next lower published figure. **5 and 5.5 take 6's 75/25** (stricter than inheriting 4.5's 85/15). Confirmed Alex 2026-12-01.
 - **TCG.** These are all `centering.tcg` objects: CGC publishes centering for sports and non-sports cards only, and TCG uses the same numbers.
 - **Defects.** All corner, edge, surface and diamond-cut limits are interpretations of CGC's fairly detailed prose, such as "one dinged corner", "one light crease", and "edge to edge" creasing for a 2.
 
@@ -169,8 +170,8 @@ The 9–1 figures come from PSA's partner page and need a psacard.com browser re
 8.5 and 7.5 share the ratio of 8 and 7.
 
 **Assumption:**
-- **Every centering limit has `interpretation:true`.** It is applied front-only with `back_max:null`, per the Engineer and Chief's direction. 10 PRI is applied to both faces to stay conservative.
-- **9.5 centering** inherits 55 from 10 GM.
+- **Every centering limit has `interpretation:true`.** Alex 2026-12-01: check both faces. 10 PRI stays 50/50 on both faces. 10 GM and 9.5 use front 55 / back 75. Grades 9 through 1.5 use the published front ratio and back 90 (the PSA/CGC 75/25 → 90/10 pattern). Poor 1 still has no ratio.
+- **9.5 centering** inherits 55/75 from 10 GM.
 - **Defect proxy.** For grades 9 through 1, SGC's defect wording was not captured, so those blocks are a **proxy of PSA's limits**, marked `proxy_of: "psa:<grade>:<attr>"`.
 - **Half-point rule.** It is borrowed from PSA.
 - **Never output "Gold Label".**
@@ -183,7 +184,7 @@ There is a known oddity, which the validator reports as a warning rather than an
 |---|---|---|---|
 | All clean, 50.3/50.4 | 10 GEM-MT | 10 Pristine | 10 PRI |
 | Clean, 54 front / 70 back | 10 | 10 Gem Mint | 10 GM |
-| Clean, 52 front / 80 back | 9 | 9 (9.5 inherits 75 back) | 10 GM (front-only) |
+| Clean, 52 front / 80 back | 9 | 9 (9.5 inherits 75 back) | 9 (back now capped at 75 at Gem and 90 below) |
 | Clean, 58 / 60 | 9 | 9 | 9 |
 | Two slight corners, 52 / 55 | 8.5 | 10 Gem Mint | 9.5 |
 | One light crease | 4.5 | 4.5 | 4.5 |
@@ -191,19 +192,21 @@ There is a known oddity, which the validator reports as a warning rather than an
 | 72 front | 6 | 6.5 (inherited) | 6 |
 | Missing corner piece | 1 | 1 | 1 |
 | Corner at 0.85 confidence on a PSA 10 | retake (8–10 range) | 10 | (not tested) |
+| Clean, 80 front / 60 back | 6 | 4.5 (5/5.5 use 75/25) | 5 |
+| Borderless, axes null, flag ≥ 0.90 | 10, note, no centering cap | 10 Pristine, note | 10 PRI, note |
 
-Retake tests cover low finding confidence, corner blur, a holder, corner glare, skew, centering uncertainty, a missing back and a missing edge. There are also tests for cannot_grade on alteration, determinism, and CGC TCG centering.
+Retake tests cover low finding confidence, corner blur, a holder, corner glare, skew, centering uncertainty, a missing back and a missing edge. There are also tests for cannot_grade on alteration, determinism, CGC TCG centering, borderless cards, and CGC 5/5.5 at 75/25.
 
-## 8. Open questions for Alex (through Chief)
+## 8. Resolved questions (2026-12-01)
 
-1. **PSA 9–1 source.** The text was read on PSA's partner page (GameStop) because psacard.com hides it in a carousel. Is that OK for internal grading now, with a psacard.com browser re-read required before any public claim? (Recommended: yes.)
-2. **SGC defect wording.** The 2026-11-28 capture has centering only for grades 9 and below. To replace the PSA proxy, we need someone with a browser (the computer-use agent, or Alex) to re-open https://gosgc.com/card-grading/scale and copy each grade's description. No scraping, no contact. OK to schedule that?
-3. **SGC back centering.** Should it stay front-only (as directed), or should we also cap the back at the PSA/CGC 75/25 → 90/10 pattern as a stricter assumption?
-4. **CGC Pristine and steps with no ratio.**
-   - Pristine 50/50 is applied to both faces. Should it be front-only instead?
-   - CGC 5 and 5.5 inherit 85 (looser). Should they take 75 from 6 (stricter) instead?
-5. **Borderless or full-art cards.** If OpenCV finds no printed frame, is it OK to skip the centering cap (with a note), or must those cards always retake?
-6. **Retake strictness.** `range_too_wide > 1.0` will send many near-10 cards with any uncertain corner to a retake. Does Alex accept more retakes in exchange for never guessing? (Recommended: yes, per his rule.)
-7. **PSA MK.** The engine keeps the numeric grade and adds MK, as PSA's text describes. Is that OK, or should we also show the expected market discount?
+Alex: "All 7 as recommended", relayed via Chief. Recommendations below are the 9:01 wording (GL = Grading Lead, CoS = Chief of Staff).
 
-Not done and not needed now: no spend, no sign-ups, no contact with PSA, CGC or SGC, and no gosgc.com scraping (one WebFetch returned a 500 and was not retried by other means). Nothing was published. Accuracy remains unvalidated for all graders (n = 0 slabs scored).
+1. **PSA 9–1 source.** GameStop partner-page text is OK for internal use. A psacard.com browser re-read is still required before any public claim. (Yes, GL.) The existing source note is unchanged.
+2. **SGC public-page read.** One read of https://gosgc.com/card-grading/scale was approved (Yes, CoS). Tried once on 2026-12-01: WebFetch returned HTTP 500; curl returned HTTP 403 (Cloudflare "Just a moment..." challenge). No retry loop, no scraping. Defect wording for SGC 9 and below is still the PSA proxy. A browser read is still needed to replace it.
+3. **SGC back centering.** Cap both faces (CoS, stricter). 10 PRI stays 50/50 both. 10 GM and 9.5 use front 55 / back 75. Grades 9–1.5 use the published front ratio and back 90. All remain `interpretation: true`.
+4. **CGC Pristine and 5 / 5.5.** Pristine 10 50/50 stays on both faces (CoS). Gem Mint 10 stays the published 55/75. CGC 5 and 5.5 now use 6's 75/25, not 4.5's 85/15. *Chief's later paraphrase said "CGC 10"; the 9:01 question and CoS recommendation were about Pristine 10 only. Applied to Pristine 10 only.*
+5. **Borderless / full-art.** Skip centering with a visible "centering not measurable" note. No retake (a retake cannot create a frame). Centering is excluded from the cap; measured values are ignored so a filled 50/50 cannot inflate the grade; half-points that need a centering margin are blocked; confidence gets the assumption ×0.90. A flag below 0.90 is a retake. (CoS.)
+6. **Retake strictness.** More retakes near 10 are accepted. The cutoffs are unchanged: finding floor 0.80, certain 0.90, `range_too_wide` > 1.0. (Yes, GL.)
+7. **PSA MK.** The engine keeps the numeric grade and adds the MK qualifier. No market-discount figure is added. (Yes, CoS.)
+
+Not done and not needed now: no spend, no sign-ups, no contact with PSA, CGC or SGC, and no gosgc.com scraping. Nothing was published. Accuracy remains unvalidated for all graders (n = 0 slabs scored).
