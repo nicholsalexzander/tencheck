@@ -2,6 +2,7 @@ import {
   computeEntitlement,
   computeVerdict,
   disclaimerFor,
+  gradingModelLabel,
   identifiedSampleCard,
   mapPredictedRange,
   resolveGrader,
@@ -135,5 +136,17 @@ export function scanPayloadFromApiJson(
     official_graded_sample_count:
       typeof json.official_graded_sample_count === "number" ? json.official_graded_sample_count : undefined,
     entitlement,
+    grading_model:
+      json.grading_model === null
+        ? null
+        : typeof json.grading_model === "string"
+          ? json.grading_model
+          : gradingModelLabel(String(json.model_version ?? "")).modelId,
+    graded_by_backup:
+      json.graded_by_backup === true
+        ? true
+        : json.graded_by_backup === false
+          ? false
+          : gradingModelLabel(String(json.model_version ?? "")).backup,
   };
 }

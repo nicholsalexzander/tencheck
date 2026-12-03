@@ -57,6 +57,12 @@ export function isSampleGrade(input: {
 }
 export const VISION_MODEL_VERSION = "tencheck-vision-v0";
 export const HYBRID_MODEL_VERSION = "tencheck-hybrid-v1";
+/**
+ * `model_version` suffix when hybrid never called Gemini (CV precheck retake,
+ * missing face, etc.). Never a Gemini model id.
+ */
+export const HYBRID_PRECHECK_MODEL = "precheck";
+export const BACKUP_MODEL_NOTE = "Graded by backup model";
 /** Verified 2026-12-01 from https://ai.google.dev/gemini-api/docs/models — Gemini 3.8 Flash. */
 export const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
 /**
@@ -69,6 +75,43 @@ export const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
  */
 export const DEFAULT_GEMINI_FALLBACK_MODEL = "gemini-3.6-flash";
 export const GRADE_SCHEMA_VERSION = "tencheck-grade-v0" as const;
+
+export function hybridModelId(modelVersion: string | null | undefined): string | null {
+  const version = (modelVersion ?? "").trim();
+  const prefix = `${HYBRID_MODEL_VERSION}:`;
+  if (!version.startsWith(prefix)) return null;
+  const id = version.slice(prefix.length).trim();
+  return id.length ? id : null;
+}
+
+export function hybridModelVersion(modelId: string): string {
+  return `${HYBRID_MODEL_VERSION}:${modelId}`;
+}
+
+export type GradingModelLabel = {
+  modelId: string | null;
+  showLabel: boolean;
+  backup: boolean;
+  note: string | null;
+};
+
+/** UI label for which model graded. Precheck / stub / missing → no label. */
+export function gradingModelLabel(
+  modelVersion: string | null | undefined,
+  primary: string = DEFAULT_GEMINI_MODEL,
+): GradingModelLabel {
+  const modelId = hybridModelId(modelVersion);
+  if (!modelId || modelId === HYBRID_PRECHECK_MODEL) {
+    return { modelId: null, showLabel: false, backup: false, note: null };
+  }
+  const backup = modelId !== primary;
+  return {
+    modelId,
+    showLabel: true,
+    backup,
+    note: backup ? BACKUP_MODEL_NOTE : null,
+  };
+}
 
 export const LEGAL_GRADE_STEPS = [
   1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9, 10,

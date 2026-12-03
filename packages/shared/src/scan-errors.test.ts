@@ -4,12 +4,12 @@ import {
   FRIENDLY_NETWORK,
   FRIENDLY_OFFLINE,
   FRIENDLY_TIMEOUT,
-  FRIENDLY_UNAVAILABLE,
 } from "./network-error";
 import { notACardUserMessage, retakeUserMessage } from "./grading/grade-rules";
 import {
   FRIENDLY_BAD_REQUEST,
   FRIENDLY_GRADING_BUSY,
+  FRIENDLY_GRADING_UNAVAILABLE,
   FRIENDLY_PAYLOAD_TOO_LARGE,
   FRIENDLY_UPLOAD,
   mapScanFailure,
@@ -35,10 +35,10 @@ describe("scan error mapping", () => {
     expect(mapScanFailure({ status: 429 }).message).toBe(FRIENDLY_GRADING_BUSY);
     expect(mapScanFailure({ status: 503, body: { code: "grading_busy" } }).code).toBe("grading_busy");
     expect(mapScanFailure({ status: 503, body: { error: "grading_unavailable" } }).code).toBe(
-      "unavailable",
+      "grading_unavailable",
     );
     expect(mapScanFailure({ status: 503, body: { error: "grading_unavailable" } }).message).toBe(
-      FRIENDLY_UNAVAILABLE,
+      FRIENDLY_GRADING_UNAVAILABLE,
     );
     expect(mapScanFailure({ offline: true }).message).toBe(FRIENDLY_OFFLINE);
     expect(mapScanFailure({ err: new Error("Network request failed") }).message).toBe(FRIENDLY_NETWORK);
@@ -57,6 +57,24 @@ describe("scan error mapping", () => {
     expect(holder.code).toBe("retake");
     expect(holder.message).toBe(retakeUserMessage(["precheck_holder"]));
     expect(holder.message).toMatch(/toploader|slab/i);
+  });
+
+  it("maps fallback grading_unavailable on 400/404/500 without retake or generic fallthrough", () => {
+    for (const status of [400, 404, 500]) {
+      const mapped = mapScanFailure({
+        status,
+        body: {
+          code: "grading_unavailable",
+          error: "grading_unavailable",
+          message: FRIENDLY_GRADING_UNAVAILABLE,
+        },
+      });
+      expect(mapped.code).toBe("grading_unavailable");
+      expect(mapped.message).toBe(FRIENDLY_GRADING_UNAVAILABLE);
+      expect(mapped.message).not.toMatch(/retake/i);
+      expect(mapped.message).not.toBe(FRIENDLY_GENERIC);
+      expect(mapped.message).not.toBe(FRIENDLY_BAD_REQUEST);
+    }
   });
 
   it("maps 400 to bad_request copy and passes server code through", () => {

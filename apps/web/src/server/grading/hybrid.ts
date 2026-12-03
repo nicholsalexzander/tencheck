@@ -1,6 +1,7 @@
 import {
   GRADE_RULES,
   HYBRID_MODEL_VERSION,
+  HYBRID_PRECHECK_MODEL,
   cvPrechecks,
   estimateFromEngine,
   evaluateFindings,
@@ -113,7 +114,7 @@ export class HybridGradingProvider implements GradingProvider {
     findings: GradeFindings,
     promptTokens: number,
     completionTokens: number,
-    model = this.opts.model || resolveGeminiModel(),
+    model?: string,
     extraRetakeReasons: string[] = [],
   ): GradeOutput {
     const grader = input.grader ?? "PSA";
@@ -125,9 +126,10 @@ export class HybridGradingProvider implements GradingProvider {
       cardName: input.cardName,
       cardCategory: input.cardCategory,
     });
+    const modelId = model ?? HYBRID_PRECHECK_MODEL;
     return {
       estimate,
-      modelVersion: `${HYBRID_MODEL_VERSION}:${model}`,
+      modelVersion: `${HYBRID_MODEL_VERSION}:${modelId}`,
       costUsd: estimateGeminiCostUsd(promptTokens, completionTokens),
       promptTokens,
       completionTokens,

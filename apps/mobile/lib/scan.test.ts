@@ -1,7 +1,15 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { SCAN_CLIENT_TIMEOUT_MS, UNIDENTIFIED_CARD_NAME, computeEntitlement } from "@tencheck/shared";
+import {
+  DEFAULT_GEMINI_FALLBACK_MODEL,
+  DEFAULT_GEMINI_MODEL,
+  HYBRID_PRECHECK_MODEL,
+  SCAN_CLIENT_TIMEOUT_MS,
+  UNIDENTIFIED_CARD_NAME,
+  computeEntitlement,
+  hybridModelVersion,
+} from "@tencheck/shared";
 import { scanPayloadFromApiJson } from "./scan-payload";
 import { scanPhotoSources, scanUploadParts, uploadUsesCapturedPhotos } from "./scan-photos";
 
@@ -154,5 +162,52 @@ describe("scan card identity", () => {
     expect(payload.card.cardId).toBe("gengar-fossil-holo");
     expect(payload.card.cardName).toBe("Gengar Holo");
     expect(payload.card.raw).toBeGreaterThan(0);
+  });
+});
+
+describe("optional grading model fields", () => {
+  it("keeps parsing when grading_model and graded_by_backup are omitted", () => {
+    const payload = scanPayloadFromApiJson(
+      {
+        id: "s-old",
+        grader: "PSA",
+        model_version: hybridModelVersion(DEFAULT_GEMINI_MODEL),
+        entitlement,
+      },
+      false,
+    );
+    expect(payload.id).toBe("s-old");
+    expect(payload.grading_model).toBe(DEFAULT_GEMINI_MODEL);
+    expect(payload.graded_by_backup).toBe(false);
+  });
+
+  it("derives a backup grade from model_version when the new fields are missing", () => {
+    const payload = scanPayloadFromApiJson(
+      {
+        id: "s-fallback",
+        grader: "PSA",
+        model_version: hybridModelVersion(DEFAULT_GEMINI_FALLBACK_MODEL),
+        entitlement,
+      },
+      false,
+    );
+    expect(payload.grading_model).toBe(DEFAULT_GEMINI_FALLBACK_MODEL);
+    expect(payload.graded_by_backup).toBe(true);
+  });
+
+  it("does not invent a Gemini id for a precheck model_version", () => {
+    const payload = scanPayloadFromApiJson(
+      {
+        id: "s-precheck",
+        grader: "PSA",
+        model_version: hybridModelVersion(HYBRID_PRECHECK_MODEL),
+        estimate: { reshoot_required: true, retake_reasons: ["precheck_not_card_like"] },
+        entitlement,
+      },
+      false,
+    );
+    expect(payload.grading_model).toBeNull();
+    expect(payload.graded_by_backup).toBe(false);
+    expect(payload.model_version).not.toContain("gemini");
   });
 });

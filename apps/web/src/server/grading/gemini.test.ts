@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_GEMINI_FALLBACK_MODEL,
   DEFAULT_GEMINI_MODEL,
+  FRIENDLY_GRADING_UNAVAILABLE,
   GEMINI_TIMEOUT_MS,
   GRADE_RULES,
   defaultFindings,
@@ -13,6 +14,7 @@ import {
   estimateGeminiCostUsd,
   geminiHttpKind,
   geminiRetryWaitMs,
+  isGeminiQuotaBusy,
   isRetryableGeminiBusy,
   parseGeminiFindingsPayload,
   parseRetryAfterMs,
@@ -530,13 +532,14 @@ describe("Gemini overload retry and fallback", () => {
     }
   });
 
-  it("keeps 429 on the mapped busy error when every attempt is RESOURCE_EXHAUSTED", async () => {
+  it("keeps 429 on the mapped busy error when primary and fallback are RESOURCE_EXHAUSTED", async () => {
     vi.useFakeTimers();
-    const transport: GeminiTransport = async () => ({
-      ok: false,
-      status: 429,
-      json: busyJson(429, "RESOURCE_EXHAUSTED"),
-    });
+    vi.setSystemTime(0);
+    const models: string[] = [];
+    const transport: GeminiTransport = async (_body, model) => {
+      models.push(model);
+      return { ok: false, status: 429, json: busyJson(429, "RESOURCE_EXHAUSTED") };
+    };
     try {
       const pending = requestGeminiFindings({
         crops: [CROP],
@@ -552,10 +555,133 @@ describe("Gemini overload retry and fallback", () => {
         upstreamStatus: 429,
         upstreamError: "RESOURCE_EXHAUSTED",
       });
-      await vi.runAllTimersAsync();
+      await vi.advanceTimersByTimeAsync(250);
       await assertion;
+      expect(models).toEqual([DEFAULT_GEMINI_MODEL, DEFAULT_GEMINI_FALLBACK_MODEL]);
+      expect(Date.now()).toBeLessThan(1_000);
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it("skips primary retries on a 429 with Google retryDelay 30s and reaches fallback promptly", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    const models: string[] = [];
+    const transport: GeminiTransport = async (_body, model) => {
+      models.push(model);
+      if (model === DEFAULT_GEMINI_MODEL) {
+        return {
+          ok: false,
+          status: 429,
+          json: {
+            error: {
+              code: 429,
+              message: "Resource exhausted",
+              status: "RESOURCE_EXHAUSTED",
+              details: [{ retryDelay: "30s" }],
+            },
+          },
+        };
+      }
+      return { ok: true, status: 200, json: okGeminiJson() };
+    };
+    try {
+      let resolved = false;
+      const pending = requestGeminiFindings({
+        crops: [CROP],
+        cardName: "Test",
+        key: "test-key",
+        model: DEFAULT_GEMINI_MODEL,
+        fallbackModel: DEFAULT_GEMINI_FALLBACK_MODEL,
+        transport,
+      }).then((result) => {
+        resolved = true;
+        return result;
+      });
+      await vi.advanceTimersByTimeAsync(250);
+      expect(resolved).toBe(true);
+      const result = await pending;
+      expect(result.ok).toBe(true);
+      expect(result.model).toBe(DEFAULT_GEMINI_FALLBACK_MODEL);
+      expect(models).toEqual([DEFAULT_GEMINI_MODEL, DEFAULT_GEMINI_FALLBACK_MODEL]);
+      expect(Date.now()).toBeLessThan(1_000);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("skips primary retries on a 429 Retry-After 45s header and reaches fallback promptly", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    const models: string[] = [];
+    const transport: GeminiTransport = async (_body, model) => {
+      models.push(model);
+      if (model === DEFAULT_GEMINI_MODEL) {
+        return {
+          ok: false,
+          status: 429,
+          retryAfterMs: 45_000,
+          json: busyJson(429, "RESOURCE_EXHAUSTED"),
+        };
+      }
+      return { ok: true, status: 200, json: okGeminiJson() };
+    };
+    try {
+      let resolved = false;
+      const pending = requestGeminiFindings({
+        crops: [CROP],
+        cardName: "Test",
+        key: "test-key",
+        model: DEFAULT_GEMINI_MODEL,
+        fallbackModel: DEFAULT_GEMINI_FALLBACK_MODEL,
+        transport,
+      }).then((result) => {
+        resolved = true;
+        return result;
+      });
+      await vi.advanceTimersByTimeAsync(250);
+      expect(resolved).toBe(true);
+      const result = await pending;
+      expect(result.ok).toBe(true);
+      expect(result.model).toBe(DEFAULT_GEMINI_FALLBACK_MODEL);
+      expect(models).toEqual([DEFAULT_GEMINI_MODEL, DEFAULT_GEMINI_FALLBACK_MODEL]);
+      expect(Date.now()).toBeLessThan(1_000);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("returns an honest grading_unavailable error when fallback is 400, 404, or 500", async () => {
+    for (const status of [400, 404, 500]) {
+      const models: string[] = [];
+      await expect(
+        requestGeminiFindings({
+          crops: [CROP],
+          cardName: "Test",
+          key: "test-key",
+          model: DEFAULT_GEMINI_MODEL,
+          fallbackModel: DEFAULT_GEMINI_FALLBACK_MODEL,
+          clock: { now: () => Date.now(), sleep: async () => {} },
+          transport: async (_body, model) => {
+            models.push(model);
+            if (model === DEFAULT_GEMINI_MODEL) {
+              return { ok: false, status: 429, json: busyJson(429, "RESOURCE_EXHAUSTED") };
+            }
+            return {
+              ok: false,
+              status,
+              json: { error: { code: status, message: "upstream", status: "INVALID_ARGUMENT" } },
+            };
+          },
+        }),
+      ).rejects.toMatchObject({
+        name: "GradingUnavailableError",
+        code: "grading_unavailable",
+        status,
+        message: FRIENDLY_GRADING_UNAVAILABLE,
+      });
+      expect(models).toEqual([DEFAULT_GEMINI_MODEL, DEFAULT_GEMINI_FALLBACK_MODEL]);
     }
   });
 
@@ -693,6 +819,15 @@ describe("Gemini overload retry and fallback", () => {
     expect(
       geminiRetryWaitMs({
         retryIndex: 0,
+        remainingMs: 45_000,
+        minAttemptMs: 1_000,
+        reserveMs: 1_000,
+        retryAfterMs: 44_000,
+      }),
+    ).toBe(43_000);
+    expect(
+      geminiRetryWaitMs({
+        retryIndex: 0,
         remainingMs: 10_000,
         minAttemptMs: 1_000,
         retryAfterMs: 2_000,
@@ -768,5 +903,8 @@ describe("Gemini overload retry and fallback", () => {
     expect(isRetryableGeminiBusy(429, "RESOURCE_EXHAUSTED")).toBe(true);
     expect(geminiHttpKind(500)).toBe("error");
     expect(isRetryableGeminiBusy(500, "INTERNAL")).toBe(false);
+    expect(isGeminiQuotaBusy(429, "RESOURCE_EXHAUSTED")).toBe(true);
+    expect(isGeminiQuotaBusy(503, "UNAVAILABLE")).toBe(false);
+    expect(isGeminiQuotaBusy(undefined, "RESOURCE_EXHAUSTED")).toBe(true);
   });
 });

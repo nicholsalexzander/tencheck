@@ -1,12 +1,15 @@
 import {
+  BACKUP_MODEL_NOTE,
   CGC_PERFECT_10_RETIRED,
   CGC_SUBGRADES_OFFERED,
   DISCLAIMER,
   GRADER_IDS,
   GRADER_META,
+  HYBRID_PRECHECK_MODEL,
   SAMPLE_PRICES_LABEL,
   SGC_SUBGRADES_OFFERED,
   UNIDENTIFIED_CARD_NAME,
+  gradingModelLabel,
   hasSamplePrices,
   unidentifiedSampleValues,
   backCenteringDisplayLabel,
@@ -45,6 +48,9 @@ export type ScanLike = {
   validation?: "validated" | "unvalidated";
   disclaimer?: string;
   sample_prices_label?: string;
+  model_version?: string;
+  grading_model?: string | null;
+  graded_by_backup?: boolean;
 };
 
 export type GradeTone = "mint" | "violet" | "coral";
@@ -120,6 +126,9 @@ export type ResultView = {
   pristine: boolean;
   hasSamplePrices: boolean;
   cardName: string;
+  gradingModel: string | null;
+  gradedByBackup: boolean;
+  backupModelNote: string | null;
 };
 
 function feeLine(verdict: VerdictMath): string {
@@ -180,6 +189,13 @@ export function viewForScan(scan: ScanLike, graderOverride?: GraderId): ResultVi
   const validation = validationFor(grader);
   const unvalidated = scan.validation === "unvalidated" || validation.validation === "unvalidated";
   const priced = hasSamplePrices(card.cardId);
+  const derived = gradingModelLabel(scan.model_version);
+  const explicitModel =
+    typeof scan.grading_model === "string" && scan.grading_model.trim()
+      ? scan.grading_model.trim()
+      : derived.modelId;
+  const hideModel = !explicitModel || explicitModel === HYBRID_PRECHECK_MODEL;
+  const gradedByBackup = hideModel ? false : scan.graded_by_backup === true || derived.backup;
   return {
     grader,
     displayName: GRADER_META[grader].displayName,
@@ -208,6 +224,9 @@ export function viewForScan(scan: ScanLike, graderOverride?: GraderId): ResultVi
     pristine: mapped ? mapped.high.tier === "pristine" || mapped.low.tier === "pristine" : false,
     hasSamplePrices: priced,
     cardName: card.cardName || UNIDENTIFIED_CARD_NAME,
+    gradingModel: hideModel ? null : explicitModel,
+    gradedByBackup,
+    backupModelNote: gradedByBackup ? BACKUP_MODEL_NOTE : null,
   };
 }
 

@@ -31,6 +31,7 @@ export type FriendlyErrorCode =
   | "not_a_card"
   | "retake"
   | "unavailable"
+  | "grading_unavailable"
   | "bad_request"
   | "prepare_failed"
   | "not_found"

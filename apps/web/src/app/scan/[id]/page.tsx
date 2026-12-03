@@ -5,6 +5,7 @@ import {
   PREVIEW_GRADE_LABEL,
   SAMPLE_PRICES_LABEL,
   displayValuesFor,
+  gradingModelLabel,
   hasSamplePrices,
   type GraderId,
 } from "@tencheck/shared";
@@ -153,6 +154,7 @@ export default function ResultPage() {
     : `${grader} fee (declared up to ${money(data.verdict.fee.declaredUsd)})`;
   const sgcBackNote = backCenteringDisplayLabel(grader);
   const priced = hasSamplePrices(data.card.cardId);
+  const modelLabel = gradingModelLabel(data.model_version);
 
   return (
     <main className="hero">
@@ -294,7 +296,12 @@ export default function ResultPage() {
         </article>
         <article className="card">
           <h3>This scan</h3>
-          <p className="tiny">model {data.model_version} · cost ${data.cost_usd.toFixed(4)}</p>
+          <p className="tiny">
+            {modelLabel.showLabel
+              ? `model ${data.model_version}${modelLabel.note ? ` · ${modelLabel.note}` : ""} · `
+              : null}
+            cost ${data.cost_usd.toFixed(4)}
+          </p>
           <p className="muted">
             Scans used: {data.entitlement.scansUsed}
             {data.entitlement.paid ? " · paid preview entitlement" : ` · ${data.entitlement.scansRemaining === Infinity ? "unlimited" : data.entitlement.scansRemaining} free remaining`}
