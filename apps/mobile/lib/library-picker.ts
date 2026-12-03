@@ -1,10 +1,12 @@
+import type { ImagePickerOptions } from "expo-image-picker";
+
 /** iOS PHPicker keeps HEIC when mode is Current (Expo's native default). Compatible transcodes to JPEG. */
-export function libraryPickerOptions() {
+export function libraryPickerOptions(): ImagePickerOptions {
   return {
-    mediaTypes: ["images"] as ["images"],
+    mediaTypes: ["images"],
     quality: 0.85,
     allowsMultipleSelection: false,
-    preferredAssetRepresentationMode: "compatible" as const,
+    preferredAssetRepresentationMode: "compatible" as ImagePickerOptions["preferredAssetRepresentationMode"],
     shouldDownloadFromNetwork: true,
   };
 }

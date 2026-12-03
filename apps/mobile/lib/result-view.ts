@@ -22,19 +22,21 @@ import {
   type VerdictMath,
 } from "@tencheck/shared";
 
+type ScanEstimateFields = Pick<
+  GradeEstimate,
+  | "grade_range"
+  | "reshoot_required"
+  | "confidence"
+  | "subgrades"
+  | "limiting_attribute"
+  | "ungradable_risk"
+  | "retake_reasons"
+>;
+
 export type ScanLike = {
   grader: GraderId;
   grade?: { low: number | null; high: number | null; confidence: number | null } | null;
-  estimate?: Pick<
-    GradeEstimate,
-    | "grade_range"
-    | "reshoot_required"
-    | "confidence"
-    | "subgrades"
-    | "limiting_attribute"
-    | "ungradable_risk"
-    | "retake_reasons"
-  > | null;
+  estimate?: Partial<ScanEstimateFields> | null;
   card?: SampleValues | null;
   verdict?: VerdictMath | null;
   validation?: "validated" | "unvalidated";
@@ -155,17 +157,22 @@ function rangeOrNull(estimate: ScanLike["estimate"]): { low: number; high: numbe
   return { low: range.low, high: range.high };
 }
 
-function safeEstimate(scan: ScanLike): NonNullable<ScanLike["estimate"]> {
+function safeEstimate(
+  scan: ScanLike,
+): Pick<GradeEstimate, "grade_range" | "reshoot_required" | "confidence" | "ungradable_risk" | "retake_reasons"> {
   const estimate = scan.estimate ?? { reshoot_required: true };
   const range = rangeOrNull(estimate);
-  const confidence = typeof estimate.confidence === "number" && Number.isFinite(estimate.confidence)
-    ? estimate.confidence
-    : undefined;
+  const confidence =
+    typeof estimate.confidence === "number" && Number.isFinite(estimate.confidence)
+      ? estimate.confidence
+      : undefined;
   return {
-    ...estimate,
     grade_range: range ?? undefined,
     confidence,
-    reshoot_required: estimate.reshoot_required === true || (!range && estimate.ungradable_risk?.flagged !== true),
+    ungradable_risk: estimate.ungradable_risk,
+    retake_reasons: estimate.retake_reasons,
+    reshoot_required:
+      estimate.reshoot_required === true || (!range && estimate.ungradable_risk?.flagged !== true),
   };
 }
 
