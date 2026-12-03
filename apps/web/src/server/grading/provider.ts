@@ -27,14 +27,6 @@ export interface GradingProvider {
   grade(input: GradeInput): Promise<GradeOutput>;
 }
 
-export class GradingUnavailableError extends Error {
-  readonly code = "grading_unavailable" as const;
-  constructor(message = GRADING_UNAVAILABLE_MESSAGE) {
-    super(message);
-    this.name = "GradingUnavailableError";
-  }
-}
-
 export type GeminiUpstreamInfo = {
   upstreamStatus?: number;
   upstreamError?: string | null;
@@ -42,6 +34,28 @@ export type GeminiUpstreamInfo = {
   model?: string;
   retryAfterMs?: number | null;
 };
+
+export class GradingUnavailableError extends Error {
+  readonly code = "grading_unavailable" as const;
+  readonly status: number;
+  readonly upstreamStatus?: number;
+  readonly upstreamError?: string | null;
+  readonly upstreamMessage?: string | null;
+  readonly model?: string;
+  constructor(
+    message = GRADING_UNAVAILABLE_MESSAGE,
+    status = 503,
+    upstream?: GeminiUpstreamInfo,
+  ) {
+    super(message);
+    this.name = "GradingUnavailableError";
+    this.status = status;
+    this.upstreamStatus = upstream?.upstreamStatus ?? status;
+    this.upstreamError = upstream?.upstreamError;
+    this.upstreamMessage = upstream?.upstreamMessage;
+    this.model = upstream?.model;
+  }
+}
 
 export class GradingBusyError extends Error {
   readonly code = "grading_busy" as const;

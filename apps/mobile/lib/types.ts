@@ -23,6 +23,10 @@ export type ScanPayload = {
   official_graded_sample_count?: number;
   entitlement: Entitlement;
   sample_grade?: boolean;
+  /** Optional so TestFlight build 9 keeps parsing. Gemini model id, if Gemini ran. */
+  grading_model?: string | null;
+  /** Optional. True when the grade came from the fallback model. */
+  graded_by_backup?: boolean;
 };
 
 export type ScanDraft = {

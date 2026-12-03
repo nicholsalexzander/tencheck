@@ -20,6 +20,7 @@ export const SCAN_ERROR_CODES = [
   "not_a_card",
   "retake",
   "unavailable",
+  "grading_unavailable",
   "bad_request",
   "prepare_failed",
   "not_found",
@@ -34,6 +35,8 @@ export type ScanErrorCode = (typeof SCAN_ERROR_CODES)[number];
 export const FRIENDLY_PAYLOAD_TOO_LARGE =
   "Those photos are too large to upload. Try again — TenCheck will shrink them on your phone.";
 export const FRIENDLY_GRADING_BUSY = "Grading is busy right now. Try again in a moment.";
+export const FRIENDLY_GRADING_UNAVAILABLE =
+  "Grading isn't available right now. This didn't use a free scan. Try again in a moment.";
 export const FRIENDLY_RETAKE =
   "That photo isn't a clear loose card. Take it out of any sleeve or holder and retake.";
 export const FRIENDLY_BAD_REQUEST =
@@ -68,6 +71,7 @@ export function friendlyMessageForScanCode(
   if (code === "offline") return FRIENDLY_OFFLINE;
   if (code === "network") return FRIENDLY_NETWORK;
   if (code === "unavailable") return FRIENDLY_UNAVAILABLE;
+  if (code === "grading_unavailable") return FRIENDLY_GRADING_UNAVAILABLE;
   if (code === "not_a_card") return notACardUserMessage() || FRIENDLY_RETAKE;
   if (code === "retake") return retakeUserMessage(reasons, undefined, FRIENDLY_RETAKE) || FRIENDLY_RETAKE;
   if (code === "bad_request") return FRIENDLY_BAD_REQUEST;
@@ -139,7 +143,7 @@ export function scanErrorCodeFromHttp(
   const record = recordFromBody(body);
   const explicit = stringField(record, "code") ?? stringField(record, "error");
   if (isScanErrorCode(explicit)) return explicit;
-  if (explicit === "grading_unavailable") return "unavailable";
+  if (explicit === "grading_unavailable") return "grading_unavailable";
   if (explicit === "paywall") return null;
 
   const blob = `${rawText ?? ""} ${stringField(record, "message") ?? ""} ${explicit ?? ""}`.toLowerCase();

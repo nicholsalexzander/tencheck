@@ -57,7 +57,7 @@ export function httpStatusForScanCode(code: ScanErrorCode): number {
   if (code === "payload_too_large") return 413;
   if (code === "timeout") return 504;
   if (code === "grading_busy") return 503;
-  if (code === "unavailable") return 503;
+  if (code === "unavailable" || code === "grading_unavailable") return 503;
   if (code === "not_a_card" || code === "retake") return 422;
   if (code === "offline" || code === "network") return 503;
   if (code === "bad_request") return 400;

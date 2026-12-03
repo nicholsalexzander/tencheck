@@ -1,4 +1,4 @@
-import { scanErrorBody } from "@tencheck/shared";
+import { FRIENDLY_GRADING_UNAVAILABLE, scanErrorBody } from "@tencheck/shared";
 import { NextResponse } from "next/server";
 import { GradingBusyError, GradingUnavailableError } from "@/server/grading";
 import { PayloadTooLargeError, ScanTimeoutError } from "@/server/scan-limits";
@@ -43,7 +43,7 @@ export function scanCatchResponse(err: unknown): NextResponse {
     return jsonError("grading_busy", err.status);
   }
   if (err instanceof GradingUnavailableError) {
-    return jsonError("unavailable", 503, { message: err.message });
+    return jsonError("grading_unavailable", err.status, { message: FRIENDLY_GRADING_UNAVAILABLE });
   }
   return jsonError("internal_error", 500);
 }

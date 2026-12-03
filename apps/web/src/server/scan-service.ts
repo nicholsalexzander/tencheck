@@ -5,6 +5,7 @@ import {
   DISCLAIMER,
   MOCK_PAYMENTS_LABEL,
   PLANS,
+  gradingModelLabel,
   isSampleGrade,
   computeEntitlement,
   computeVerdict,
@@ -31,7 +32,7 @@ import {
 import type { DbHandles } from "./db";
 import { lookupReplicatedScan, replicateScan } from "./scan-store";
 import { recordEvent, recordSandboxPurchase, recordScanCompleted } from "./events";
-import { getGradingProvider } from "./grading/index";
+import { getGradingProvider, type GradingProvider } from "./grading/index";
 import { newId, nowIso } from "./ids";
 import { getPaymentsProvider, type PlanId } from "./payments/index";
 import { receipts, scans, users } from "./schema";
@@ -72,6 +73,10 @@ export type ScanResult = {
   entitlement: ReturnType<typeof computeEntitlement>;
   company_predictions?: GradeEstimate["company_predictions"];
   sample_grade: boolean;
+  /** Gemini model id from model_version. Omitted/null when Gemini was not called. */
+  grading_model?: string | null;
+  /** True when the grade came from GEMINI_FALLBACK_MODEL, not the primary. */
+  graded_by_backup?: boolean;
 };
 
 async function getOrCreateUser(handles: DbHandles, deviceId: string) {
@@ -113,6 +118,7 @@ function toResult(
     ? mapPredictedRange(estimate.grade_range, grader, estimate.confidence)
     : { low: { label: "—" }, high: { label: "—" } };
   const validation = validationFor(grader);
+  const modelLabel = gradingModelLabel(row.modelVersion);
   return {
     id: row.id,
     user_id: row.userId,
@@ -135,6 +141,8 @@ function toResult(
     entitlement,
     company_predictions: estimate.company_predictions,
     sample_grade: isSampleGrade({ modelVersion: row.modelVersion }),
+    grading_model: modelLabel.modelId,
+    graded_by_backup: modelLabel.backup,
   };
 }
 
@@ -180,6 +188,7 @@ export async function createScan(
     scanId?: string;
     grader?: string | null;
   },
+  provider: GradingProvider = getGradingProvider(),
 ): Promise<ScanResult> {
   const user = await getOrCreateUser(handles, input.deviceId);
   const entitlement = await entitlementFor(handles, user.id, user.plan, user.planExpiresAt);
@@ -197,7 +206,7 @@ export async function createScan(
   const scanId = input.scanId ?? newId();
   const grader = resolveGrader(input.grader, user.defaultGrader);
   const identity = gradingCardInput(requested);
-  const graded = await getGradingProvider().grade({
+  const graded = await provider.grade({
     front: input.front,
     back: input.back,
     cardCategory: identity.cardCategory,
@@ -254,6 +263,7 @@ export async function createScan(
     values,
     verdict,
     sampleGrade,
+    modelVersion: graded.modelVersion,
   });
   await fs.writeFile(sharePath, png);
 

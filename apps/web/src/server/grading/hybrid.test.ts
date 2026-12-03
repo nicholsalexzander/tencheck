@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+  DEFAULT_GEMINI_FALLBACK_MODEL,
+  DEFAULT_GEMINI_MODEL,
+  FRIENDLY_GRADING_UNAVAILABLE,
   GRADING_UNAVAILABLE_MESSAGE,
   HYBRID_MODEL_VERSION,
+  HYBRID_PRECHECK_MODEL,
   STUB_MODEL_VERSION,
   cvPrechecks,
+  hybridModelVersion,
   notACardUserMessage,
   retakeUserMessage,
 } from "@tencheck/shared";
@@ -168,6 +173,45 @@ describe("HybridGradingProvider", () => {
     expect(out.estimate.company_predictions?.PSA.engine_status).toBe("graded");
   });
 
+  it("throws grading_unavailable when the fallback returns 400, 404, or 500", async () => {
+    for (const status of [400, 404, 500]) {
+      const provider = new HybridGradingProvider({
+        apiKey: "test-key",
+        model: DEFAULT_GEMINI_MODEL,
+        fallbackModel: DEFAULT_GEMINI_FALLBACK_MODEL,
+        clock: { now: () => Date.now(), sleep: async () => {} },
+        transport: async (_body, model) => {
+          if (model === DEFAULT_GEMINI_MODEL) {
+            return {
+              ok: false,
+              status: 429,
+              json: { error: { status: "RESOURCE_EXHAUSTED", message: "quota" } },
+            };
+          }
+          return {
+            ok: false,
+            status,
+            json: { error: { code: status, message: "upstream", status: "INTERNAL" } },
+          };
+        },
+      });
+      await expect(
+        provider.grade({
+          front: LARGE_FRONT,
+          back: LARGE_BACK,
+          cardCategory: "sports",
+          cardName: "Fallback http error",
+          grader: "PSA",
+        }),
+      ).rejects.toMatchObject({
+        name: "GradingUnavailableError",
+        code: "grading_unavailable",
+        status,
+        message: FRIENDLY_GRADING_UNAVAILABLE,
+      });
+    }
+  });
+
   it("walks a Pokemon TCG 58/42 card and applies the CGC TCG assumption (confidence ~0.837)", async () => {
     const front = syntheticCardPng({ ...LARGE, left: 58, right: 42, top: 52, bottom: 48 });
     const back = syntheticCardPng({
@@ -322,6 +366,8 @@ describe("HybridGradingProvider", () => {
     expect(out.estimate.grade_range).toBeUndefined();
     expect(out.estimate.most_likely).toBeUndefined();
     expect(out.estimate.photo_quality.summary).toBe(retakeUserMessage(["precheck_not_card_like"]));
+    expect(out.modelVersion).toBe(hybridModelVersion(HYBRID_PRECHECK_MODEL));
+    expect(out.modelVersion).not.toContain(DEFAULT_GEMINI_MODEL);
   });
 
   it("retakes when the back photo is missing without inventing a grade", async () => {
@@ -339,6 +385,8 @@ describe("HybridGradingProvider", () => {
     expect(out.estimate.retake_reasons).toEqual(["not_a_card"]);
     expect(out.estimate.grade_range).toBeUndefined();
     expect(out.estimate.most_likely).toBeUndefined();
+    expect(out.modelVersion).toBe(hybridModelVersion(HYBRID_PRECHECK_MODEL));
+    expect(out.modelVersion).not.toContain("gemini");
   });
 
   it("gates the demo stub by env without inventing a production grade", () => {
@@ -582,6 +630,7 @@ describe("HybridGradingProvider", () => {
     expect(out.estimate.subgrades).toBeUndefined();
     expect(out.estimate.photo_quality.summary).toBe(notACardUserMessage());
     expect(out.sampleGrade).toBe(false);
+    expect(out.modelVersion).toBe(`${HYBRID_MODEL_VERSION}:${DEFAULT_GEMINI_MODEL}`);
   });
 
   it("holder or slab gives a retake", async () => {

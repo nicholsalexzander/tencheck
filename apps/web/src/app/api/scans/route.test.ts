@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { SCAN_ROUTE_MAX_DURATION_SECONDS, scanErrorBody } from "@tencheck/shared";
+import {
+  FRIENDLY_GRADING_UNAVAILABLE,
+  SCAN_ROUTE_MAX_DURATION_SECONDS,
+  scanErrorBody,
+} from "@tencheck/shared";
+import { GradingUnavailableError } from "@/server/grading";
 import { ScanTimeoutError } from "@/server/scan-limits";
 import { isAbortOrTimeout, scanCatchResponse } from "@/server/scan-route-errors";
 import { maxDuration, POST } from "./route";
@@ -51,5 +56,15 @@ describe("scans route duration", () => {
     const fromUnknown = scanCatchResponse(new Error("boom"));
     expect(fromUnknown.status).toBe(500);
     await expect(fromUnknown.json()).resolves.toEqual(scanErrorBody("internal_error"));
+
+    for (const status of [400, 404, 500]) {
+      const fromUnavailable = scanCatchResponse(
+        new GradingUnavailableError(FRIENDLY_GRADING_UNAVAILABLE, status),
+      );
+      expect(fromUnavailable.status).toBe(status);
+      await expect(fromUnavailable.json()).resolves.toEqual(
+        scanErrorBody("grading_unavailable", { message: FRIENDLY_GRADING_UNAVAILABLE }),
+      );
+    }
   });
 });

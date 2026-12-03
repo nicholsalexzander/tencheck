@@ -1,5 +1,10 @@
 import React from "react";
-import { DISCLAIMER, SAMPLE_PRICES_LABEL, type VerdictMath } from "@tencheck/shared";
+import {
+  DISCLAIMER,
+  SAMPLE_PRICES_LABEL,
+  gradingModelLabel,
+  type VerdictMath,
+} from "@tencheck/shared";
 import { backCenteringDisplayLabel, shareCardPreviewLabel } from "@/lib/scan-result-ui";
 import { tinyPng } from "./image-meta";
 
@@ -11,6 +16,7 @@ export type ShareCardInput = {
   values: { raw: number; grade9: number; grade10: number };
   verdict: Pick<VerdictMath, "kind" | "label" | "expectedNetUsd">;
   sampleGrade?: boolean;
+  modelVersion?: string | null;
 };
 
 export type ShareCardCopy = {
@@ -21,6 +27,7 @@ export type ShareCardCopy = {
   samplePricesLabel: string;
   disclaimer: string;
   verdictLine: string;
+  modelLine: string | null;
 };
 
 export function shareCardCopy(input: ShareCardInput): ShareCardCopy {
@@ -42,6 +49,12 @@ export function shareCardCopy(input: ShareCardInput): ShareCardCopy {
     input.verdict.expectedNetUsd != null
       ? ` · expected net ${money(input.verdict.expectedNetUsd)}`
       : "";
+  const model = gradingModelLabel(input.modelVersion);
+  const modelLine = model.showLabel && model.modelId
+    ? model.note
+      ? `${model.modelId} · ${model.note}`
+      : model.modelId
+    : null;
   return {
     range,
     confidence,
@@ -50,6 +63,7 @@ export function shareCardCopy(input: ShareCardInput): ShareCardCopy {
     samplePricesLabel: SAMPLE_PRICES_LABEL,
     disclaimer: DISCLAIMER,
     verdictLine: `${input.verdict.label}${net}`,
+    modelLine,
   };
 }
 
@@ -115,6 +129,11 @@ export async function renderShareCardPng(input: ShareCardInput): Promise<Buffer>
           {copy.backCenteringNote ? (
             <div style={{ fontSize: 24, color: "#d4b56a", marginTop: 16, lineHeight: 1.3, maxWidth: 880 }}>
               {copy.backCenteringNote}
+            </div>
+          ) : null}
+          {copy.modelLine ? (
+            <div style={{ fontSize: 20, color: "#6f6a60", marginTop: 14, letterSpacing: 0.4 }}>
+              {copy.modelLine}
             </div>
           ) : null}
         </div>

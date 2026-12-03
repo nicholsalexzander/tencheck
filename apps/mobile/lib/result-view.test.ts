@@ -11,9 +11,14 @@ import {
   viewForScan,
 } from "./result-view";
 import {
+  BACKUP_MODEL_NOTE,
+  DEFAULT_GEMINI_FALLBACK_MODEL,
+  DEFAULT_GEMINI_MODEL,
   GRADE_RULES,
+  HYBRID_PRECHECK_MODEL,
   UNIDENTIFIED_CARD_NAME,
   computeVerdict,
+  hybridModelVersion,
   mapPredictedRange,
   notACardUserMessage,
   unidentifiedSampleValues,
@@ -177,6 +182,50 @@ describe("not_a_card retake UI", () => {
     expect(view.verdict.reason).toMatch(/loose trading card/);
     expect(view.verdict.reason).not.toMatch(/PSA/);
     expect(view.verdict.reason).not.toMatch(/Photo quality is not good enough/);
+  });
+});
+
+describe("grading model labels", () => {
+  it("shows the primary model without a backup note", () => {
+    const view = viewForScan({
+      ...demoScan("PSA"),
+      model_version: hybridModelVersion(DEFAULT_GEMINI_MODEL),
+    });
+    expect(view.gradingModel).toBe(DEFAULT_GEMINI_MODEL);
+    expect(view.gradedByBackup).toBe(false);
+    expect(view.backupModelNote).toBeNull();
+  });
+
+  it("shows a backup note when the fallback model graded", () => {
+    const view = viewForScan({
+      ...demoScan("PSA"),
+      model_version: hybridModelVersion(DEFAULT_GEMINI_FALLBACK_MODEL),
+    });
+    expect(view.gradingModel).toBe(DEFAULT_GEMINI_FALLBACK_MODEL);
+    expect(view.gradedByBackup).toBe(true);
+    expect(view.backupModelNote).toBe(BACKUP_MODEL_NOTE);
+  });
+
+  it("hides the model label for precheck results that never called Gemini", () => {
+    const view = viewForScan({
+      grader: "PSA",
+      estimate: { reshoot_required: true, retake_reasons: ["precheck_not_card_like"] },
+      model_version: hybridModelVersion(HYBRID_PRECHECK_MODEL),
+    });
+    expect(view.gradingModel).toBeNull();
+    expect(view.gradedByBackup).toBe(false);
+    expect(view.backupModelNote).toBeNull();
+  });
+
+  it("uses optional payload fields when present so old builds can ignore them", () => {
+    const view = viewForScan({
+      ...demoScan("PSA"),
+      model_version: hybridModelVersion(DEFAULT_GEMINI_FALLBACK_MODEL),
+      grading_model: DEFAULT_GEMINI_FALLBACK_MODEL,
+      graded_by_backup: true,
+    });
+    expect(view.gradingModel).toBe(DEFAULT_GEMINI_FALLBACK_MODEL);
+    expect(view.gradedByBackup).toBe(true);
   });
 });
 

@@ -2,10 +2,16 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { STUB_MODEL_VERSION, UNIDENTIFIED_CARD_NAME } from "@tencheck/shared";
+import {
+  DEFAULT_GEMINI_FALLBACK_MODEL,
+  DEFAULT_GEMINI_MODEL,
+  FRIENDLY_GRADING_UNAVAILABLE,
+  STUB_MODEL_VERSION,
+  UNIDENTIFIED_CARD_NAME,
+} from "@tencheck/shared";
 import { openDb, type DbHandles } from "./db";
 import { listEvents } from "./events";
-import { GradingUnavailableError } from "./grading";
+import { GradingUnavailableError, HybridGradingProvider } from "./grading";
 import { tinyPng } from "./image-meta";
 import { syntheticCardPng } from "./grading/cv/synthetic";
 import { createMemoryScanStore, type ScanStore } from "./scan-store";
@@ -243,6 +249,54 @@ describe("scan API integration", () => {
     expect(result.verdict.fee.tier?.feeUsd).toBeGreaterThan(0);
     expect(result.validation).toBe("unvalidated");
     expect(result.official_graded_sample_count).toBeLessThan(30);
+  });
+
+  it("does not count fallback 400/404/500 failures toward the 3 free scans", async () => {
+    const db = setup();
+    for (const status of [400, 404, 500]) {
+      const provider = new HybridGradingProvider({
+        apiKey: "test-key",
+        model: DEFAULT_GEMINI_MODEL,
+        fallbackModel: DEFAULT_GEMINI_FALLBACK_MODEL,
+        clock: { now: () => Date.now(), sleep: async () => {} },
+        transport: async (_body, model) => {
+          if (model === DEFAULT_GEMINI_MODEL) {
+            return {
+              ok: false,
+              status: 429,
+              json: { error: { status: "RESOURCE_EXHAUSTED", message: "quota" } },
+            };
+          }
+          return {
+            ok: false,
+            status,
+            json: { error: { code: status, message: "upstream", status: "INTERNAL" } },
+          };
+        },
+      });
+      await expect(
+        createScan(
+          db,
+          {
+            deviceId: "device-fallback-http",
+            cardId: "gengar-fossil-holo",
+            front: realCardPng(),
+            back: realCardPng("back"),
+          },
+          provider,
+        ),
+      ).rejects.toMatchObject({
+        name: "GradingUnavailableError",
+        status,
+        message: FRIENDLY_GRADING_UNAVAILABLE,
+      });
+      const me = await getMe(db, "device-fallback-http");
+      expect(me.entitlement.scansUsed).toBe(0);
+      expect(me.entitlement.scansRemaining).toBe(3);
+      expect(me.entitlement.canScan).toBe(true);
+    }
+    const events = await listEvents(db.db, 50);
+    expect(events.map((e) => e.event_name)).not.toContain("scan_completed");
   });
 
   it("does not write photos or scan_started when grading is unavailable", async () => {

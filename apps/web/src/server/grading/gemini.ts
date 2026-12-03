@@ -1,6 +1,7 @@
 import {
   DEFAULT_GEMINI_FALLBACK_MODEL,
   DEFAULT_GEMINI_MODEL,
+  FRIENDLY_GRADING_UNAVAILABLE,
   GEMINI_TIMEOUT_MS,
   GRADE_RULES,
   hasGradeLikeOutput,
@@ -10,7 +11,7 @@ import {
   type SurfaceItem,
 } from "@tencheck/shared";
 import { recordGeminiAttempt, sanitizeGeminiLogText } from "../scan-request-log";
-import { GradingBusyError, type GeminiUpstreamInfo } from "./provider";
+import { GradingBusyError, GradingUnavailableError, type GeminiUpstreamInfo } from "./provider";
 import { z } from "zod";
 import type { RegionCrop } from "./cv/card-vision";
 
@@ -239,6 +240,16 @@ export function isRetryableGeminiBusy(status?: number, rpcStatus?: string | null
   return rpc === "UNAVAILABLE" || rpc === "RESOURCE_EXHAUSTED";
 }
 
+/**
+ * Free-tier quota is per model. 429/RESOURCE_EXHAUSTED on the primary should
+ * skip remaining primary retries and go to the fallback immediately.
+ */
+export function isGeminiQuotaBusy(status?: number, rpcStatus?: string | null): boolean {
+  if (status === 400 || status === 401 || status === 403) return false;
+  if (status === 429) return true;
+  return rpcStatus?.trim().toUpperCase() === "RESOURCE_EXHAUSTED";
+}
+
 export function jitteredBackoffMs(retryIndex: number, random: () => number = Math.random): number {
   const exp = Math.min(GEMINI_BACKOFF_MAX_MS, GEMINI_BACKOFF_BASE_MS * 2 ** retryIndex);
   return Math.round(exp * (0.5 + random()));
@@ -279,10 +290,12 @@ export function geminiRetryWaitMs(input: {
   retryIndex: number;
   remainingMs: number;
   minAttemptMs: number;
+  /** Extra budget to leave after this wait (e.g. one fallback attempt). */
+  reserveMs?: number;
   retryAfterMs?: number | null;
   random?: () => number;
 }): number | null {
-  const maxWait = input.remainingMs - input.minAttemptMs;
+  const maxWait = input.remainingMs - input.minAttemptMs - (input.reserveMs ?? 0);
   if (maxWait <= 0) return null;
   const desired =
     input.retryAfterMs != null && input.retryAfterMs > 0
@@ -541,15 +554,16 @@ export async function requestGeminiFindings(input: {
   const { cropIds, body } = geminiFindingsBody(input.cardName, input.crops);
 
   const remaining = () => budgetMs - (clock.now() - startedAt);
+  const fallbackReserveMs = fallbackModel ? minAttemptMs : 0;
 
-  const runAttempt = (currentModel: string) =>
+  const runAttempt = (currentModel: string, reserveMs = 0) =>
     requestGeminiFindingsOnce({
       body,
       cropIds,
       key: input.key,
       model: currentModel,
       transport,
-      timeoutMs: Math.max(1, remaining()),
+      timeoutMs: Math.max(1, remaining() - reserveMs),
     });
 
   const runWithRetries = async (currentModel: string, retries: number): Promise<GeminiCallResult> => {
@@ -560,18 +574,23 @@ export async function requestGeminiFindings(input: {
           retryIndex: attempt - 1,
           remainingMs: remaining(),
           minAttemptMs,
+          reserveMs: fallbackReserveMs,
           retryAfterMs: lastBusy?.retryAfterMs,
           random: input.random,
         });
         if (wait == null) break;
         await clock.sleep(wait);
       }
-      if (remaining() < minAttemptMs) break;
+      const reserve = attempt === 0 ? 0 : fallbackReserveMs;
+      if (remaining() - reserve < minAttemptMs) break;
       try {
-        return await runAttempt(currentModel);
+        return await runAttempt(currentModel, reserve);
       } catch (err) {
         if (err instanceof GradingBusyError) {
           lastBusy = err;
+          if (fallbackModel && isGeminiQuotaBusy(err.upstreamStatus, err.upstreamError)) {
+            break;
+          }
           continue;
         }
         throw err;
@@ -586,8 +605,25 @@ export async function requestGeminiFindings(input: {
   } catch (err) {
     if (!(err instanceof GradingBusyError) || !fallbackModel) throw err;
     if (remaining() < minAttemptMs) throw err;
-    return await runAttempt(fallbackModel);
+    const fallback = await runAttempt(fallbackModel, 0);
+    const unavailable = unavailableFromFallback(fallback);
+    if (unavailable) throw unavailable;
+    return fallback;
   }
+}
+
+function unavailableFromFallback(result: GeminiCallResult): GradingUnavailableError | null {
+  if (result.ok) return null;
+  const status = result.upstreamStatus;
+  if (status == null) return null;
+  if (isRetryableGeminiBusy(status, result.upstreamError)) return null;
+  if (geminiHttpKind(status) !== "error") return null;
+  return new GradingUnavailableError(FRIENDLY_GRADING_UNAVAILABLE, status, {
+    upstreamStatus: status,
+    upstreamError: result.upstreamError,
+    upstreamMessage: result.upstreamMessage,
+    model: result.model,
+  });
 }
 
 const CORNER_POS: Record<string, CornerFinding["position"]> = {

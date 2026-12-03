@@ -172,6 +172,12 @@ export default function ResultScreen() {
                   <Text style={styles.range}>{shown.range}</Text>
                 </Reveal>
                 <Text style={styles.rangeCaption}>{shown.rangeCaption}</Text>
+                {shown.gradingModel ? (
+                  <Text style={styles.modelNote}>
+                    {shown.gradingModel}
+                    {shown.backupModelNote ? ` · ${shown.backupModelNote}` : ""}
+                  </Text>
+                ) : null}
                 {shown.confidence != null ? <ConfidenceMeter value={shown.confidence} /> : null}
               </View>
             </View>
@@ -303,6 +309,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   rangeCaption: { ...type.caption, marginBottom: 6 },
+  modelNote: { ...type.caption, color: color.faint, marginBottom: 4, fontSize: 11 },
   unvalidated: {
     marginTop: 8,
     paddingVertical: 8,
