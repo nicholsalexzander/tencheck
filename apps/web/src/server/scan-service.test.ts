@@ -8,7 +8,16 @@ import { listEvents } from "./events";
 import { GradingUnavailableError } from "./grading";
 import { tinyPng } from "./image-meta";
 import { syntheticCardPng } from "./grading/cv/synthetic";
-import { createScan, getMe, PaywallError, purchasePlan, setDefaultGrader } from "./scan-service";
+import { createMemoryScanStore, type ScanStore } from "./scan-store";
+import {
+  createScan,
+  getMe,
+  getScan,
+  NotFoundError,
+  PaywallError,
+  purchasePlan,
+  setDefaultGrader,
+} from "./scan-service";
 
 const CARD_MM = { w: 63.5, h: 88.9 };
 const CARD_H = 1760;
@@ -243,5 +252,68 @@ describe("scan API integration", () => {
       if (prev.prov) process.env.GRADING_PROVIDER = prev.prov;
       else delete process.env.GRADING_PROVIDER;
     }
+  });
+});
+
+describe("scan lookup across storage instances", () => {
+  const opened: { db: DbHandles; dir: string }[] = [];
+
+  function openInstance(scanStore?: ScanStore) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tencheck-"));
+    const db = openDb(path.join(dir, "t.sqlite"), scanStore ? { scanStore } : undefined);
+    opened.push({ db, dir });
+    return db;
+  }
+
+  afterEach(() => {
+    for (const item of opened) {
+      item.db.sqlite.close();
+      fs.rmSync(item.dir, { recursive: true, force: true });
+    }
+    opened.length = 0;
+  });
+
+  it("returns Scan not found from a fresh sqlite instance (the Vercel 404)", async () => {
+    const writer = openInstance();
+    const reader = openInstance();
+    const created = await createScan(writer, {
+      deviceId: "device-isolate",
+      cardId: "gengar-fossil-holo",
+      front: tinyPng(48, 68, 140),
+      back: tinyPng(48, 68, 100),
+    });
+    await expect(getScan(writer, created.id, "device-isolate")).resolves.toMatchObject({ id: created.id });
+    await expect(getScan(reader, created.id, "device-isolate")).rejects.toBeInstanceOf(NotFoundError);
+    await expect(getScan(reader, created.id, "device-isolate")).rejects.toThrow("Scan not found");
+  });
+
+  it("finds a scan on a fresh sqlite instance when they share a replica store", async () => {
+    const replica = createMemoryScanStore();
+    const writer = openInstance(replica);
+    const reader = openInstance(replica);
+    const created = await createScan(writer, {
+      deviceId: "device-shared",
+      cardId: "gengar-fossil-holo",
+      front: tinyPng(48, 68, 140),
+      back: tinyPng(48, 68, 100),
+    });
+    const fetched = await getScan(reader, created.id, "device-shared");
+    expect(fetched.id).toBe(created.id);
+    expect(fetched.grade).toEqual(created.grade);
+    expect(fetched.estimate.schema_version).toBe(created.estimate.schema_version);
+    expect(fetched.model_version).toBe(created.model_version);
+  });
+
+  it("still 404s on a replica hit when the device id does not match", async () => {
+    const replica = createMemoryScanStore();
+    const writer = openInstance(replica);
+    const reader = openInstance(replica);
+    const created = await createScan(writer, {
+      deviceId: "device-owner",
+      cardId: "gengar-fossil-holo",
+      front: tinyPng(48, 68, 140),
+      back: tinyPng(48, 68, 100),
+    });
+    await expect(getScan(reader, created.id, "device-other")).rejects.toBeInstanceOf(NotFoundError);
   });
 });
