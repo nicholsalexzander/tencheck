@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@tencheck/shared": "workspace:*",
+    "@vercel/functions": "^3.12.1",
     "better-sqlite3": "^11.10.0",
     "drizzle-orm": "^0.44.7",
     "jpeg-js": "^0.4.4",
