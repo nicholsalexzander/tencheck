@@ -1,6 +1,6 @@
 "use client";
 
-import { CAPTURE_TIPS, SAMPLE_CARDS, SAMPLE_PRICES_LABEL } from "@tencheck/shared";
+import { CAPTURE_TIPS, SAMPLE_CARDS, SAMPLE_PRICES_LABEL, mapScanFailure } from "@tencheck/shared";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { deviceHeaders } from "@/lib/device-id";
@@ -46,13 +46,13 @@ export default function ScanPage() {
       if (back) form.set("back", back);
       if (started.scan_id) form.set("scanId", started.scan_id);
       const res = await fetch("/api/scans", { method: "POST", headers: deviceHeaders(), body: form });
-      const json = (await res.json()) as { id?: string; error?: string };
+      const json = (await res.json()) as { id?: string; error?: string; code?: string; message?: string };
       if (res.status === 402) {
         router.push("/paywall");
         return;
       }
       if (!res.ok || !json.id) {
-        setError(json.error ?? "Scan failed");
+        setError(mapScanFailure({ status: res.status, body: json }).message);
         return;
       }
       router.push(`/scan/${json.id}`);

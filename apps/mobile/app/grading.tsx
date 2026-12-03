@@ -10,8 +10,9 @@ import Animated, {
 } from "react-native-reanimated";
 import { Aurora } from "../components/Aurora";
 import { ErrorCard, PreviewChip, Screen } from "../components/ui";
-import { SAMPLE_CARD } from "../lib/fixtures";
+import { SAMPLE_CARD, SAMPLE_CARD_BACK } from "../lib/fixtures";
 import { PaywallNeededError, errorMessage, getScanDraft, isPreviewMode, runScan } from "../lib/scan";
+import { scanPhotoSources } from "../lib/scan-photos";
 import { useShotMode } from "../lib/shot";
 import { tapSuccess } from "../lib/haptics";
 import { color, fontFamily, radius } from "../lib/theme";
@@ -21,6 +22,11 @@ const STEPS = ["Centering", "Corners", "Edges", "Surface"] as const;
 export default function GradingScreen() {
   const router = useRouter();
   const shot = useShotMode();
+  const draft = getScanDraft();
+  const photos = scanPhotoSources(
+    { frontUri: draft?.frontUri, backUri: draft?.backUri, shot },
+    { front: SAMPLE_CARD, back: SAMPLE_CARD_BACK },
+  );
   const [step, setStep] = useState(shot ? 2 : 0);
   const [error, setError] = useState<string | null>(null);
   const scanY = useSharedValue(0);
@@ -83,7 +89,14 @@ export default function GradingScreen() {
         <Text style={styles.kicker}>{isPreviewMode() || shot ? "Preview mode" : "Grading"}</Text>
         <Text style={styles.title}>Reading the card</Text>
         <View style={styles.stage}>
-          <Image source={SAMPLE_CARD} style={styles.card} resizeMode="cover" />
+          {photos.front ? (
+            <Image source={photos.front} style={styles.card} resizeMode="cover" />
+          ) : (
+            <View style={styles.card} />
+          )}
+          {photos.back ? (
+            <Image source={photos.back} style={styles.backThumb} resizeMode="cover" />
+          ) : null}
           <Animated.View style={[styles.line, lineStyle]} />
         </View>
         <View style={styles.steps}>
@@ -135,6 +148,16 @@ const styles = StyleSheet.create({
     borderColor: color.border,
   },
   card: { width: "100%", height: "100%", opacity: 0.85 },
+  backThumb: {
+    position: "absolute",
+    right: 12,
+    bottom: 12,
+    width: 64,
+    height: 90,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.35)",
+  },
   line: {
     position: "absolute",
     left: 0,

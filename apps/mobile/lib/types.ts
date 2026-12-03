@@ -29,6 +29,10 @@ export type ScanDraft = {
   cardId: string;
   frontUri: string;
   backUri: string | null;
+  frontWidth?: number;
+  frontHeight?: number;
+  backWidth?: number;
+  backHeight?: number;
   /** Per-scan override. When omitted, the persisted default grader is used. */
   grader?: GraderId;
 };

@@ -19,7 +19,18 @@ const RAW_NETWORK_SNIPPETS = [
   "fetch failed",
 ];
 
-export type FriendlyErrorCode = "offline" | "timeout" | "network" | "http" | "unknown";
+export type FriendlyErrorCode =
+  | "offline"
+  | "timeout"
+  | "network"
+  | "http"
+  | "payload_too_large"
+  | "grading_busy"
+  | "not_a_card"
+  | "retake"
+  | "unavailable"
+  | "bad_request"
+  | "unknown";
 
 export type FriendlyErrorShape = {
   code: FriendlyErrorCode;

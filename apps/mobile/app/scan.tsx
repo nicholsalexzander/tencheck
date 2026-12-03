@@ -28,8 +28,12 @@ import { SAMPLE_CARD, SAMPLE_CARD_BACK } from "../lib/fixtures";
 import { tapMedium, tapSuccess } from "../lib/haptics";
 import { useNightvaultInsets } from "../lib/insets";
 import { getDefaultGrader, setScanDraft } from "../lib/scan";
+import { capturePreviewSource, shouldUseBundledSampleShutter } from "../lib/scan-photos";
 import { useShotMode } from "../lib/shot";
 import { CARD_ASPECT, color, fontFamily } from "../lib/theme";
+
+/** Sample-price catalog row until live card identification exists. Not the user's card. */
+const SAMPLE_PRICE_CARD_ID = "charizard-base-holo";
 
 const GUIDES = ["centering", "corners", "edges", "surface"] as const;
 const GUIDE_TIPS: Record<(typeof GUIDES)[number], string> = {
@@ -52,6 +56,11 @@ export default function ScanScreen() {
   const [guideIndex, setGuideIndex] = useState(0);
   const [grader, setGrader] = useState<GraderId>("PSA");
   const [showGrader, setShowGrader] = useState(false);
+  const sizesRef = useRef<Record<string, { width: number; height: number }>>({});
+
+  function rememberSize(uri: string, width?: number | null, height?: number | null) {
+    if (width && height) sizesRef.current[uri] = { width, height };
+  }
 
   useEffect(() => {
     void getDefaultGrader().then(setGrader);
@@ -69,21 +78,23 @@ export default function ScanScreen() {
     return () => clearInterval(id);
   }, [shot]);
 
-  const liveCamera = permission?.granted && Platform.OS !== "web" && !shot && !reviewUri;
-  const mockSource = side === "front" ? SAMPLE_CARD : SAMPLE_CARD_BACK;
+  const liveCamera = Boolean(permission?.granted) && Platform.OS !== "web" && !shot && !reviewUri;
   const guide = GUIDES[guideIndex] ?? "corners";
   const glareTip = GUIDE_TIPS[guide] ?? GUIDE_TIPS.surface;
 
   async function capture() {
     await tapMedium();
-    if (!liveCamera) {
+    if (shouldUseBundledSampleShutter({ shot, liveCamera })) {
       const src = Image.resolveAssetSource(side === "front" ? SAMPLE_CARD : SAMPLE_CARD_BACK);
       if (!src?.uri) return;
+      rememberSize(src.uri, src.width, src.height);
       setCap((s) => reviewCapturedPhoto(s, src.uri));
       return;
     }
+    if (!liveCamera) return;
     const shotPic = await camera.current?.takePictureAsync({ quality: 0.85 });
     if (!shotPic?.uri) return;
+    rememberSize(shotPic.uri, shotPic.width, shotPic.height);
     setCap((s) => reviewCapturedPhoto(s, shotPic.uri));
   }
 
@@ -99,7 +110,9 @@ export default function ScanScreen() {
       allowsMultipleSelection: false,
     });
     if (result.canceled || !result.assets[0]) return;
-    setCap((s) => reviewCapturedPhoto(s, result.assets[0]!.uri));
+    const asset = result.assets[0];
+    rememberSize(asset.uri, asset.width, asset.height);
+    setCap((s) => reviewCapturedPhoto(s, asset.uri));
   }
 
   function confirm() {
@@ -107,17 +120,28 @@ export default function ScanScreen() {
     const result = confirmCapturedPhoto(cap);
     setCap(result.state);
     if (!result.draft) return;
+    const front = result.draft.frontUri;
+    const back = result.draft.backUri;
     setScanDraft({
-      cardId: "charizard-base-holo",
-      frontUri: result.draft.frontUri,
-      backUri: result.draft.backUri,
+      cardId: SAMPLE_PRICE_CARD_ID,
+      frontUri: front,
+      backUri: back,
+      frontWidth: sizesRef.current[front]?.width,
+      frontHeight: sizesRef.current[front]?.height,
+      backWidth: sizesRef.current[back]?.width,
+      backHeight: sizesRef.current[back]?.height,
       grader,
     });
     router.replace("/grading");
   }
 
   const displayUri = reviewUri ?? (side === "front" ? frontUri : backUri);
-  const frameImage = displayUri ? { uri: displayUri } : mockSource;
+  const frameImage = capturePreviewSource({
+    displayUri,
+    shot,
+    side,
+    sample: { front: SAMPLE_CARD, back: SAMPLE_CARD_BACK },
+  });
 
   const topPad = insets.top;
   const bottomPad = insets.bottom;
@@ -174,7 +198,7 @@ export default function ScanScreen() {
 
       <View style={styles.stage} pointerEvents="none">
         <CardFrame width={frameWidth} guides={shot ? "all" : guide}>
-          {liveCamera ? null : (
+          {liveCamera || !frameImage ? null : (
             <View style={styles.cardPad}>
               <Image source={frameImage} style={styles.cardImg} resizeMode="cover" />
             </View>

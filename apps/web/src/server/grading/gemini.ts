@@ -1,5 +1,6 @@
 import {
   DEFAULT_GEMINI_MODEL,
+  GEMINI_TIMEOUT_MS,
   GRADE_RULES,
   hasGradeLikeOutput,
   type CornerFinding,
@@ -7,6 +8,7 @@ import {
   type GradeFindings,
   type SurfaceItem,
 } from "@tencheck/shared";
+import { GradingBusyError } from "./provider";
 import { z } from "zod";
 import type { RegionCrop } from "./cv/card-vision";
 
@@ -167,10 +169,21 @@ export type GeminiCallResult =
       model: string;
     };
 
-export type GeminiTransport = (body: unknown, model: string, key: string) => Promise<{
+export type GeminiTransport = (
+  body: unknown,
+  model: string,
+  key: string,
+) => Promise<{
   ok: boolean;
   json: unknown;
+  status?: number;
 }>;
+
+export function geminiHttpKind(status: number): "ok" | "busy" | "error" {
+  if (status === 429 || status === 503) return "busy";
+  if (status >= 200 && status < 300) return "ok";
+  return "error";
+}
 
 const GEMINI_URL = (model: string) =>
   `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
@@ -179,17 +192,24 @@ export async function defaultGeminiTransport(
   body: unknown,
   model: string,
   key: string,
-): Promise<{ ok: boolean; json: unknown }> {
-  const response = await fetch(GEMINI_URL(model), {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "x-goog-api-key": key,
-    },
-    body: JSON.stringify(body),
-  });
-  const json: unknown = await response.json().catch(() => null);
-  return { ok: response.ok, json };
+): Promise<{ ok: boolean; json: unknown; status: number }> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
+  try {
+    const response = await fetch(GEMINI_URL(model), {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-goog-api-key": key,
+      },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+    const json: unknown = await response.json().catch(() => null);
+    return { ok: response.ok, json, status: response.status };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function extractText(payload: unknown): { text: string; prompt: number; completion: number } {
@@ -301,7 +321,10 @@ export async function requestGeminiFindings(input: {
     },
   };
   const transport = input.transport ?? defaultGeminiTransport;
-  const { ok, json } = await transport(body, model, input.key);
+  const { ok, json, status } = await transport(body, model, input.key);
+  if (status != null && geminiHttpKind(status) === "busy") {
+    throw new GradingBusyError(status);
+  }
   const extracted = extractText(json);
   if (!ok || !extracted.text) {
     return {

@@ -1,11 +1,25 @@
-import { SAMPLE_CARDS } from "@tencheck/shared";
+import { SAMPLE_CARDS, scanErrorBody } from "@tencheck/shared";
 import { NextResponse } from "next/server";
 import { getDb } from "@/server/db";
 import { deviceIdFrom } from "@/server/device";
-import { GradingUnavailableError } from "@/server/grading";
+import { GradingBusyError, GradingUnavailableError } from "@/server/grading";
+import { PayloadTooLargeError, filesPayloadTooLarge, requestPayloadTooLarge } from "@/server/scan-limits";
 import { createScan, PaywallError, startScanJob } from "@/server/scan-service";
 
 export const runtime = "nodejs";
+
+function jsonError(code: Parameters<typeof scanErrorBody>[0], status: number, extra?: { message?: string }) {
+  return NextResponse.json(scanErrorBody(code, extra), { status });
+}
+
+function isAbortOrTimeout(err: unknown): boolean {
+  if (typeof DOMException !== "undefined" && err instanceof DOMException && err.name === "AbortError") {
+    return true;
+  }
+  if (err instanceof Error && (err.name === "AbortError" || err.name === "TimeoutError")) return true;
+  const message = err instanceof Error ? err.message : "";
+  return /timeout|timed out|aborted/i.test(message);
+}
 
 export async function GET() {
   return NextResponse.json({
@@ -15,6 +29,10 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  if (requestPayloadTooLarge(request.headers)) {
+    return jsonError("payload_too_large", 413);
+  }
+
   const deviceId = deviceIdFrom(request);
   const contentType = request.headers.get("content-type") ?? "";
 
@@ -43,10 +61,13 @@ export async function POST(request: Request) {
     const frontFile = form.get("front");
     const backFile = form.get("back");
     if (!cardId || !(frontFile instanceof File)) {
-      return NextResponse.json({ error: "front image and cardId are required" }, { status: 400 });
+      return jsonError("bad_request", 400);
     }
     const front = Buffer.from(await frontFile.arrayBuffer());
     const back = backFile instanceof File ? Buffer.from(await backFile.arrayBuffer()) : null;
+    if (filesPayloadTooLarge([front.byteLength, back?.byteLength ?? 0])) {
+      throw new PayloadTooLargeError();
+    }
     const result = await createScan(getDb(), { deviceId, cardId, front, back, scanId, grader });
     return NextResponse.json(result);
   } catch (err) {
@@ -60,10 +81,18 @@ export async function POST(request: Request) {
         { status: 402 },
       );
     }
-    if (err instanceof GradingUnavailableError) {
-      return NextResponse.json({ error: "grading_unavailable", message: err.message }, { status: 503 });
+    if (err instanceof PayloadTooLargeError) {
+      return jsonError("payload_too_large", 413);
     }
-    const message = err instanceof Error ? err.message : "Scan failed";
-    return NextResponse.json({ error: message }, { status: 400 });
+    if (isAbortOrTimeout(err)) {
+      return jsonError("timeout", 504);
+    }
+    if (err instanceof GradingBusyError) {
+      return jsonError("grading_busy", err.status);
+    }
+    if (err instanceof GradingUnavailableError) {
+      return jsonError("unavailable", 503, { message: err.message });
+    }
+    return jsonError("bad_request", 400);
   }
 }

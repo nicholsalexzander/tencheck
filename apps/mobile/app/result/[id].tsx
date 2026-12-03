@@ -9,7 +9,8 @@ import { Reveal } from "../../components/motion";
 import { GraderPicker } from "../../components/GraderPicker";
 import { BackRow, Button, Disclaimer, ErrorCard, PreviewChip, Screen, TextLink } from "../../components/ui";
 import { VerdictBanner } from "../../components/VerdictBanner";
-import { DEMO_SCAN_ID, artForCardName, demoScan, demoScanById } from "../../lib/fixtures";
+import { DEMO_SCAN_ID, SAMPLE_CARD, SAMPLE_CARD_BACK, demoScan, demoScanById } from "../../lib/fixtures";
+import { scanPhotoSources } from "../../lib/scan-photos";
 import { errorMessage } from "../../lib/api";
 import { tapSuccess } from "../../lib/haptics";
 import { formatMoney } from "../../lib/ids";
@@ -79,6 +80,15 @@ export default function ResultScreen() {
   const shown = view;
   const preview = scan.preview || isPreviewMode() || shot;
   const sub = scan.estimate.subgrades;
+  const photos = scanPhotoSources(
+    {
+      frontUri: scan.front_uri,
+      backUri: scan.back_uri,
+      shot,
+      demo: Boolean(demoScanById(String(id))),
+    },
+    { front: SAMPLE_CARD, back: SAMPLE_CARD_BACK },
+  );
 
   async function share() {
     await markShared(scan.id);
@@ -137,11 +147,14 @@ export default function ResultScreen() {
 
           <Glass style={styles.heroCard} padded={false}>
             <View style={styles.heroInner}>
-              <Image
-                source={scan.front_uri ? { uri: scan.front_uri } : artForCardName(scan.card.cardName)}
-                style={styles.heroArt}
-                resizeMode="cover"
-              />
+              {photos.front ? (
+                <Image source={photos.front} style={styles.heroArt} resizeMode="cover" />
+              ) : (
+                <View style={styles.heroArt} />
+              )}
+              {photos.back ? (
+                <Image source={photos.back} style={styles.heroArtBack} resizeMode="cover" />
+              ) : null}
               <View style={{ flex: 1 }}>
                 <Text style={styles.predicted}>Predicted grade</Text>
                 <Reveal freeze={shot}>
@@ -252,6 +265,15 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     transform: [{ rotate: "-3deg" }],
     backgroundColor: color.bg2,
+  },
+  heroArtBack: {
+    width: 52,
+    height: 73,
+    borderRadius: 8,
+    marginLeft: -18,
+    backgroundColor: color.bg2,
+    borderWidth: 1,
+    borderColor: color.stroke,
   },
   predicted: { ...type.overline, fontSize: 10.5 },
   range: {
