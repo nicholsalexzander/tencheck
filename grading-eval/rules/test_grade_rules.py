@@ -451,7 +451,20 @@ class CvPrecheck(unittest.TestCase):
         self.assertEqual(reasons["holder_plastic"], "precheck_holder")
         self.assertEqual(sec["checks"][1]["threshold"], 0.06)
         self.assertEqual(sec["checks"][1]["direction"], "greater_than")
-        self.assertEqual(sec["checks"][2]["threshold"], 2)
+        ht = sec["checks"][2]["threshold"]
+        self.assertIsInstance(ht, dict)
+        self.assertEqual(ht["min_signals"], 2)
+        self.assertEqual(ht["require_outer_or_label"], 1)
+        self.assertEqual(ht["inner_peak_abs_frac"], 0.01)
+        self.assertEqual(ht["gap_frac_min"], 0.018)
+        self.assertEqual(ht["gap_frac_max"], 0.25)
+        self.assertEqual(ht["gap_std_max_frac"], 0.04)
+        self.assertEqual(ht["min_sides"], 3)
+        self.assertEqual(ht["band_print_energy_max"], 12.0)
+        self.assertEqual(ht["band_colorfulness_max"], 15.0)
+        self.assertEqual(ht["peak_grad_min"], 4.0)
+        self.assertIn("outside the fitted card", sec["checks"][2]["measurement"].lower())
+        self.assertIn("require_outer_or_label", sec["checks"][2]["fail_if"])
         self.assertEqual(sec["missing_block"]["reason_id"], "precheck_missing")
         self.assertEqual(sec["missing_block"]["behavior"], "fail_closed")
         for c in sec["checks"] + [sec["missing_block"]]:
@@ -512,6 +525,16 @@ class CvPrecheck(unittest.TestCase):
         }
         for grader in ("psa", "cgc", "sgc"):
             self.assertEqual(G(grader, f)["status"], "graded")
+
+    def test_double_outline_plus_specular_does_not_fail(self):
+        # require_outer_or_label: these two signals alone must not fail a loose card.
+        f = clean()
+        f["precheck"]["holder_plastic"] = {
+            "rigid_outer_edge": False, "double_outline": True,
+            "edge_specular_bands": True, "slab_label": False, "signal_count": 2,
+        }
+        for grader in ("psa", "cgc", "sgc"):
+            self.assertEqual(G(grader, f)["status"], "graded", G(grader, f))
 
     def test_screen_boundary_0_06_passes(self):
         f = clean()

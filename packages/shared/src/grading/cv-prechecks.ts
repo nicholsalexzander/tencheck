@@ -206,10 +206,14 @@ export function screenMoireFails(m: Record<string, unknown>, check: CvPrecheckCh
 }
 
 export function holderPlasticFails(m: Record<string, unknown>, check: CvPrecheckCheck): boolean {
-  const threshold = typeof check.threshold === "number" ? check.threshold : 2;
+  const t = isRecord(check.threshold) ? check.threshold : {};
+  const minSignals = Math.trunc(Number(t.min_signals ?? 2));
+  const requireOuterOrLabel = Number(t.require_outer_or_label ?? 1) !== 0;
   const count = m.signal_count;
   const n = typeof count === "number" && Number.isFinite(count) ? Math.trunc(count) : 0;
-  return n >= threshold;
+  if (n < minSignals) return false;
+  if (requireOuterOrLabel && !(m.rigid_outer_edge || m.slab_label)) return false;
+  return true;
 }
 
 const TESTERS: Record<string, (m: Record<string, unknown>, check: CvPrecheckCheck) => boolean> = {

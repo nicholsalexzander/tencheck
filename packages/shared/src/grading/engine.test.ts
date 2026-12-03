@@ -1227,6 +1227,19 @@ describe("CV pre-checks first", () => {
     };
     expect(G("psa", glare).status).toBe("graded");
 
+    const outlinePlusSpecular = clean();
+    outlinePlusSpecular.precheck = {
+      ...PASSING_PRECHECK,
+      holder_plastic: {
+        rigid_outer_edge: false,
+        double_outline: true,
+        edge_specular_bands: true,
+        slab_label: false,
+        signal_count: 2,
+      },
+    };
+    expect(G("psa", outlinePlusSpecular).status).toBe("graded");
+
     const edge = clean();
     edge.precheck = { ...PASSING_PRECHECK, screen_moire: { grid_score: 0.06 } };
     expect(G("psa", edge).status).toBe("graded");

@@ -76,27 +76,38 @@ describe("CV pre-check measurements on fixtures", () => {
     const falseRejects = rows.filter((r) => !r.pass).length;
     const triad = inspectOk("reject_screen");
     const grid = inspectOk("reject_screen_grid");
+    const holder = inspectOk("reject_holder");
     const screenRows = [
       {
+        ...rowFor("reject_screen", triad.precheck),
         fixture: "reject_screen (subpixel triad)",
-        grid_score: triad.precheck.screen_moire.grid_score,
         triad: subpixelTriadScore(triad),
         fail: triad.precheck.screen_moire.grid_score > 0.06,
       },
       {
+        ...rowFor("reject_screen_grid", grid.precheck),
         fixture: "reject_screen_grid (2d sinusoid)",
-        grid_score: grid.precheck.screen_moire.grid_score,
         triad: subpixelTriadScore(grid),
         fail: grid.precheck.screen_moire.grid_score > 0.06,
       },
     ];
     console.log("cv_prechecks calibration (must_not_reject)", rows);
     console.log("cv_prechecks calibration (screen)", screenRows);
+    console.log("cv_prechecks calibration (holder)", rowFor("reject_holder", holder.precheck));
     console.log(`false-reject rate: ${falseRejects} of ${MUST_NOT_REJECT_VARIANTS.length}`);
     expect(MUST_NOT_REJECT_VARIANTS).toHaveLength(7);
     expect(falseRejects).toBe(0);
+    for (const r of rows) {
+      expect(r.signal_count, r.fixture).toBe(0);
+      expect(r.signals, r.fixture).toBe("none");
+    }
+    expect(holder.precheck.holder_plastic.rigid_outer_edge).toBe(true);
+    expect(holder.precheck.holder_plastic.edge_specular_bands).toBe(true);
+    expect(holder.precheck.holder_plastic.signal_count).toBeGreaterThanOrEqual(2);
+    expect(firstFailingReason(holder.precheck, { cv_prechecks: cvPrechecks() })).toBe("precheck_holder");
     expect(grid.precheck.screen_moire.grid_score).toBeGreaterThan(0.06);
     expect(firstFailingReason(grid.precheck, { cv_prechecks: cvPrechecks() })).toBe("precheck_screen");
+    expect(firstFailingReason(triad.precheck, { cv_prechecks: cvPrechecks() })).toBe("precheck_screen");
     for (const c of cvPrechecks().checks) {
       expect(c.user_message).not.toMatch(/PSA/i);
     }

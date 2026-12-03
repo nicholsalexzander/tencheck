@@ -265,20 +265,25 @@ function paintHolderFrame(
   rotateDeg: number,
 ): void {
   if (rotateDeg) return;
-  const wall = 48;
-  const spec = 20;
+  // Plastic stays within SEGMENT_LUMA_DELTA of the table so inspect fits the
+  // card (inner contour). Specular sits on the inner rim, next to the card.
+  const wall = Math.max(36, Math.min(80, margin - 8));
+  const spec = 10;
   const ox0 = margin - wall;
   const oy0 = margin - wall;
   const ox1 = width - margin + wall;
   const oy1 = height - margin + wall;
-  fillRect(data, width, ox0, oy0, ox1, oy1, 170, 175, 180);
-  // inner card edge (dark) so CV can fit the card, not the slab
-  fillRect(data, width, margin - 3, margin - 3, width - margin + 3, height - margin + 3, 25, 25, 25);
-  // specular bands on the four holder edges (long thin, not a hotspot)
-  fillRect(data, width, ox0 + 2, oy0 + 2, ox1 - 2, oy0 + 2 + spec, 255, 255, 255);
-  fillRect(data, width, ox0 + 2, oy1 - 2 - spec, ox1 - 2, oy1 - 2, 255, 255, 255);
-  fillRect(data, width, ox0 + 2, oy0 + 2, ox0 + 2 + spec, oy1 - 2, 255, 255, 255);
-  fillRect(data, width, ox1 - 2 - spec, oy0 + 2, ox1 - 2, oy1 - 2, 255, 255, 255);
+  const hr = 54;
+  const hg = 58;
+  const hb = 62;
+  fillRect(data, width, ox0, oy0, margin, oy1, hr, hg, hb);
+  fillRect(data, width, width - margin, oy0, ox1, oy1, hr, hg, hb);
+  fillRect(data, width, ox0, oy0, ox1, margin, hr, hg, hb);
+  fillRect(data, width, ox0, height - margin, ox1, oy1, hr, hg, hb);
+  fillRect(data, width, margin - spec, margin - spec, width - margin + spec, margin, 255, 255, 255);
+  fillRect(data, width, margin - spec, height - margin, width - margin + spec, height - margin + spec, 255, 255, 255);
+  fillRect(data, width, margin - spec, margin - spec, margin, height - margin + spec, 255, 255, 255);
+  fillRect(data, width, width - margin, margin - spec, width - margin + spec, height - margin + spec, 255, 255, 255);
 }
 
 /** Deterministic synthetic trading-card PNG for CV and hybrid walkthrough tests. */
@@ -313,10 +318,6 @@ export function syntheticCardPng(opts: SyntheticCardOpts = {}): Buffer {
     opts.cornerRadiusMm && opts.cornerRadiusMm > 0
       ? (opts.cornerRadiusMm / longMm) * Math.max(cardW, cardH)
       : 0;
-
-  if (variant === "reject_holder") {
-    paintHolderFrame(data, width, height, margin, rotateDeg);
-  }
 
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
@@ -355,6 +356,10 @@ export function syntheticCardPng(opts: SyntheticCardOpts = {}): Buffer {
         );
       }
     }
+  }
+
+  if (variant === "reject_holder") {
+    paintHolderFrame(data, width, height, margin, rotateDeg);
   }
 
   const glare =

@@ -139,10 +139,10 @@
   "hotspot": {
     "m": {
       "rigid_outer_edge": false,
-      "double_outline": true,
+      "double_outline": false,
       "edge_specular_bands": false,
       "slab_label": false,
-      "signal_count": 1
+      "signal_count": 0
     },
     "quad": [
       [
@@ -194,5 +194,23 @@
     512,
     386,
     3
-  ]
+  ],
+  "printed_inner_border": {
+    "m": {
+      "rigid_outer_edge": false,
+      "double_outline": false,
+      "edge_specular_bands": false,
+      "slab_label": false,
+      "signal_count": 0
+    }
+  },
+  "edge_glare": {
+    "m": {
+      "rigid_outer_edge": false,
+      "double_outline": false,
+      "edge_specular_bands": true,
+      "slab_label": false,
+      "signal_count": 1
+    }
+  }
 }

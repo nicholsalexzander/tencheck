@@ -28,7 +28,20 @@ describe("cv_prechecks from grade-rules.json", () => {
     expect(byId.holder_plastic?.reason_id).toBe("precheck_holder");
     expect(byId.screen_moire?.threshold).toBe(0.06);
     expect(byId.screen_moire?.direction).toBe("greater_than");
-    expect(byId.holder_plastic?.threshold).toBe(2);
+    expect(byId.holder_plastic?.threshold).toEqual({
+      min_signals: 2,
+      require_outer_or_label: 1,
+      inner_peak_abs_frac: 0.01,
+      gap_frac_min: 0.018,
+      gap_frac_max: 0.25,
+      gap_std_max_frac: 0.04,
+      min_sides: 3,
+      band_print_energy_max: 12,
+      band_colorfulness_max: 15,
+      peak_grad_min: 4,
+    });
+    expect(byId.holder_plastic?.measurement.toLowerCase()).toMatch(/outside the fitted card/);
+    expect(byId.holder_plastic?.measurement).toMatch(/require_outer_or_label/);
     expect(byId.card_like?.threshold).toEqual({
       aspect_error_pct_max: 20,
       print_energy_min: 1.5,
@@ -75,6 +88,21 @@ describe("cv_prechecks from grade-rules.json", () => {
     expect(firstFailingReason(null, rules)).toBe("precheck_missing");
     expect(firstFailingReason(undefined, rules)).toBe("precheck_missing");
     expect(firstFailingReason(PASSING_PRECHECK, rules)).toBeNull();
+    expect(
+      firstFailingReason(
+        {
+          ...PASSING_PRECHECK,
+          holder_plastic: {
+            rigid_outer_edge: false,
+            double_outline: true,
+            edge_specular_bands: true,
+            slab_label: false,
+            signal_count: 2,
+          },
+        },
+        rules,
+      ),
+    ).toBeNull();
   });
 
   it("exposes JSON user_message for each reason_id", () => {

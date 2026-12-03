@@ -6,6 +6,7 @@ import {
   FAIL_CLOSED_CARD_LIKE,
   FAIL_CLOSED_HOLDER,
   FAIL_CLOSED_SCREEN,
+  cvPrechecks,
   type PrecheckCardLike,
   type PrecheckHolderPlastic,
   type PrecheckScreenMoire,
@@ -22,8 +23,55 @@ export const MOIRE_R_HIGH_FRAC = 0.9;
 export const MOIRE_MIN_ANGLE_DEG = 60.0;
 export const MOIRE_MAX_ANGLE_DEG = 120.0;
 export const HOLDER_SCALE_LONG_PX = 512;
+export const HOLDER_N_SAMPLES = 16;
+export const HOLDER_CORNER_INSET = 0.12;
+export const HOLDER_MIN_SAMPLE_FRAC = 0.5;
+export const HOLDER_OUTER_OFFSET_STD_PX = 1.5;
+export const HOLDER_BAND_EDGE_TRIM_FRAC = 0.15;
 export const ROUND_ASPECT = 4;
 export const ROUND_SCORE = 6;
+
+export type HolderMeasurementParams = {
+  inner_peak_abs_frac: number;
+  gap_frac_min: number;
+  gap_frac_max: number;
+  gap_std_max_frac: number;
+  min_sides: number;
+  band_print_energy_max: number;
+  band_colorfulness_max: number;
+  peak_grad_min: number;
+};
+
+export const DEFAULT_HOLDER_PARAMS: HolderMeasurementParams = {
+  inner_peak_abs_frac: 0.01,
+  gap_frac_min: 0.018,
+  gap_frac_max: 0.25,
+  gap_std_max_frac: 0.04,
+  min_sides: 3,
+  band_print_energy_max: 12.0,
+  band_colorfulness_max: 15.0,
+  peak_grad_min: 4.0,
+};
+
+/** Read holder measurement numbers from grade-rules.json `cv_prechecks.checks[holder_plastic].threshold`. */
+export function holderMeasurementParams(): HolderMeasurementParams {
+  const params = { ...DEFAULT_HOLDER_PARAMS };
+  try {
+    const check = cvPrechecks().checks.find((c) => c.id === "holder_plastic");
+    const t = check?.threshold;
+    if (t && typeof t === "object") {
+      const rec = t as Record<string, number>;
+      for (const key of Object.keys(params) as Array<keyof HolderMeasurementParams>) {
+        if (rec[key] != null && Number.isFinite(Number(rec[key]))) {
+          params[key] = key === "min_sides" ? Math.trunc(Number(rec[key])) : Number(rec[key]);
+        }
+      }
+    }
+  } catch {
+    /* keep defaults */
+  }
+  return params;
+}
 
 export type RgbF64 = {
   h: number;
@@ -579,12 +627,44 @@ function bilinear(gray: Float64Array, h: number, w: number, x: number, y: number
   const y1 = Math.min(y0 + 1, h - 1);
   const dx = xx - x0;
   const dy = yy - y0;
+  const w00 = (1 - dx) * (1 - dy);
+  const w10 = dx * (1 - dy);
+  const w01 = (1 - dx) * dy;
+  const w11 = dx * dy;
   return (
-    (gray[y0 * w + x0] ?? 0) * (1 - dx) * (1 - dy) +
-    (gray[y0 * w + x1] ?? 0) * dx * (1 - dy) +
-    (gray[y1 * w + x0] ?? 0) * (1 - dx) * dy +
-    (gray[y1 * w + x1] ?? 0) * dx * dy
+    (gray[y0 * w + x0] ?? 0) * w00 +
+    (gray[y0 * w + x1] ?? 0) * w10 +
+    (gray[y1 * w + x0] ?? 0) * w01 +
+    (gray[y1 * w + x1] ?? 0) * w11
   );
+}
+
+function bilinearRgb(rgb: RgbF64, x: number, y: number): [number, number, number] {
+  const { h, w, data } = rgb;
+  if (h < 2 || w < 2) {
+    return [data[0] ?? 0, data[1] ?? 0, data[2] ?? 0];
+  }
+  const xx = Math.min(Math.max(x, 0), w - 1.0000001);
+  const yy = Math.min(Math.max(y, 0), h - 1.0000001);
+  const x0 = Math.floor(xx);
+  const y0 = Math.floor(yy);
+  const x1 = Math.min(x0 + 1, w - 1);
+  const y1 = Math.min(y0 + 1, h - 1);
+  const dx = xx - x0;
+  const dy = yy - y0;
+  const w00 = (1 - dx) * (1 - dy);
+  const w10 = dx * (1 - dy);
+  const w01 = (1 - dx) * dy;
+  const w11 = dx * dy;
+  const o00 = (y0 * w + x0) * 3;
+  const o10 = (y0 * w + x1) * 3;
+  const o01 = (y1 * w + x0) * 3;
+  const o11 = (y1 * w + x1) * 3;
+  return [
+    (data[o00] ?? 0) * w00 + (data[o10] ?? 0) * w10 + (data[o01] ?? 0) * w01 + (data[o11] ?? 0) * w11,
+    (data[o00 + 1] ?? 0) * w00 + (data[o10 + 1] ?? 0) * w10 + (data[o01 + 1] ?? 0) * w01 + (data[o11 + 1] ?? 0) * w11,
+    (data[o00 + 2] ?? 0) * w00 + (data[o10 + 2] ?? 0) * w10 + (data[o01 + 2] ?? 0) * w01 + (data[o11 + 2] ?? 0) * w11,
+  ];
 }
 
 function hsvVS(rgb: RgbF64): { v: Float64Array; s: Float64Array } {
@@ -663,7 +743,7 @@ function profile(
   return { ts, vals };
 }
 
-function gradPeaks(ts: Float64Array, vals: Float64Array): Array<[number, number]> {
+function gradPeaks(ts: Float64Array, vals: Float64Array, minGrad: number): Array<[number, number]> {
   if (vals.length < 3) return [];
   const g: number[] = [];
   const tg: number[] = [];
@@ -673,7 +753,7 @@ function gradPeaks(ts: Float64Array, vals: Float64Array): Array<[number, number]
   }
   const out: Array<[number, number]> = [];
   for (let i = 1; i < g.length - 1; i++) {
-    if ((g[i] ?? 0) >= (g[i - 1] ?? 0) && (g[i] ?? 0) >= (g[i + 1] ?? 0) && (g[i] ?? 0) > 0) {
+    if ((g[i] ?? 0) >= (g[i - 1] ?? 0) && (g[i] ?? 0) >= (g[i + 1] ?? 0) && (g[i] ?? 0) >= minGrad) {
       out.push([tg[i] ?? 0, g[i] ?? 0]);
     }
   }
@@ -702,23 +782,128 @@ function median(xs: number[]): number {
   return ((s[mid - 1] ?? 0) + (s[mid] ?? 0)) / 2;
 }
 
+function colorfulnessRaw(rgb: RgbF64): number {
+  if (!rgb.data.length) return 0;
+  const n = rgb.h * rgb.w;
+  const rg = new Float64Array(n);
+  const yb = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const o = i * 3;
+    const r = rgb.data[o] ?? 0;
+    const g = rgb.data[o + 1] ?? 0;
+    const b = rgb.data[o + 2] ?? 0;
+    rg[i] = r - g;
+    yb[i] = 0.5 * (r + g) - b;
+  }
+  const a = popMeanVar(rg);
+  const c = popMeanVar(yb);
+  return Math.sqrt(a.v + c.v) + 0.3 * Math.sqrt(a.mean * a.mean + c.mean * c.mean);
+}
+
+function laplacianEnergyMedian(rgb: RgbF64): number {
+  if (!rgb.data.length) return 0;
+  const g = luma(rgb);
+  const { h, w } = rgb;
+  if (h < 3 || w < 3) return 0;
+  const abs: number[] = [];
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const c = g[y * w + x] ?? 0;
+      const lap =
+        (g[y * w + (x - 1)] ?? 0) +
+        (g[y * w + (x + 1)] ?? 0) +
+        (g[(y - 1) * w + x] ?? 0) +
+        (g[(y + 1) * w + x] ?? 0) -
+        4 * c;
+      abs.push(Math.abs(lap));
+    }
+  }
+  return abs.length ? median(abs) : 0;
+}
+
+function unwrapBand(
+  rgb: RgbF64,
+  a: QuadPoint,
+  b: QuadPoint,
+  nx: number,
+  ny: number,
+  t0: number,
+  t1: number,
+  inset = HOLDER_CORNER_INSET,
+): RgbF64 {
+  if (t1 <= t0) return { h: 0, w: 0, data: new Float64Array(0) };
+  const length = sideLength(a, b);
+  const nAlong = Math.max(8, Math.round(length * (1 - 2 * inset)));
+  const nAcross = Math.max(3, Math.round(t1 - t0));
+  const data = new Float64Array(nAcross * nAlong * 3);
+  for (let i = 0; i < nAlong; i++) {
+    const t = inset + (1 - 2 * inset) * (i + 0.5) / nAlong;
+    const x = a[0] + (b[0] - a[0]) * t;
+    const y = a[1] + (b[1] - a[1]) * t;
+    for (let j = 0; j < nAcross; j++) {
+      const u = t0 + ((j + 0.5) / nAcross) * (t1 - t0);
+      const [r, g, bl] = bilinearRgb(rgb, x + nx * u, y + ny * u);
+      const o = (j * nAlong + i) * 3;
+      data[o] = r;
+      data[o + 1] = g;
+      data[o + 2] = bl;
+    }
+  }
+  return { h: nAcross, w: nAlong, data };
+}
+
+function bandIsClearPlastic(
+  rgb: RgbF64,
+  a: QuadPoint,
+  b: QuadPoint,
+  nx: number,
+  ny: number,
+  outerT: number,
+  params: HolderMeasurementParams,
+): boolean {
+  const trim = HOLDER_BAND_EDGE_TRIM_FRAC * outerT;
+  let t0 = trim;
+  let t1 = outerT - trim;
+  if (t1 - t0 < 2) {
+    t0 = 0.25 * outerT;
+    t1 = 0.75 * outerT;
+  }
+  const patch = unwrapBand(rgb, a, b, nx, ny, t0, t1);
+  const energy = laplacianEnergyMedian(patch);
+  const chroma = colorfulnessRaw(patch);
+  return energy <= params.band_print_energy_max && chroma <= params.band_colorfulness_max;
+}
+
+function sidesUniformEnough(gaps: number[], minSides: number, stdMax: number): boolean {
+  if (gaps.length < minSides) return false;
+  let vals = [...gaps].sort((x, y) => x - y);
+  if (vals.length >= minSides + 1) vals = vals.slice(0, -1);
+  if (vals.length < minSides) return false;
+  return popStd(vals) <= stdMax;
+}
+
 function doubleOutlineAndOuter(
+  rgb: RgbF64,
   gray: Float64Array,
   h: number,
   w: number,
   quad: QuadPoint[],
   minSide: number,
+  params: HolderMeasurementParams,
 ): { doubleOutline: boolean; rigidOuterEdge: boolean } {
   const cx = quad.reduce((s, p) => s + p[0], 0) / 4;
   const cy = quad.reduce((s, p) => s + p[1], 0) / 4;
-  const nSamples = 16;
-  const inset = 0.12;
-  const tIn = -0.08 * minSide;
-  const tOut = 0.22 * minSide;
-  const minGap = 0.02 * minSide;
-  const maxGap = 0.18 * minSide;
-  let sidesDouble = 0;
-  let sidesStraightOuter = 0;
+  const nSamples = HOLDER_N_SAMPLES;
+  const inset = HOLDER_CORNER_INSET;
+  const innerAbs = params.inner_peak_abs_frac * minSide;
+  const gapMin = params.gap_frac_min * minSide;
+  const gapMax = params.gap_frac_max * minSide;
+  const gapStdMax = params.gap_std_max_frac * minSide;
+  const minSides = Math.trunc(params.min_sides);
+  const tIn = -innerAbs;
+  const tOut = gapMax + innerAbs;
+  const sideDoubleGaps: number[] = [];
+  const sideRigidGaps: number[] = [];
   for (const [a, b] of quadSides(quad)) {
     const [nx, ny] = outwardNormal(a, b, [cx, cy]);
     const hits: number[] = [];
@@ -728,29 +913,38 @@ function doubleOutlineAndOuter(
       const x = a[0] + (b[0] - a[0]) * t;
       const y = a[1] + (b[1] - a[1]) * t;
       const { ts, vals } = profile(gray, h, w, x, y, nx, ny, tIn, tOut);
-      const peaks = gradPeaks(ts, vals);
-      let found = false;
-      for (let i = 0; i < Math.min(6, peaks.length); i++) {
-        const t1 = peaks[i]![0];
-        for (let j = i + 1; j < Math.min(6, peaks.length); j++) {
-          const t2 = peaks[j]![0];
-          const gap = Math.abs(t2 - t1);
-          if (gap >= minGap && gap <= maxGap) {
-            hits.push(gap);
-            outerPts.push(Math.max(t1, t2));
-            found = true;
-            break;
-          }
+      const peaks = gradPeaks(ts, vals, params.peak_grad_min);
+      const edgePeaks = peaks.filter(([tp]) => Math.abs(tp) <= innerAbs);
+      const outerCands = peaks.filter(([tp]) => tp >= gapMin && tp <= gapMax);
+      if (edgePeaks.length && outerCands.length) {
+        const lo = edgePeaks[0]![0];
+        const hi = outerCands[0]![0];
+        const gap = hi - lo;
+        if (gap >= gapMin && gap <= gapMax) {
+          hits.push(gap);
+          outerPts.push(hi);
+        } else if (outerCands.length) {
+          outerPts.push(outerCands[0]![0]);
         }
-        if (found) break;
+      } else if (outerCands.length) {
+        outerPts.push(outerCands[0]![0]);
       }
     }
-    if (hits.length >= 0.5 * nSamples && popStd(hits) <= 0.03 * minSide) sidesDouble += 1;
-    if (outerPts.length >= 0.5 * nSamples && popStd(outerPts) <= 1.5 && median(outerPts) >= 0.02 * minSide) {
-      sidesStraightOuter += 1;
+    if (hits.length >= HOLDER_MIN_SAMPLE_FRAC * nSamples && popStd(hits) <= gapStdMax) {
+      const medGap = median(hits);
+      if (bandIsClearPlastic(rgb, a, b, nx, ny, medGap, params)) sideDoubleGaps.push(medGap);
+    }
+    if (outerPts.length >= HOLDER_MIN_SAMPLE_FRAC * nSamples && popStd(outerPts) <= HOLDER_OUTER_OFFSET_STD_PX) {
+      const medOuter = median(outerPts);
+      if (medOuter >= gapMin && bandIsClearPlastic(rgb, a, b, nx, ny, medOuter, params)) {
+        sideRigidGaps.push(medOuter);
+      }
     }
   }
-  return { doubleOutline: sidesDouble >= 3, rigidOuterEdge: sidesStraightOuter >= 3 };
+  return {
+    doubleOutline: sidesUniformEnough(sideDoubleGaps, minSides, gapStdMax),
+    rigidOuterEdge: sidesUniformEnough(sideRigidGaps, minSides, gapStdMax),
+  };
 }
 
 function specularBands(rgb: RgbF64, quad: QuadPoint[], minSide: number): boolean {
@@ -839,7 +1033,16 @@ export function measureHolderPlastic(photo: RgbF64 | null, fittedQuad: QuadPoint
   const quad: QuadPoint[] = fittedQuad.map((p) => [Number(p[0]), Number(p[1])]);
   const { scaled, quad: q2, minSide } = scalePhotoToQuad(photo, quad);
   const gray = luma(scaled);
-  const { doubleOutline, rigidOuterEdge } = doubleOutlineAndOuter(gray, scaled.h, scaled.w, q2, minSide);
+  const params = holderMeasurementParams();
+  const { doubleOutline, rigidOuterEdge } = doubleOutlineAndOuter(
+    scaled,
+    gray,
+    scaled.h,
+    scaled.w,
+    q2,
+    minSide,
+    params,
+  );
   const edgeSpecularBands = specularBands(scaled, q2, minSide);
   const label = slabLabel(gray, scaled.h, scaled.w, q2, minSide);
   const signalCount =

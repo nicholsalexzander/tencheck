@@ -308,6 +308,51 @@ def measure_screen_moire(card_region_rgb: Optional[np.ndarray]) -> dict:
 
 # ---------- holder_plastic ----------
 
+# Assumption-tagged measurement constants (mirrored on
+# cv_prechecks.checks[id=holder_plastic].threshold). Justifications are in
+# rules_precheck.HOLDER_PLASTIC notes and CHANGES-2026-12-02-holder-margin.md.
+HOLDER_N_SAMPLES = 16
+HOLDER_CORNER_INSET = 0.12
+HOLDER_INNER_PEAK_ABS_FRAC = 0.01
+HOLDER_GAP_FRAC_MIN = 0.018
+HOLDER_GAP_FRAC_MAX = 0.25
+HOLDER_GAP_STD_MAX_FRAC = 0.04
+HOLDER_MIN_SIDES = 3
+HOLDER_MIN_SAMPLE_FRAC = 0.5
+HOLDER_OUTER_OFFSET_STD_PX = 1.5
+HOLDER_BAND_PRINT_ENERGY_MAX = 12.0
+HOLDER_BAND_COLORFULNESS_MAX = 15.0
+HOLDER_BAND_EDGE_TRIM_FRAC = 0.15
+HOLDER_PEAK_GRAD_MIN = 4.0
+
+DEFAULT_HOLDER_PARAMS = {
+    "inner_peak_abs_frac": HOLDER_INNER_PEAK_ABS_FRAC,
+    "gap_frac_min": HOLDER_GAP_FRAC_MIN,
+    "gap_frac_max": HOLDER_GAP_FRAC_MAX,
+    "gap_std_max_frac": HOLDER_GAP_STD_MAX_FRAC,
+    "min_sides": HOLDER_MIN_SIDES,
+    "band_print_energy_max": HOLDER_BAND_PRINT_ENERGY_MAX,
+    "band_colorfulness_max": HOLDER_BAND_COLORFULNESS_MAX,
+    "peak_grad_min": HOLDER_PEAK_GRAD_MIN,
+}
+
+
+def holder_measurement_params(rules: Optional[dict] = None) -> dict:
+    """Read holder measurement thresholds from the shipping JSON, else defaults."""
+    params = dict(DEFAULT_HOLDER_PARAMS)
+    try:
+        section = precheck_section(rules)
+        check = next(c for c in section["checks"] if c["id"] == "holder_plastic")
+        t = check.get("threshold")
+        if isinstance(t, dict):
+            for k, v in params.items():
+                if k in t and t[k] is not None:
+                    params[k] = type(v)(t[k])
+    except Exception:
+        pass
+    return params
+
+
 def _unit(vx: float, vy: float) -> tuple[float, float]:
     n = float(np.hypot(vx, vy))
     if n < 1e-9:
@@ -315,10 +360,13 @@ def _unit(vx: float, vy: float) -> tuple[float, float]:
     return vx / n, vy / n
 
 
-def _bilinear(gray: np.ndarray, x: float, y: float) -> float:
-    h, w = gray.shape
+def _bilinear(img: np.ndarray, x: float, y: float):
+    """Bilinear sample of a 2d gray image or an HxWxC image."""
+    h, w = img.shape[:2]
     if h < 2 or w < 2:
-        return float(gray[0, 0]) if gray.size else 0.0
+        if img.ndim == 2:
+            return float(img[0, 0]) if img.size else 0.0
+        return img[0, 0].astype(np.float64) if img.size else np.zeros(img.shape[-1], dtype=np.float64)
     x = min(max(x, 0.0), w - 1.0000001)
     y = min(max(y, 0.0), h - 1.0000001)
     x0 = int(np.floor(x))
@@ -326,12 +374,15 @@ def _bilinear(gray: np.ndarray, x: float, y: float) -> float:
     x1 = min(x0 + 1, w - 1)
     y1 = min(y0 + 1, h - 1)
     dx, dy = x - x0, y - y0
-    return float(
-        gray[y0, x0] * (1 - dx) * (1 - dy)
-        + gray[y0, x1] * dx * (1 - dy)
-        + gray[y1, x0] * (1 - dx) * dy
-        + gray[y1, x1] * dx * dy
-    )
+    w00, w10, w01, w11 = (1 - dx) * (1 - dy), dx * (1 - dy), (1 - dx) * dy, dx * dy
+    if img.ndim == 2:
+        return float(img[y0, x0] * w00 + img[y0, x1] * w10 + img[y1, x0] * w01 + img[y1, x1] * w11)
+    return (
+        img[y0, x0] * w00
+        + img[y0, x1] * w10
+        + img[y1, x0] * w01
+        + img[y1, x1] * w11
+    ).astype(np.float64)
 
 
 def _hsv_v_s(rgb: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -392,7 +443,7 @@ def _profile(gray: np.ndarray, x: float, y: float, nx: float, ny: float, t0: flo
     return ts, vals
 
 
-def _grad_peaks(ts: np.ndarray, vals: np.ndarray) -> list[tuple[float, float]]:
+def _grad_peaks(ts: np.ndarray, vals: np.ndarray, min_grad: float = HOLDER_PEAK_GRAD_MIN) -> list[tuple[float, float]]:
     """(t, |dL|) local maxima of abs(diff(vals)). t is the midpoint between samples."""
     if len(vals) < 3:
         return []
@@ -400,26 +451,128 @@ def _grad_peaks(ts: np.ndarray, vals: np.ndarray) -> list[tuple[float, float]]:
     tg = 0.5 * (ts[:-1] + ts[1:])
     out = []
     for i in range(1, len(g) - 1):
-        if g[i] >= g[i - 1] and g[i] >= g[i + 1] and g[i] > 0:
+        if g[i] >= g[i - 1] and g[i] >= g[i + 1] and g[i] >= min_grad:
             out.append((float(tg[i]), float(g[i])))
     out.sort(key=lambda p: p[1], reverse=True)
     return out
 
 
+def _colorfulness_raw(rgb: np.ndarray) -> float:
+    """Hasler–Süsstrunk on a patch, no 512 resize and no interior inset."""
+    if rgb.size == 0:
+        return 0.0
+    rgb = as_rgb_float(rgb)
+    r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+    rg = r - g
+    yb = 0.5 * (r + g) - b
+    std_rg, std_yb = float(rg.std()), float(yb.std())
+    mean_rg, mean_yb = float(rg.mean()), float(yb.mean())
+    return float(np.sqrt(std_rg ** 2 + std_yb ** 2) + 0.3 * np.sqrt(mean_rg ** 2 + mean_yb ** 2))
+
+
+def _laplacian_energy(rgb: np.ndarray) -> float:
+    """Mean absolute 3x3 Laplacian of Rec.601 luma (no resize)."""
+    if rgb.size == 0:
+        return 0.0
+    g = luma(as_rgb_float(rgb))
+    if g.shape[0] < 3 or g.shape[1] < 3:
+        return 0.0
+    k = g
+    lap = (
+        k[1:-1, :-2]
+        + k[1:-1, 2:]
+        + k[:-2, 1:-1]
+        + k[2:, 1:-1]
+        - 4.0 * k[1:-1, 1:-1]
+    )
+    return float(np.median(np.abs(lap)))
+
+
+def _unwrap_band(
+    rgb: np.ndarray,
+    a: tuple[float, float],
+    b: tuple[float, float],
+    nx: float,
+    ny: float,
+    t0: float,
+    t1: float,
+    inset: float = HOLDER_CORNER_INSET,
+) -> np.ndarray:
+    """Sample the radial band between t0 and t1 into a rectangle (along x, radial y)."""
+    if t1 <= t0:
+        return np.zeros((0, 0, 3), dtype=np.float64)
+    length = _side_length(a, b)
+    n_along = max(8, int(round(length * (1.0 - 2 * inset))))
+    n_across = max(3, int(round(t1 - t0)))
+    out = np.zeros((n_across, n_along, 3), dtype=np.float64)
+    for i in range(n_along):
+        t = inset + (1.0 - 2 * inset) * (i + 0.5) / n_along
+        x = a[0] + (b[0] - a[0]) * t
+        y = a[1] + (b[1] - a[1]) * t
+        for j in range(n_across):
+            u = t0 + (j + 0.5) / n_across * (t1 - t0)
+            out[j, i] = _bilinear(rgb, x + nx * u, y + ny * u)
+    return out
+
+
+def _band_is_clear_plastic(rgb: np.ndarray, a, b, nx, ny, outer_t: float, params: dict) -> bool:
+    """True if the band from the card edge to the outer contour looks like clear/neutral plastic, not print."""
+    trim = HOLDER_BAND_EDGE_TRIM_FRAC * outer_t
+    t0, t1 = trim, outer_t - trim
+    if t1 - t0 < 2.0:
+        t0, t1 = 0.25 * outer_t, 0.75 * outer_t
+    patch = _unwrap_band(rgb, a, b, nx, ny, t0, t1)
+    energy = _laplacian_energy(patch)
+    chroma = _colorfulness_raw(patch)
+    return energy <= params["band_print_energy_max"] and chroma <= params["band_colorfulness_max"]
+
+
+def _sides_uniform_enough(gaps: list[float], min_sides: int, std_max: float) -> bool:
+    """3 of 4 sides, dropping the largest gap if 4 qualify (slab-label side may be wider)."""
+    if len(gaps) < min_sides:
+        return False
+    vals = sorted(gaps)
+    if len(vals) >= min_sides + 1:
+        vals = vals[:-1]  # drop the largest (slab label / one odd side)
+    if len(vals) < min_sides:
+        return False
+    # Use the min_sides smallest-spread subset: if we have exactly 3 after drop, use them.
+    return float(np.std(vals)) <= std_max
+
+
 def _double_outline_and_outer(
-    gray: np.ndarray, quad: list[tuple[float, float]], min_side: float
+    rgb: np.ndarray,
+    gray: np.ndarray,
+    quad: list[tuple[float, float]],
+    min_side: float,
+    params: Optional[dict] = None,
 ) -> tuple[bool, bool]:
+    """Holder contours must lie OUTSIDE the fitted card quad.
+
+    The fitted quad is the inner (card) contour. A printed inner border or art
+    box inside the card is never a holder edge. The outer contour must sit
+    outside the card with a roughly uniform gap in a toploader/slab range, and
+    the band between them must have low print energy and low colorfulness
+    (clear or neutral plastic, not printed art).
+    """
+    params = dict(DEFAULT_HOLDER_PARAMS if params is None else params)
     cx = sum(p[0] for p in quad) / 4.0
     cy = sum(p[1] for p in quad) / 4.0
-    n_samples = 16
-    inset = 0.12
-    t_in, t_out = -0.08 * min_side, 0.22 * min_side
-    min_gap, max_gap = 0.02 * min_side, 0.18 * min_side
-    sides_double = 0
-    sides_straight_outer = 0
+    n_samples = HOLDER_N_SAMPLES
+    inset = HOLDER_CORNER_INSET
+    inner_abs = params["inner_peak_abs_frac"] * min_side
+    gap_min = params["gap_frac_min"] * min_side
+    gap_max = params["gap_frac_max"] * min_side
+    gap_std_max = params["gap_std_max_frac"] * min_side
+    min_sides = int(params["min_sides"])
+    # Search slightly inside the card only far enough to catch the card-edge
+    # peak (AA / discretization). Do not search far enough to reach a printed
+    # inner frame (~0.04 of min_side on the must_not_reject fixtures).
+    t_in, t_out = -inner_abs, gap_max + inner_abs
+    side_double_gaps: list[float] = []
+    side_rigid_gaps: list[float] = []
     for a, b in _quad_sides(quad):
         nx, ny = _outward_normal(a, b, (cx, cy))
-        length = _side_length(a, b)
         hits = []
         outer_pts = []
         for k in range(n_samples):
@@ -427,29 +580,37 @@ def _double_outline_and_outer(
             x = a[0] + (b[0] - a[0]) * t
             y = a[1] + (b[1] - a[1]) * t
             ts, vals = _profile(gray, x, y, nx, ny, t_in, t_out)
-            peaks = _grad_peaks(ts, vals)
-            # two strongest peaks with a valid gap (search inward or outward)
-            found = False
-            for i, (t1, _g1) in enumerate(peaks[:6]):
-                for t2, _g2 in peaks[i + 1 : 6]:
-                    gap = abs(t2 - t1)
-                    if min_gap <= gap <= max_gap:
-                        hits.append(gap)
-                        found = True
-                        # outer is the peak with larger t (more outward)
-                        outer_pts.append(max(t1, t2))
-                        break
-                if found:
-                    break
-        if len(hits) >= 0.5 * n_samples:
-            if float(np.std(hits)) <= 0.03 * min_side:
-                sides_double += 1
-        if len(outer_pts) >= 0.5 * n_samples:
-            # a consistent outer offset counts as a rigid outer edge on this side
-            if float(np.std(outer_pts)) <= 1.5 and float(np.median(outer_pts)) >= 0.02 * min_side:
-                sides_straight_outer += 1
-    # Conservative: 3 of 4 sides. Lean toward letting photos through.
-    return sides_double >= 3, sides_straight_outer >= 3
+            peaks = _grad_peaks(ts, vals, params.get("peak_grad_min", HOLDER_PEAK_GRAD_MIN))
+            # Strongest peak at the fitted card edge, and the strongest peak
+            # strictly outside in the toploader/slab gap range. Do not pair
+            # the card edge with a weaker mid-band highlight or a numerical
+            # ripple in a flat field.
+            edge_peaks = [(tp, gp) for tp, gp in peaks if abs(tp) <= inner_abs]
+            outer_cands = [(tp, gp) for tp, gp in peaks if gap_min <= tp <= gap_max]
+            if edge_peaks and outer_cands:
+                lo = edge_peaks[0][0]  # already sorted by |dL| desc
+                hi = outer_cands[0][0]
+                gap = hi - lo
+                if gap_min <= gap <= gap_max:
+                    hits.append(gap)
+                    outer_pts.append(hi)
+                elif outer_cands:
+                    outer_pts.append(outer_cands[0][0])
+            elif outer_cands:
+                outer_pts.append(outer_cands[0][0])
+        enough = len(hits) >= HOLDER_MIN_SAMPLE_FRAC * n_samples
+        if enough and float(np.std(hits)) <= gap_std_max:
+            med_gap = float(np.median(hits))
+            if _band_is_clear_plastic(rgb, a, b, nx, ny, med_gap, params):
+                side_double_gaps.append(med_gap)
+        enough_outer = len(outer_pts) >= HOLDER_MIN_SAMPLE_FRAC * n_samples
+        if enough_outer and float(np.std(outer_pts)) <= HOLDER_OUTER_OFFSET_STD_PX:
+            med_outer = float(np.median(outer_pts))
+            if med_outer >= gap_min and _band_is_clear_plastic(rgb, a, b, nx, ny, med_outer, params):
+                side_rigid_gaps.append(med_outer)
+    double_outline = _sides_uniform_enough(side_double_gaps, min_sides, gap_std_max)
+    rigid_outer_edge = _sides_uniform_enough(side_rigid_gaps, min_sides, gap_std_max)
+    return double_outline, rigid_outer_edge
 
 
 def _specular_bands(
@@ -531,6 +692,7 @@ def _slab_label(gray: np.ndarray, quad: list[tuple[float, float]], min_side: flo
 def measure_holder_plastic(
     photo_rgb: Optional[np.ndarray],
     fitted_quad: Optional[Iterable[tuple[float, float]]],
+    rules: Optional[dict] = None,
 ) -> dict:
     """Signals on the source photo (includes margin around the card). Requires a 4-point quad."""
     if photo_rgb is None or fitted_quad is None:
@@ -540,7 +702,8 @@ def measure_holder_plastic(
         return dict(FAIL_CLOSED_HOLDER)
     scaled, q2, min_side = _scale_photo_to_quad(as_rgb_float(photo_rgb), quad)
     gray = luma(scaled)
-    double_outline, rigid_outer_edge = _double_outline_and_outer(gray, q2, min_side)
+    params = holder_measurement_params(rules)
+    double_outline, rigid_outer_edge = _double_outline_and_outer(scaled, gray, q2, min_side, params)
     edge_specular_bands = _specular_bands(scaled, q2, min_side)
     slab_label = _slab_label(gray, q2, min_side)
     signal_count = int(rigid_outer_edge) + int(double_outline) + int(edge_specular_bands) + int(slab_label)

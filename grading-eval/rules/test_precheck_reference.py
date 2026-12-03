@@ -95,6 +95,34 @@ def double_frame_with_edge_highlights() -> tuple[np.ndarray, list]:
     return rgb_of(img), quad
 
 
+def printed_inner_border_frame() -> tuple[np.ndarray, list]:
+    """A loose card whose only second rectangle is a printed inner border / art box.
+
+    The fitted quad is the outer stock edge. The inner frame sits inside the card
+    and must not count as double_outline.
+    """
+    rgb, _w, _h, quad = bordered_rectangle()
+    return rgb, quad
+
+
+def card_with_edge_glare() -> tuple[np.ndarray, list]:
+    """Loose card (printed inner border) plus long white glare along two edges.
+
+    After the holder-margin tighten this must stay under the holder threshold even
+    though edge_specular_bands may fire, and even though the old double_outline
+    definition would also have fired on the inner frame.
+    """
+    rgb, w, h, quad = bordered_rectangle()
+    img = Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8), "RGB")
+    d = ImageDraw.Draw(img)
+    x0, y0 = quad[0]
+    x1, y1 = quad[2]
+    # long thin white bands along the top and left card edges (a glare streak, not a holder rim)
+    d.rectangle([x0, y0, x1, y0 + 4], fill=(255, 255, 255))
+    d.rectangle([x0, y0, x0 + 4, y1], fill=(255, 255, 255))
+    return rgb_of(img), quad
+
+
 class PrecheckReference(unittest.TestCase):
     def test_bordered_rectangle_passes_card_like(self):
         rgb, w, h, _quad = bordered_rectangle()
@@ -126,8 +154,25 @@ class PrecheckReference(unittest.TestCase):
         rgb, quad = double_frame_with_edge_highlights()
         m = pr.measure_holder_plastic(rgb, quad)
         self.assertGreaterEqual(m["signal_count"], 2, m)
-        self.assertTrue(m["double_outline"] or m["rigid_outer_edge"], m)
+        self.assertTrue(m["double_outline"], m)
+        self.assertTrue(m["rigid_outer_edge"], m)
         self.assertTrue(pr.holder_plastic_fails(m, RULES), m)
+
+    def test_printed_inner_border_frame_is_not_double_outline(self):
+        rgb, quad = printed_inner_border_frame()
+        m = pr.measure_holder_plastic(rgb, quad)
+        self.assertFalse(m["double_outline"], m)
+        self.assertFalse(m["rigid_outer_edge"], m)
+        self.assertLess(m["signal_count"], 2, m)
+        self.assertFalse(pr.holder_plastic_fails(m, RULES), m)
+
+    def test_real_card_plus_edge_glare_stays_under_holder_threshold(self):
+        rgb, quad = card_with_edge_glare()
+        m = pr.measure_holder_plastic(rgb, quad)
+        self.assertFalse(m["double_outline"], m)
+        self.assertFalse(m["rigid_outer_edge"], m)
+        self.assertFalse(m["slab_label"], m)
+        self.assertFalse(pr.holder_plastic_fails(m, RULES), m)
 
     def test_etched_foil_1d_scores_zero(self):
         m = pr.measure_screen_moire(sinusoid_grid(18, oned=True))

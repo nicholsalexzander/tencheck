@@ -58,6 +58,8 @@ const goldens = JSON.parse(readFileSync(join(here, "fixtures/precheck-goldens.js
   sinusoid_2d_raw_grid_score: number;
   hotspot: { m: ReturnType<typeof measureHolderPlastic>; quad: QuadPoint[] };
   double_frame: { m: ReturnType<typeof measureHolderPlastic>; quad: QuadPoint[] };
+  printed_inner_border: { m: ReturnType<typeof measureHolderPlastic> };
+  edge_glare: { m: ReturnType<typeof measureHolderPlastic> };
   bordered_resize_shape: number[];
 };
 
@@ -255,8 +257,49 @@ describe("precheck_reference.py TypeScript port", () => {
     const df = measureHolderPlastic(loadRgb("double_frame.png"), goldens.double_frame.quad);
     expect(df).toEqual(goldens.double_frame.m);
     expect(df.signal_count).toBeGreaterThanOrEqual(2);
-    expect(df.double_outline || df.rigid_outer_edge).toBe(true);
+    expect(df.double_outline).toBe(true);
+    expect(df.rigid_outer_edge).toBe(true);
     expect(holderPlasticFails(df, checks.holder_plastic!)).toBe(true);
+  });
+
+  it("printed inner border frame is not double_outline", () => {
+    const rgb = loadRgb("bordered_rectangle.png");
+    const m = measureHolderPlastic(rgb, goldens.bordered_rectangle.quad);
+    expect(m).toEqual(goldens.printed_inner_border.m);
+    expect(m.double_outline).toBe(false);
+    expect(m.rigid_outer_edge).toBe(false);
+    expect(m.signal_count).toBeLessThan(2);
+    expect(holderPlasticFails(m, checks.holder_plastic!)).toBe(false);
+  });
+
+  it("real card plus edge glare stays under the holder threshold", () => {
+    const src = loadRgb("bordered_rectangle.png");
+    const rgb: RgbF64 = { h: src.h, w: src.w, data: new Float64Array(src.data) };
+    const quad = goldens.bordered_rectangle.quad;
+    const [x0, y0] = quad[0]!;
+    const [x1, y1] = quad[2]!;
+    const paint = (xa: number, ya: number, xb: number, yb: number) => {
+      const xLo = Math.max(0, Math.min(xa, xb));
+      const xHi = Math.min(rgb.w - 1, Math.max(xa, xb));
+      const yLo = Math.max(0, Math.min(ya, yb));
+      const yHi = Math.min(rgb.h - 1, Math.max(ya, yb));
+      for (let y = yLo; y <= yHi; y++) {
+        for (let x = xLo; x <= xHi; x++) {
+          const o = (y * rgb.w + x) * 3;
+          rgb.data[o] = 255;
+          rgb.data[o + 1] = 255;
+          rgb.data[o + 2] = 255;
+        }
+      }
+    };
+    paint(x0, y0, x1, y0 + 4);
+    paint(x0, y0, x0 + 4, y1);
+    const m = measureHolderPlastic(rgb, quad);
+    expect(m).toEqual(goldens.edge_glare.m);
+    expect(m.double_outline).toBe(false);
+    expect(m.rigid_outer_edge).toBe(false);
+    expect(m.slab_label).toBe(false);
+    expect(holderPlasticFails(m, checks.holder_plastic!)).toBe(false);
   });
 
   it("first_failing_reason order", () => {

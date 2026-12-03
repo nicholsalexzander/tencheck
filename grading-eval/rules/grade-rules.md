@@ -297,7 +297,7 @@ The shipping section is the top-level key `cv_prechecks`. Each check is `cv_prec
 
 2. **screen_moire** (`precheck_screen`). A phone or monitor pixel grid: regular periodic high-frequency 2D peaks in an FFT of the card region. The low-frequency disk (r < 16 cycles/image) is ignored so rainbow holo banding does not score. A single-direction texture (etched foil) has no 60–120° companion peak and scores 0. Fail if `grid_score` > 0.06 (equal to 0.06 still passes).
 
-3. **holder_plastic** (`precheck_holder`). A slab or toploader, detected by a continuous outer rigid edge, a double outline (inner card edge plus outer holder edge), specular reflection bands along the edges, and an optional slab-label area. Fail if `signal_count` ≥ 2. A bright spot or glare alone must never fail (one signal is not enough; a compact hotspot is not a band).
+3. **holder_plastic** (`precheck_holder`). A slab or toploader, detected by a continuous outer rigid edge, a double outline (the fitted card quad is the inner contour; the outer contour must lie *outside* the card, with a roughly uniform gap on at least three sides in a toploader/slab range, and a low-print-energy, low-colorfulness band between them), specular reflection bands along the edges, and an optional slab-label area. A printed inner border or art box inside the card is not a double outline. Fail if `signal_count` ≥ 2 **and** at least one of those signals is `rigid_outer_edge` or `slab_label`. `double_outline` plus `edge_specular_bands` alone must not fail a loose card. A bright spot or glare alone must never fail (one signal is not enough; a compact hotspot is not a band). Screen_moire is unchanged (Engineer's screen fixtures already fail with good margin).
 
 User-facing messages are on each check (`user_message`). They are short, plain, friendly, and not PSA-branded. If a pre-check fails, the result carries only that pre-check's reason.
 
@@ -320,3 +320,13 @@ Alex, relayed via Chief: "Can we do all bullets but that?"
 - Thresholds are conservative, uncalibrated assumptions. Python reference plus synthetic tests live in `precheck_reference.py` and `test_precheck_reference.py`.
 - Real-card goldens include passing `findings.precheck` measurements and keep their previous grades. PSA, CGC and SGC grader blocks are unchanged.
 - Baseline JSON for this change: `grade-rules.json` d529abe1. See `CHANGES-2026-12-02-precheck.md` and `CHANGES-2026-12-02-precheck.diff`.
+
+## 14. Change note, 2026-12-02: holder margin
+
+Engineer's must_not_reject run of PR #15 showed every real-card fixture passing, but with `double_outline` firing on all seven (`signal_count` 1). One more spurious signal (for example edge glare read as `edge_specular_bands`) would have false-rejected a loose card as `precheck_holder`. The cause was the old search, which accepted a second ridge *inward* of the fitted card quad — the printed border's inner frame, or the art box.
+
+- Tightened `double_outline` (and the band test on `rigid_outer_edge`) so the outer contour must lie outside the fitted card quad, with a uniform gap in a conservative toploader/slab range, and low print energy / colorfulness in the inter-contour band. Threshold keys are labeled assumptions; justifications are in the JSON notes and in `CHANGES-2026-12-02-holder-margin.md`.
+- Fail rule is now `signal_count >= min_signals` **and** at least one of `rigid_outer_edge` or `slab_label` (`require_outer_or_label`). `double_outline` plus `edge_specular_bands` alone cannot fail a card.
+- `screen_moire` is unchanged. Engineer's `reject_screen` / `reject_screen_grid` already fail with good margin.
+- New synthetics: a printed inner border frame alone is not `double_outline`; a real card plus edge glare stays under the holder threshold. Holder synthetics still fail. 35 real-card goldens stay byte-identical.
+- Baseline JSON for this change: `grade-rules.json` f21d5b02. See `CHANGES-2026-12-02-holder-margin.md` and `CHANGES-2026-12-02-holder-margin.diff`.
