@@ -21,6 +21,7 @@ import {
 import { SCAN_CLIENT_TIMEOUT_MS, api, apiBaseUrl, errorMessage, errorPresentation, isPreviewMode, toFriendlyError } from "./api";
 import { prepareScanPhotos } from "./prepare-photo";
 import { parseScanResponseBody, remoteScanAccepted, remoteScanFailureShape } from "./scan-response";
+import { buildScanUploadForm } from "./scan-form";
 import { scanUploadParts } from "./scan-photos";
 import { readUriBytes } from "./bytes";
 import { newId } from "./ids";
@@ -184,15 +185,14 @@ export async function createRemoteScan(input: ScanDraft): Promise<ScanPayload> {
     throw toFriendlyError(err, undefined, undefined, undefined, { stage: "upload" });
   }
 
-  const form = new FormData();
-  form.append("cardId", input.cardId);
-  form.append("grader", grader);
-  if (started.scan_id) form.append("scanId", started.scan_id);
-  for (const part of parts) {
-    form.append(part.field, { uri: part.uri, name: part.name, type: part.type } as unknown as Blob);
-  }
   let res: Response;
   try {
+    const form = await buildScanUploadForm({
+      cardId: input.cardId,
+      grader,
+      scanId: started.scan_id,
+      parts,
+    });
     res = await api("/api/scans", { method: "POST", body: form, timeoutMs: SCAN_CLIENT_TIMEOUT_MS });
   } catch (err) {
     throw toFriendlyError(err, undefined, undefined, undefined, { stage: "upload" });

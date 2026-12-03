@@ -81,6 +81,15 @@ describe("remote scan client timeout", () => {
   });
 });
 
+describe("Expo fetch FormData", () => {
+  it("does not append React Native {uri,name,type} parts", () => {
+    const src = readFileSync(fileURLToPath(new URL("./scan.ts", import.meta.url)), "utf8");
+    expect(src).not.toMatch(/as unknown as Blob/);
+    expect(src).not.toMatch(/uri:\s*part\.uri/);
+    expect(src).toContain("buildScanUploadForm");
+  });
+});
+
 describe("post-200 reshoot payload", () => {
   it("accepts a 200 not-a-card body with an id and null grade_range", () => {
     const payload = scanPayloadFromApiJson(

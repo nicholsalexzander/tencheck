@@ -25,6 +25,7 @@ export const SCAN_ERROR_CODES = [
   "not_found",
   "internal_error",
   "unparseable",
+  "upload_failed",
   "unknown",
 ] as const;
 
@@ -42,6 +43,7 @@ export const FRIENDLY_PREPARE =
 export const FRIENDLY_NOT_FOUND = "TenCheck couldn't reach the scan service. Try again.";
 export const FRIENDLY_UNPARSEABLE = "The server sent a response we couldn't read. Try again.";
 export const FRIENDLY_INTERNAL = "The server couldn't finish grading. Try again.";
+export const FRIENDLY_UPLOAD = "We couldn't upload those photos. Try again.";
 
 export type ScanErrorBody = {
   code: ScanErrorCode;
@@ -73,6 +75,7 @@ export function friendlyMessageForScanCode(
   if (code === "not_found") return FRIENDLY_NOT_FOUND;
   if (code === "unparseable") return FRIENDLY_UNPARSEABLE;
   if (code === "internal_error") return FRIENDLY_INTERNAL;
+  if (code === "upload_failed") return FRIENDLY_UPLOAD;
   return FRIENDLY_GENERIC;
 }
 
@@ -116,6 +119,11 @@ export function prepareFailureDetail(err: unknown, uri?: string): string {
     return "not_readable";
   }
   return "prepare_failed";
+}
+
+export function isFormDataPartFailure(err: unknown): boolean {
+  const blob = `${err instanceof Error ? err.message : String(err ?? "")}`.toLowerCase();
+  return blob.includes("formdatapart") || blob.includes("unsupported formdata");
 }
 
 export function scanErrorCodeFromHttp(
@@ -182,6 +190,15 @@ export function mapScanFailure(input: {
       retryable: true,
       stage: "prepare",
       debug: scanDebugLine({ stage: "prepare", code: detail, thrown: input.err }),
+    };
+  }
+  if (isFormDataPartFailure(input.err)) {
+    return {
+      code: "upload_failed",
+      message: FRIENDLY_UPLOAD,
+      retryable: true,
+      stage: "upload",
+      debug: scanDebugLine({ stage: "upload", code: "upload_failed", thrown: input.err }),
     };
   }
   const record = recordFromBody(input.body);

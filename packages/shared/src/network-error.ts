@@ -36,6 +36,7 @@ export type FriendlyErrorCode =
   | "not_found"
   | "internal_error"
   | "unparseable"
+  | "upload_failed"
   | "unknown";
 
 export type FriendlyErrorShape = {
@@ -74,7 +75,10 @@ export function scanDebugLine(input: {
   if (input.noResponse && input.status == null) base = `${stage} · ${input.noResponse}`;
   else if (typeof input.status === "number") base = `${stage} · HTTP ${input.status} · ${code}`;
   else base = `${stage} · ${code}`;
-  if (input.thrown != null && (code === "unknown" || code === "prepare_failed")) {
+  if (
+    input.thrown != null &&
+    (code === "unknown" || code === "prepare_failed" || code === "upload_failed")
+  ) {
     const extra = sanitizeThrownError(input.thrown);
     if (extra) return `${base} · ${extra}`;
   }

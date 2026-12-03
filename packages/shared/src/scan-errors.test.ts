@@ -11,6 +11,7 @@ import {
   FRIENDLY_BAD_REQUEST,
   FRIENDLY_GRADING_BUSY,
   FRIENDLY_PAYLOAD_TOO_LARGE,
+  FRIENDLY_UPLOAD,
   mapScanFailure,
   scanErrorBody,
   scanErrorCodeFromHttp,
@@ -113,6 +114,23 @@ describe("scan error mapping", () => {
     expect(mapped.debug).toBe(
       "prepare · prepare_failed · TypeError: Cannot read properties of undefined (reading 'JPEG')",
     );
+  });
+
+  it("maps Unsupported FormDataPart to upload_failed with the thrown message", () => {
+    const err = new Error("Unsupported FormDataPart implementation");
+    const mapped = mapScanFailure({ stage: "upload", err });
+    expect(mapped.code).toBe("upload_failed");
+    expect(mapped.message).toBe(FRIENDLY_UPLOAD);
+    expect(mapped.message).not.toBe(FRIENDLY_GENERIC);
+    expect(mapped.debug).toBe("upload · upload_failed · Error: Unsupported FormDataPart implementation");
+  });
+
+  it("never returns a bare generic debug line for a non-HTTP throw", () => {
+    const mapped = mapScanFailure({ stage: "grade", err: new Error("boom") });
+    expect(mapped.code).toBe("unknown");
+    expect(mapped.message).toBe(FRIENDLY_GENERIC);
+    expect(mapped.debug).toContain("boom");
+    expect(mapped.debug).not.toBe("grade · unknown");
   });
 
   it("maps post-success client throws as unknown with sanitized err", () => {

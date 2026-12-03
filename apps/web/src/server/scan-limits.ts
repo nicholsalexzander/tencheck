@@ -65,5 +65,6 @@ export function httpStatusForScanCode(code: ScanErrorCode): number {
   if (code === "internal_error") return 500;
   if (code === "unparseable") return 502;
   if (code === "prepare_failed") return 400;
+  if (code === "upload_failed") return 400;
   return 400;
 }
