@@ -49,6 +49,8 @@ describe("scan request log", () => {
           crops: [{ id: "front_tl", png: Buffer.from("x"), width: 1, height: 1 }],
           cardName: "Test",
           key: FAKE_GEMINI_KEY,
+          maxRetries: 0,
+          fallbackModel: null,
           transport: async () => ({
             ok: false,
             status: 503,
@@ -97,6 +99,8 @@ describe("scan request log", () => {
         crops: [{ id: "front_tl", png: Buffer.from("x"), width: 1, height: 1 }],
         cardName: "Test",
         key: FAKE_GEMINI_KEY,
+        maxRetries: 0,
+        fallbackModel: null,
         transport: async () => ({
           ok: false,
           status: 400,
@@ -137,5 +141,96 @@ describe("scan request log", () => {
     expect(parsed.upstreamStatus).toBe(503);
     expect(parsed.upstreamError).toBe("UNAVAILABLE");
     expect(parsed.upstreamMessage).not.toContain(FAKE_GEMINI_KEY);
+  });
+
+  it("logs attempt count, per-attempt model and status, and the model used", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const request = new Request("http://localhost/api/scans", {
+      headers: { "x-app-version": "9" },
+    });
+    vi.useFakeTimers();
+    try {
+      await withScanLogContext(async () => {
+        let n = 0;
+        const pending = requestGeminiFindings({
+          crops: [{ id: "front_tl", png: Buffer.from("x"), width: 1, height: 1 }],
+          cardName: "Test",
+          key: FAKE_GEMINI_KEY,
+          model: "gemini-3.8-flash",
+          fallbackModel: "gemini-3.6-flash",
+          transport: async (_body, model) => {
+            n += 1;
+            if (model === "gemini-3.8-flash") {
+              return {
+                ok: false,
+                status: 503,
+                json: { error: { code: 503, message: "high demand", status: "UNAVAILABLE" } },
+              };
+            }
+            return {
+              ok: true,
+              status: 200,
+              json: {
+                candidates: [
+                  {
+                    content: {
+                      parts: [
+                        {
+                          text: JSON.stringify({
+                            defects: [
+                              {
+                                region: "front_tl",
+                                type: "none",
+                                severity: "none",
+                                location: "front_tl",
+                                evidence_crop_id: "front_tl",
+                                confidence: 0.93,
+                              },
+                            ],
+                            flags: {
+                              holder_present: { value: false, confidence: 0.93 },
+                              multiple_cards_or_slab: { value: false, confidence: 0.93 },
+                              alteration_suspected: { value: false, confidence: 0.93 },
+                            },
+                            cut: { diamond_cut: "none", confidence: 0.93 },
+                            design_borderless: { value: false, confidence: 0.95 },
+                            is_trading_card: { value: true, confidence: 0.95 },
+                          }),
+                        },
+                      ],
+                    },
+                  },
+                ],
+              },
+            };
+          },
+        });
+        const assertion = pending.then((result) => result);
+        await vi.runAllTimersAsync();
+        const result = await assertion;
+        expect(result.ok).toBe(true);
+        expect(result.model).toBe("gemini-3.6-flash");
+        expect(n).toBeGreaterThan(1);
+        logScanRequest(request, 200, Date.now() - 40);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    const line = String(info.mock.calls[0]?.[0]);
+    const logged = JSON.parse(line) as {
+      gemini_status?: number;
+      gemini_model?: string;
+      gemini_attempts?: number;
+      gemini_attempt_log?: Array<{ model: string; status?: number }>;
+    };
+    expect(logged.gemini_model).toBe("gemini-3.6-flash");
+    expect(logged.gemini_status).toBe(200);
+    expect(logged.gemini_attempts).toBe(logged.gemini_attempt_log?.length);
+    expect(logged.gemini_attempts).toBeGreaterThanOrEqual(2);
+    expect(logged.gemini_attempt_log?.[0]).toEqual({ model: "gemini-3.8-flash", status: 503 });
+    expect(logged.gemini_attempt_log?.at(-1)).toEqual({ model: "gemini-3.6-flash", status: 200 });
+    expect(line).not.toContain(FAKE_GEMINI_KEY);
+    expect(line).not.toMatch(/inlineData|image\/png/i);
+    info.mockRestore();
   });
 });

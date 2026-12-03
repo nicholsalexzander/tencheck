@@ -29,6 +29,7 @@ import {
   type VerdictMath,
 } from "@tencheck/shared";
 import type { DbHandles } from "./db";
+import { lookupReplicatedScan, replicateScan } from "./scan-store";
 import { recordEvent, recordSandboxPurchase, recordScanCompleted } from "./events";
 import { getGradingProvider } from "./grading/index";
 import { newId, nowIso } from "./ids";
@@ -257,7 +258,7 @@ export async function createScan(
   await fs.writeFile(sharePath, png);
 
   const createdAt = nowIso();
-  await handles.db.insert(scans).values({
+  const scanRow = {
     id: scanId,
     userId: user.id,
     cardId: resolved?.id ?? "",
@@ -270,7 +271,9 @@ export async function createScan(
     verdictJson: JSON.stringify(verdict),
     sharePath,
     createdAt,
-  });
+  };
+  await handles.db.insert(scans).values(scanRow);
+  await replicateScan(handles.scanStore, { deviceId: input.deviceId, scan: scanRow });
 
   await recordScanCompleted(handles.db, {
     user_id: user.id,
@@ -301,23 +304,7 @@ export async function createScan(
   });
 
   const nextEntitlement = await entitlementFor(handles, user.id, user.plan, user.planExpiresAt);
-  return toResult(
-    {
-      id: scanId,
-      userId: user.id,
-      cardId: resolved?.id ?? "",
-      grader,
-      frontPath,
-      backPath,
-      estimateJson: JSON.stringify(graded.estimate),
-      modelVersion: graded.modelVersion,
-      costUsd: graded.costUsd,
-      verdictJson: JSON.stringify(verdict),
-      sharePath,
-      createdAt,
-    },
-    nextEntitlement,
-  );
+  return toResult(scanRow, nextEntitlement);
 }
 
 export async function getScan(handles: DbHandles, id: string, deviceId: string): Promise<ScanResult> {
@@ -327,7 +314,11 @@ export async function getScan(handles: DbHandles, id: string, deviceId: string):
     .from(scans)
     .where(and(eq(scans.id, id), eq(scans.userId, user.id)))
     .limit(1);
-  const row = rows[0];
+  let row = rows[0];
+  if (!row) {
+    const replica = await lookupReplicatedScan(handles.scanStore, id);
+    if (replica?.deviceId === deviceId) row = replica.scan;
+  }
   if (!row) throw new NotFoundError("Scan not found");
   const entitlement = await entitlementFor(handles, user.id, user.plan, user.planExpiresAt);
   return toResult(row, entitlement);

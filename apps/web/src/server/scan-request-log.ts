@@ -2,10 +2,18 @@ import { AsyncLocalStorage } from "node:async_hooks";
 
 export const GEMINI_LOG_MESSAGE_MAX = 120;
 
+export type GeminiAttemptLog = {
+  model: string;
+  status?: number;
+};
+
 export type GeminiScanLog = {
   gemini_status?: number;
   gemini_error?: string | null;
   gemini_message?: string | null;
+  gemini_model?: string;
+  gemini_attempts?: number;
+  gemini_attempt_log?: GeminiAttemptLog[];
 };
 
 type ScanLogStore = { gemini?: GeminiScanLog };
@@ -37,13 +45,43 @@ export function recordGeminiScanLog(info: {
   status?: number;
   error?: string | null;
   message?: string | null;
+  model?: string;
 }): void {
   const store = scanLogAls.getStore();
   if (!store) return;
-  const next: GeminiScanLog = {};
+  const prev = store.gemini ?? {};
+  const next: GeminiScanLog = { ...prev };
   if (info.status != null) next.gemini_status = info.status;
   if (info.error) next.gemini_error = info.error;
+  else if (info.status != null && info.status < 400) delete next.gemini_error;
   if (info.message) next.gemini_message = info.message;
+  else if (info.status != null && info.status < 400) delete next.gemini_message;
+  if (info.model) next.gemini_model = info.model;
+  store.gemini = next;
+}
+
+/** Append one Gemini HTTP attempt (model + upstream status) onto the scans log. */
+export function recordGeminiAttempt(info: {
+  model: string;
+  status?: number;
+  error?: string | null;
+  message?: string | null;
+}): void {
+  const store = scanLogAls.getStore();
+  if (!store) return;
+  const prev = store.gemini ?? {};
+  const log = [...(prev.gemini_attempt_log ?? []), { model: info.model, status: info.status }];
+  const next: GeminiScanLog = {
+    ...prev,
+    gemini_model: info.model,
+    gemini_attempts: log.length,
+    gemini_attempt_log: log,
+  };
+  if (info.status != null) next.gemini_status = info.status;
+  if (info.error) next.gemini_error = info.error;
+  else delete next.gemini_error;
+  if (info.message) next.gemini_message = info.message;
+  else delete next.gemini_message;
   store.gemini = next;
 }
 
@@ -68,6 +106,9 @@ export function scanRequestLogLine(input: {
   geminiStatus?: number;
   geminiError?: string | null;
   geminiMessage?: string | null;
+  geminiModel?: string;
+  geminiAttempts?: number;
+  geminiAttemptLog?: GeminiAttemptLog[];
 }): string {
   const payload: Record<string, unknown> = {
     event: "scans",
@@ -79,6 +120,9 @@ export function scanRequestLogLine(input: {
   if (input.geminiStatus != null) payload.gemini_status = input.geminiStatus;
   if (input.geminiError) payload.gemini_error = input.geminiError;
   if (input.geminiMessage) payload.gemini_message = input.geminiMessage;
+  if (input.geminiModel) payload.gemini_model = input.geminiModel;
+  if (input.geminiAttempts != null) payload.gemini_attempts = input.geminiAttempts;
+  if (input.geminiAttemptLog?.length) payload.gemini_attempt_log = input.geminiAttemptLog;
   return JSON.stringify(payload);
 }
 
@@ -93,6 +137,9 @@ export function logScanRequest(request: Request, status: number, startedAt: numb
       geminiStatus: gemini?.gemini_status,
       geminiError: gemini?.gemini_error,
       geminiMessage: gemini?.gemini_message,
+      geminiModel: gemini?.gemini_model,
+      geminiAttempts: gemini?.gemini_attempts,
+      geminiAttemptLog: gemini?.gemini_attempt_log,
     }),
   );
 }

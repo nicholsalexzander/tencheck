@@ -1,5 +1,4 @@
 import {
-  DEFAULT_GEMINI_MODEL,
   GRADE_RULES,
   HYBRID_MODEL_VERSION,
   cvPrechecks,
@@ -16,6 +15,8 @@ import {
   estimateGeminiCostUsd,
   geminiFlagConfidences,
   requestGeminiFindings,
+  resolveGeminiModel,
+  type GeminiRetryClock,
   type GeminiTransport,
 } from "./gemini";
 import { StubGradingProvider } from "./stub";
@@ -33,6 +34,9 @@ export type HybridGradingOptions = {
   transport?: GeminiTransport;
   apiKey?: string;
   model?: string;
+  fallbackModel?: string | null;
+  maxRetries?: number;
+  clock?: GeminiRetryClock;
 };
 
 export class HybridGradingProvider implements GradingProvider {
@@ -69,13 +73,16 @@ export class HybridGradingProvider implements GradingProvider {
 
     const base = findingsFromVision(front, back, input.cardCategory, precheck);
     const crops: RegionCrop[] = [...front.crops, ...(back?.crops ?? [])];
-    const model = this.opts.model || process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
+    const model = this.opts.model || resolveGeminiModel();
     const gemini = await requestGeminiFindings({
       crops,
       cardName: input.cardName,
       key,
       model,
+      fallbackModel: this.opts.fallbackModel,
       transport: this.opts.transport,
+      maxRetries: this.opts.maxRetries,
+      clock: this.opts.clock,
     });
 
     if (!gemini.ok) {
@@ -84,7 +91,7 @@ export class HybridGradingProvider implements GradingProvider {
         base,
         gemini.promptTokens,
         gemini.completionTokens,
-        model,
+        gemini.model,
         ["model_output_invalid"],
       );
     }
@@ -98,7 +105,7 @@ export class HybridGradingProvider implements GradingProvider {
     if (findings.corners.length !== 4 || findings.edges.length !== 4) {
       extra.push("model_output_invalid");
     }
-    return this.finish(input, findings, gemini.promptTokens, gemini.completionTokens, model, extra);
+    return this.finish(input, findings, gemini.promptTokens, gemini.completionTokens, gemini.model, extra);
   }
 
   private finish(
@@ -106,7 +113,7 @@ export class HybridGradingProvider implements GradingProvider {
     findings: GradeFindings,
     promptTokens: number,
     completionTokens: number,
-    model = this.opts.model || process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL,
+    model = this.opts.model || resolveGeminiModel(),
     extraRetakeReasons: string[] = [],
   ): GradeOutput {
     const grader = input.grader ?? "PSA";
