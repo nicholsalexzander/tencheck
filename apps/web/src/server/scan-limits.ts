@@ -61,5 +61,9 @@ export function httpStatusForScanCode(code: ScanErrorCode): number {
   if (code === "not_a_card" || code === "retake") return 422;
   if (code === "offline" || code === "network") return 503;
   if (code === "bad_request") return 400;
+  if (code === "not_found") return 404;
+  if (code === "internal_error") return 500;
+  if (code === "unparseable") return 502;
+  if (code === "prepare_failed") return 400;
   return 400;
 }

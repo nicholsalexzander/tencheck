@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { Aurora } from "../components/Aurora";
 import { BackRow, Banner, Button, ErrorCard, Screen } from "../components/ui";
-import { errorMessage } from "../lib/api";
+import { errorPresentation } from "../lib/api";
 import { tapSuccess } from "../lib/haptics";
 import { submitFeedback } from "../lib/scan";
 import { color, fontFamily, radius, type } from "../lib/theme";
@@ -23,7 +23,7 @@ export default function FeedbackScreen() {
   const [category, setCategory] = useState<(typeof FEEDBACK_CATEGORIES)[number] | "">("");
   const [scanId, setScanId] = useState(typeof scan_id === "string" ? scan_id : "");
   const [status, setStatus] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; debug: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const platform = Platform.OS === "ios" ? "ios" : Platform.OS === "android" ? "android" : "web";
 
@@ -37,7 +37,7 @@ export default function FeedbackScreen() {
       setStatus("Saved. No email is collected.");
       setTimeout(() => router.back(), 900);
     } catch (err) {
-      setError(errorMessage(err));
+      setError(errorPresentation(err));
     } finally {
       setBusy(false);
     }
@@ -80,7 +80,7 @@ export default function FeedbackScreen() {
       </Text>
       <Button label="Submit feedback" loading={busy} disabled={!message.trim()} onPress={() => void submit()} />
       {status ? <Banner tone="success">{status}</Banner> : null}
-      {error ? <ErrorCard message={error} onRetry={() => void submit()} /> : null}
+      {error ? <ErrorCard message={error.message} debug={error.debug} onRetry={() => void submit()} /> : null}
     </Screen>
   );
 }

@@ -2,6 +2,7 @@ import { SAMPLE_CARDS } from "@tencheck/shared";
 import { NextResponse } from "next/server";
 import { getDb } from "@/server/db";
 import { deviceIdFrom } from "@/server/device";
+import { logScanRequest } from "@/server/scan-request-log";
 import { PayloadTooLargeError, filesPayloadTooLarge, requestPayloadTooLarge } from "@/server/scan-limits";
 import { jsonError, scanCatchResponse } from "@/server/scan-route-errors";
 import { createScan, startScanJob } from "@/server/scan-service";
@@ -10,22 +11,40 @@ export const runtime = "nodejs";
 /** Hobby + Fluid compute max is 300s; this route caps at 60s. Literal required by Next.js. */
 export const maxDuration = 60;
 
-export async function GET() {
-  return NextResponse.json({
-    cards: SAMPLE_CARDS,
-    sample_prices_label: SAMPLE_CARDS[0] ? "Sample prices, not live market data" : "",
-  });
+async function withScanLog(request: Request, run: () => Promise<NextResponse>): Promise<NextResponse> {
+  const startedAt = Date.now();
+  let status = 500;
+  try {
+    const res = await run();
+    status = res.status;
+    return res;
+  } catch (err) {
+    const res = scanCatchResponse(err);
+    status = res.status;
+    return res;
+  } finally {
+    logScanRequest(request, status, startedAt);
+  }
+}
+
+export async function GET(request: Request) {
+  return withScanLog(request, async () =>
+    NextResponse.json({
+      cards: SAMPLE_CARDS,
+      sample_prices_label: SAMPLE_CARDS[0] ? "Sample prices, not live market data" : "",
+    }),
+  );
 }
 
 export async function POST(request: Request) {
-  if (requestPayloadTooLarge(request.headers)) {
-    return jsonError("payload_too_large", 413);
-  }
+  return withScanLog(request, async () => {
+    if (requestPayloadTooLarge(request.headers)) {
+      return jsonError("payload_too_large", 413);
+    }
 
-  const deviceId = deviceIdFrom(request);
-  const contentType = request.headers.get("content-type") ?? "";
+    const deviceId = deviceIdFrom(request);
+    const contentType = request.headers.get("content-type") ?? "";
 
-  try {
     if (contentType.includes("application/json")) {
       const body = (await request.json()) as {
         action?: string;
@@ -59,7 +78,5 @@ export async function POST(request: Request) {
     }
     const result = await createScan(getDb(), { deviceId, cardId, front, back, scanId, grader });
     return NextResponse.json(result);
-  } catch (err) {
-    return scanCatchResponse(err);
-  }
+  });
 }

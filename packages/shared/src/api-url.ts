@@ -43,6 +43,41 @@ export function normalizeApiBaseUrl(value: string): string {
 }
 
 /**
+ * Join a baked API origin with a path like `/api/scans`.
+ * If the origin already ends in `/api`, do not produce `/api/api/...`.
+ */
+export function joinApiPath(base: string, path: string): string {
+  const normalizedBase = normalizeApiBaseUrl(base);
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  if (normalizedBase.endsWith("/api") && normalizedPath.startsWith("/api/")) {
+    return `${normalizedBase}${normalizedPath.slice(4)}`;
+  }
+  return `${normalizedBase}${normalizedPath}`;
+}
+
+function apiBaseUrlFromExtra(extra: unknown): string | undefined {
+  if (!extra || typeof extra !== "object" || Array.isArray(extra)) return undefined;
+  const url = (extra as { apiBaseUrl?: unknown }).apiBaseUrl;
+  return typeof url === "string" && url.trim() ? url : undefined;
+}
+
+/**
+ * Release binaries sometimes expose extra on expoConfig, the embedded
+ * manifest, or manifest2.expoClient — not only Constants.expoConfig.
+ */
+export function extraApiUrlFromEmbeddedConfig(input: {
+  expoConfigExtra?: unknown;
+  manifestExtra?: unknown;
+  manifest2ExpoClientExtra?: unknown;
+}): string | undefined {
+  return (
+    apiBaseUrlFromExtra(input.expoConfigExtra) ??
+    apiBaseUrlFromExtra(input.manifestExtra) ??
+    apiBaseUrlFromExtra(input.manifest2ExpoClientExtra)
+  );
+}
+
+/**
  * First usable https URL in `candidates` (env, then extra, then anything else).
  * Returns null when none are usable — callers must enter preview mode.
  */

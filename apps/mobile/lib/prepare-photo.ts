@@ -7,11 +7,30 @@ import {
 
 export type ManipulateAction = { resize: { width?: number; height?: number } };
 
+export type ManipulateOpts = {
+  compress: number;
+  format: "jpeg" | "png";
+  maxLongEdge?: number;
+};
+
 export type ManipulateFn = (
   uri: string,
   actions: ManipulateAction[],
-  opts: { compress: number; format: "jpeg" | "png" },
+  opts: ManipulateOpts,
 ) => Promise<{ uri: string; width?: number; height?: number }>;
+
+type ManipulatorContext = {
+  resize: (size: { width?: number; height?: number }) => ManipulatorContext;
+  renderAsync: () => Promise<{
+    saveAsync: (opts: { compress: number; format: string }) => Promise<{
+      uri: string;
+      width?: number;
+      height?: number;
+    }>;
+    release?: () => void;
+  }>;
+  release?: () => void;
+};
 
 export function manipulatorActionsFor(
   width?: number,
@@ -26,14 +45,79 @@ export function manipulatorActionsFor(
   return [{ resize: { width: maxLongEdge } }];
 }
 
+export function resolveImageManipulator(mod: Record<string, unknown>): {
+  manipulate?: (uri: string, options?: { maxWidth?: number; maxHeight?: number }) => ManipulatorContext;
+  manipulateAsync?: ManipulateFn;
+  SaveFormat: { JPEG: string; PNG: string };
+} {
+  const nested = mod.default;
+  const ns =
+    nested && typeof nested === "object"
+      ? { ...mod, ...(nested as Record<string, unknown>) }
+      : mod;
+  const ImageManipulator = (ns.ImageManipulator ?? ns) as {
+    manipulate?: (uri: string, options?: { maxWidth?: number; maxHeight?: number }) => ManipulatorContext;
+  };
+  const SaveFormat = (ns.SaveFormat as { JPEG: string; PNG: string } | undefined) ?? {
+    JPEG: "jpeg",
+    PNG: "png",
+  };
+  return {
+    manipulate: ImageManipulator.manipulate?.bind(ImageManipulator),
+    manipulateAsync: ns.manipulateAsync as ManipulateFn | undefined,
+    SaveFormat,
+  };
+}
+
 async function defaultManipulate(
   uri: string,
   actions: ManipulateAction[],
-  opts: { compress: number; format: "jpeg" | "png" },
+  opts: ManipulateOpts,
 ): Promise<{ uri: string; width?: number; height?: number }> {
-  const mod = await import("expo-image-manipulator");
-  const format = opts.format === "png" ? mod.SaveFormat.PNG : mod.SaveFormat.JPEG;
-  return mod.manipulateAsync(uri, actions, { compress: opts.compress, format });
+  let mod: Record<string, unknown>;
+  try {
+    mod = (await import("expo-image-manipulator")) as unknown as Record<string, unknown>;
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    throw new Error(`Image manipulator import failed: ${detail}`);
+  }
+  const api = resolveImageManipulator(mod);
+  const maxLongEdge = opts.maxLongEdge ?? SCAN_MAX_LONG_EDGE_PX;
+  const format = opts.format === "png" ? api.SaveFormat.PNG : api.SaveFormat.JPEG;
+
+  if (typeof api.manipulate === "function") {
+    try {
+      const ctx = api.manipulate(uri, { maxWidth: maxLongEdge, maxHeight: maxLongEdge });
+      if (ctx && typeof ctx.renderAsync === "function") {
+        const resize = actions[0]?.resize;
+        const next =
+          resize && (resize.width || resize.height) && typeof ctx.resize === "function"
+            ? ctx.resize(resize)
+            : ctx;
+        const image = await next.renderAsync();
+        try {
+          const saved = await image.saveAsync({ compress: opts.compress, format });
+          return { uri: saved.uri, width: saved.width, height: saved.height };
+        } finally {
+          image.release?.();
+          next.release?.();
+        }
+      }
+    } catch (err) {
+      if (typeof api.manipulateAsync !== "function") {
+        throw err instanceof Error ? err : new Error("Image manipulator context API mismatch");
+      }
+    }
+  }
+
+  if (typeof api.manipulateAsync !== "function") {
+    throw new Error("Image manipulator is unavailable");
+  }
+  return api.manipulateAsync(uri, actions, {
+    compress: opts.compress,
+    format: "jpeg",
+    maxLongEdge,
+  });
 }
 
 async function defaultSizeOf(uri: string): Promise<number | null> {
@@ -62,7 +146,11 @@ export async function prepareScanPhoto(
   const result = await manipulate(uri, actions, {
     compress: SCAN_JPEG_QUALITY,
     format: "jpeg",
+    maxLongEdge: SCAN_MAX_LONG_EDGE_PX,
   });
+  if (!/\.jpe?g(\?|$)/i.test(result.uri) && /\.hei[cf](\?|$)/i.test(result.uri)) {
+    throw new Error(`File '${result.uri}' is not readable`);
+  }
   let bytes = await sizeOf(result.uri);
   if (bytes != null && bytes > SCAN_MAX_BYTES_PER_IMAGE) {
     const tighter = downscaleSize(result.width ?? 1280, result.height ?? 1280, 1280);
@@ -71,7 +159,7 @@ export async function prepareScanPhoto(
       tighter.width >= tighter.height
         ? [{ resize: { width: tighter.width } }]
         : [{ resize: { height: tighter.height } }],
-      { compress: 0.55, format: "jpeg" },
+      { compress: 0.55, format: "jpeg", maxLongEdge: 1280 },
     );
     bytes = await sizeOf(again.uri);
     return { uri: again.uri, width: again.width, height: again.height, bytes };

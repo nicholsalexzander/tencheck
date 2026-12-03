@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SCAN_JPEG_QUALITY, SCAN_MAX_LONG_EDGE_PX, downscaleSize } from "@tencheck/shared";
-import { manipulatorActionsFor, prepareScanPhoto, prepareScanPhotos } from "./prepare-photo";
+import { manipulatorActionsFor, prepareScanPhoto, prepareScanPhotos, resolveImageManipulator } from "./prepare-photo";
 
 describe("on-device downscale", () => {
   it("plans a long-edge resize for 12MP photos and jpeg compress", () => {
@@ -27,8 +27,51 @@ describe("on-device downscale", () => {
     expect(calls[0]).toEqual({
       uri: "file://camera-front.jpg",
       actions: [{ resize: { width: 1600 } }],
-      opts: { compress: SCAN_JPEG_QUALITY, format: "jpeg" },
+      opts: { compress: SCAN_JPEG_QUALITY, format: "jpeg", maxLongEdge: SCAN_MAX_LONG_EDGE_PX },
     });
+  });
+
+  it("always passes maxLongEdge so 48MP and HEIC loads downsample", async () => {
+    const calls: { uri: string; opts: { maxLongEdge?: number; format: string } }[] = [];
+    const heic = await prepareScanPhoto("file:///tmp/IMG_4820.HEIC", {
+      width: 8064,
+      height: 6048,
+      sizeOf: async () => 380_000,
+      manipulate: async (uri, actions, opts) => {
+        calls.push({ uri, opts });
+        if (!opts.maxLongEdge) throw new Error(`File '${uri}' is not readable`);
+        return { uri: "file:///tmp/IMG_4820.jpg", width: 1600, height: 1200 };
+      },
+    });
+    expect(heic.uri).toBe("file:///tmp/IMG_4820.jpg");
+    expect(calls[0]?.opts).toEqual({
+      compress: SCAN_JPEG_QUALITY,
+      format: "jpeg",
+      maxLongEdge: SCAN_MAX_LONG_EDGE_PX,
+    });
+    expect(manipulatorActionsFor(8064, 6048)).toEqual([{ resize: { width: 1600 } }]);
+    expect(manipulatorActionsFor(undefined, undefined)).toEqual([{ resize: { width: 1600 } }]);
+  });
+
+  it("resolves SaveFormat from a default-export Metro interop module", () => {
+    const api = resolveImageManipulator({
+      default: {
+        SaveFormat: { JPEG: "jpeg", PNG: "png" },
+        manipulateAsync: async () => ({ uri: "x" }),
+      },
+    });
+    expect(api.SaveFormat.JPEG).toBe("jpeg");
+    expect(typeof api.manipulateAsync).toBe("function");
+  });
+
+  it("prefers ImageManipulator.manipulate when Metro puts it on the namespace", () => {
+    const api = resolveImageManipulator({
+      ImageManipulator: {
+        manipulate: () => ({ renderAsync: async () => ({ saveAsync: async () => ({ uri: "y" }) }) }),
+      },
+      SaveFormat: { JPEG: "jpeg", PNG: "png" },
+    });
+    expect(typeof api.manipulate).toBe("function");
   });
 
   it("prepares front and back independently for the upload payload", async () => {

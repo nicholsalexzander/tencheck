@@ -98,6 +98,35 @@ describe("compareGraders panel", () => {
   });
 });
 
+describe("sparse reshoot payloads", () => {
+  it("renders a retake when grade_range, verdict, and prices are missing", () => {
+    const view = viewForScan({
+      grader: "PSA",
+      grade: { low: null, high: null, confidence: null },
+      estimate: { reshoot_required: true, retake_reasons: ["precheck_not_card_like"] },
+    });
+    expect(view.range).toBe("Retake — no grade");
+    expect(view.verdict.kind).toBe("reshoot");
+    expect(view.displayValues.raw).toBe(0);
+    expect(view.rangeCaption).toMatch(/trading card/i);
+  });
+
+  it("does not throw when grade_range lows are null or card/verdict are omitted", () => {
+    const view = viewForScan({
+      grader: "PSA",
+      estimate: {
+        reshoot_required: true,
+        retake_reasons: ["precheck_not_card_like"],
+        grade_range: { low: null as unknown as number, high: null as unknown as number },
+        confidence: null as unknown as number,
+      },
+    });
+    expect(view.range).toBe("Retake — no grade");
+    expect(view.verdict.kind).toBe("reshoot");
+    expect(compareView({ grader: "PSA" }).map((r) => r.kind)).toEqual(["reshoot", "reshoot", "reshoot"]);
+  });
+});
+
 describe("not_a_card retake UI", () => {
   it("shows the JSON user_message on a not_a_card retake, never a sample grade", () => {
     const base = demoScan("PSA");

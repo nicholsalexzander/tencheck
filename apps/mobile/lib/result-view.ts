@@ -24,8 +24,8 @@ import {
 
 export type ScanLike = {
   grader: GraderId;
-  grade: { low: number | null; high: number | null; confidence: number | null };
-  estimate: Pick<
+  grade?: { low: number | null; high: number | null; confidence: number | null } | null;
+  estimate?: Pick<
     GradeEstimate,
     | "grade_range"
     | "reshoot_required"
@@ -34,9 +34,9 @@ export type ScanLike = {
     | "limiting_attribute"
     | "ungradable_risk"
     | "retake_reasons"
-  >;
-  card: SampleValues;
-  verdict: VerdictMath;
+  > | null;
+  card?: SampleValues | null;
+  verdict?: VerdictMath | null;
   validation?: "validated" | "unvalidated";
   disclaimer?: string;
   sample_prices_label?: string;
@@ -124,18 +124,66 @@ function feeLine(verdict: VerdictMath): string {
   return `$${tier.feeUsd.toFixed(2)} ${verdict.grader} fee + ~$${Math.round(verdict.shipping.estimateUsd)} ship`;
 }
 
+function emptyCard(): SampleValues {
+  return {
+    cardId: "",
+    cardName: "Card",
+    set: "",
+    year: 0,
+    category: "pokemon",
+    raw: 0,
+    grade9: 0,
+    grade10: 0,
+    psa9: 0,
+    psa10: 0,
+    cgc9: 0,
+    cgc10: 0,
+    cgcPristine10: 0,
+    sgc9: 0,
+    sgc10: 0,
+    sgcPristine10: 0,
+    sample: true,
+    label: SAMPLE_PRICES_LABEL,
+  };
+}
+
+function rangeOrNull(estimate: ScanLike["estimate"]): { low: number; high: number } | null {
+  const range = estimate?.grade_range;
+  if (!range) return null;
+  if (typeof range.low !== "number" || typeof range.high !== "number") return null;
+  if (!Number.isFinite(range.low) || !Number.isFinite(range.high)) return null;
+  return { low: range.low, high: range.high };
+}
+
+function safeEstimate(scan: ScanLike): NonNullable<ScanLike["estimate"]> {
+  const estimate = scan.estimate ?? { reshoot_required: true };
+  const range = rangeOrNull(estimate);
+  const confidence = typeof estimate.confidence === "number" && Number.isFinite(estimate.confidence)
+    ? estimate.confidence
+    : undefined;
+  return {
+    ...estimate,
+    grade_range: range ?? undefined,
+    confidence,
+    reshoot_required: estimate.reshoot_required === true || (!range && estimate.ungradable_risk?.flagged !== true),
+  };
+}
+
 export function viewForScan(scan: ScanLike, graderOverride?: GraderId): ResultView {
-  const grader = graderOverride ?? scan.grader;
+  const grader = graderOverride ?? scan.grader ?? "PSA";
+  const estimate = safeEstimate(scan);
+  const card = scan.card ?? emptyCard();
   const cannotGrade =
-    scan.verdict.kind === "cannot_grade" || scan.estimate.ungradable_risk?.flagged === true;
+    scan.verdict?.kind === "cannot_grade" || estimate.ungradable_risk?.flagged === true;
+  const range = rangeOrNull(estimate);
   const mapped =
-    scan.estimate.grade_range && !scan.estimate.reshoot_required && !cannotGrade
-      ? mapPredictedRange(scan.estimate.grade_range, grader, scan.estimate.confidence ?? 0)
+    range && !estimate.reshoot_required && !cannotGrade
+      ? mapPredictedRange(range, grader, estimate.confidence ?? 0)
       : null;
   const verdict =
-    grader === scan.verdict.grader
+    scan.verdict && typeof scan.verdict.kind === "string" && grader === scan.verdict.grader
       ? scan.verdict
-      : computeVerdict({ estimate: scan.estimate, values: scan.card, grader });
+      : computeVerdict({ estimate, values: card, grader });
   const validation = validationFor(grader);
   const unvalidated = scan.validation === "unvalidated" || validation.validation === "unvalidated";
   return {
@@ -150,15 +198,15 @@ export function viewForScan(scan: ScanLike, graderOverride?: GraderId): ResultVi
       ? mapped.high.label
       : cannotGrade
         ? "Cannot grade — suspected alteration"
-        : retakeUserMessage(scan.estimate.retake_reasons, undefined, "No grade"),
+        : retakeUserMessage(estimate.retake_reasons, undefined, "No grade"),
     low: mapped?.low ?? null,
     high: mapped?.high ?? null,
-    confidence: mapped ? (scan.grade.confidence ?? null) : null,
+    confidence: mapped ? (scan.grade?.confidence ?? null) : null,
     showAttributeTiles: showAttributeTiles(grader),
     scaleNotes: scaleNotes(grader),
     unvalidated,
     validationLabel: unvalidated ? "unvalidated" : "validated",
-    displayValues: displayValuesFor(scan.card, grader),
+    displayValues: displayValuesFor(card, grader),
     verdict,
     feeLine: feeLine(verdict),
     samplePricesLabel: scan.sample_prices_label || SAMPLE_PRICES_LABEL,
@@ -177,7 +225,8 @@ export function shareResultMessage(
 }
 
 export function compareView(scan: ScanLike): GraderComparison[] {
-  return compareGraders(scan.card, scan.estimate);
+  const card = scan.card ?? emptyCard();
+  return compareGraders(card, safeEstimate(scan));
 }
 
 export const ALL_GRADERS: GraderId[] = [...GRADER_IDS];

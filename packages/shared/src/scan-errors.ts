@@ -1,4 +1,14 @@
-import { FRIENDLY_GENERIC, FRIENDLY_NETWORK, FRIENDLY_OFFLINE, FRIENDLY_TIMEOUT, FRIENDLY_UNAVAILABLE, friendlyNetworkError, type FriendlyErrorShape } from "./network-error";
+import {
+  FRIENDLY_GENERIC,
+  FRIENDLY_NETWORK,
+  FRIENDLY_OFFLINE,
+  FRIENDLY_TIMEOUT,
+  FRIENDLY_UNAVAILABLE,
+  friendlyNetworkError,
+  scanDebugLine,
+  type FriendlyErrorShape,
+  type ScanStage,
+} from "./network-error";
 import { notACardUserMessage, retakeUserMessage } from "./grading/grade-rules";
 
 export const SCAN_ERROR_CODES = [
@@ -11,6 +21,10 @@ export const SCAN_ERROR_CODES = [
   "retake",
   "unavailable",
   "bad_request",
+  "prepare_failed",
+  "not_found",
+  "internal_error",
+  "unparseable",
   "unknown",
 ] as const;
 
@@ -23,6 +37,11 @@ export const FRIENDLY_RETAKE =
   "That photo isn't a clear loose card. Take it out of any sleeve or holder and retake.";
 export const FRIENDLY_BAD_REQUEST =
   "We couldn't process those photos. Retake front and back and try again.";
+export const FRIENDLY_PREPARE =
+  "We couldn't read that photo. Capture it again, or pick a downloaded JPEG from your library.";
+export const FRIENDLY_NOT_FOUND = "TenCheck couldn't reach the scan service. Try again.";
+export const FRIENDLY_UNPARSEABLE = "The server sent a response we couldn't read. Try again.";
+export const FRIENDLY_INTERNAL = "The server couldn't finish grading. Try again.";
 
 export type ScanErrorBody = {
   code: ScanErrorCode;
@@ -50,6 +69,10 @@ export function friendlyMessageForScanCode(
   if (code === "not_a_card") return notACardUserMessage() || FRIENDLY_RETAKE;
   if (code === "retake") return retakeUserMessage(reasons, undefined, FRIENDLY_RETAKE) || FRIENDLY_RETAKE;
   if (code === "bad_request") return FRIENDLY_BAD_REQUEST;
+  if (code === "prepare_failed") return FRIENDLY_PREPARE;
+  if (code === "not_found") return FRIENDLY_NOT_FOUND;
+  if (code === "unparseable") return FRIENDLY_UNPARSEABLE;
+  if (code === "internal_error") return FRIENDLY_INTERNAL;
   return FRIENDLY_GENERIC;
 }
 
@@ -85,6 +108,16 @@ function reasonsFrom(record: Record<string, unknown> | null): string[] | undefin
   return reasons.length ? reasons : undefined;
 }
 
+export function prepareFailureDetail(err: unknown, uri?: string): string {
+  const blob = `${err instanceof Error ? err.message : String(err ?? "")} ${uri ?? ""}`.toLowerCase();
+  if (/\.hei[cf]\b|image\/hei[cf]|\bheic\b|\bheif\b/.test(blob)) return "heic";
+  if (/\bph:\/\/|assets-library:/.test(blob)) return "ph";
+  if (/not readable|cannot be found|could not load|image cannot be found|corrupted image/.test(blob)) {
+    return "not_readable";
+  }
+  return "prepare_failed";
+}
+
 export function scanErrorCodeFromHttp(
   status?: number,
   body?: unknown,
@@ -103,12 +136,27 @@ export function scanErrorCodeFromHttp(
   if (status === 413) return "payload_too_large";
   if (status === 429) return "grading_busy";
   if (status === 408 || status === 504) return "timeout";
+  if (status === 404) return "not_found";
+  if (status === 422) return "retake";
   if (status === 400) return "bad_request";
+  if (status === 500) return "internal_error";
   if (status === 503) {
     if (blob.includes("unavailable") || blob.includes("gemini_api_key")) return "unavailable";
     return "grading_busy";
   }
   return null;
+}
+
+function attachDebug(
+  shape: Omit<FriendlyErrorShape, "debug">,
+  input: { status?: number; stage?: ScanStage },
+): FriendlyErrorShape {
+  const stage = input.stage ?? shape.stage ?? (input.status != null ? "upload" : "grade");
+  return {
+    ...shape,
+    stage,
+    debug: scanDebugLine({ stage, status: input.status, code: shape.code }),
+  };
 }
 
 export function mapScanFailure(input: {
@@ -117,9 +165,24 @@ export function mapScanFailure(input: {
   rawText?: string;
   err?: unknown;
   offline?: boolean;
+  stage?: ScanStage;
 }): FriendlyErrorShape {
   if (input.offline) {
-    return { code: "offline", message: FRIENDLY_OFFLINE, retryable: true };
+    return friendlyNetworkError(input.err ?? new Error("offline"), {
+      offline: true,
+      status: input.status,
+      stage: input.stage ?? "upload",
+    });
+  }
+  if (input.stage === "prepare") {
+    const detail = prepareFailureDetail(input.err);
+    return {
+      code: "prepare_failed",
+      message: FRIENDLY_PREPARE,
+      retryable: true,
+      stage: "prepare",
+      debug: scanDebugLine({ stage: "prepare", code: detail, thrown: input.err }),
+    };
   }
   const record = recordFromBody(input.body);
   const reasons = reasonsFrom(record);
@@ -139,10 +202,20 @@ export function mapScanFailure(input: {
         : passThrough
           ? custom
           : friendlyMessageForScanCode(code, reasons);
-    return { code, message, retryable: true };
+    return attachDebug({ code, message, retryable: true }, input);
+  }
+  const httpOk = input.status != null && input.status >= 200 && input.status < 300;
+  // 2xx that failed the id/JSON contract (no client exception yet). Client throws
+  // after a 200 — payload mapping, persist, result render — stay unknown + sanitized.
+  if (httpOk && (input.stage === "parse" || input.stage == null)) {
+    return attachDebug(
+      { code: "unparseable", message: FRIENDLY_UNPARSEABLE, retryable: true },
+      { status: input.status, stage: "parse" },
+    );
   }
   return friendlyNetworkError(input.err ?? new Error("scan failed"), {
     status: input.status,
     offline: false,
+    stage: input.stage,
   });
 }

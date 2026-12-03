@@ -275,15 +275,18 @@ export function Row({
 
 export function ErrorCard({
   message,
+  debug,
   onRetry,
 }: {
   message: string;
+  debug?: string;
   onRetry?: () => void;
 }) {
   return (
     <View style={styles.error}>
       <Text style={styles.errorTitle}>Couldn’t finish that</Text>
       <Text style={styles.errorBody}>{message}</Text>
+      {debug ? <Text style={styles.errorDebug}>{debug}</Text> : null}
       {onRetry ? <Button label="Try again" onPress={onRetry} style={{ marginTop: 8 }} /> : null}
     </View>
   );
@@ -405,6 +408,12 @@ const styles = StyleSheet.create({
   },
   errorTitle: { ...type.headline, fontSize: 18 },
   errorBody: { ...type.body },
+  errorDebug: {
+    fontFamily,
+    fontSize: 11,
+    lineHeight: 15,
+    color: color.faint,
+  },
   disc: {
     fontSize: 11,
     color: color.muted,

@@ -18,8 +18,9 @@ import {
   type GraderId,
   type PlanId,
 } from "@tencheck/shared";
-import { SCAN_CLIENT_TIMEOUT_MS, api, apiBaseUrl, errorMessage, isPreviewMode, toFriendlyError } from "./api";
+import { SCAN_CLIENT_TIMEOUT_MS, api, apiBaseUrl, errorMessage, errorPresentation, isPreviewMode, toFriendlyError } from "./api";
 import { prepareScanPhotos } from "./prepare-photo";
+import { parseScanResponseBody, remoteScanAccepted, remoteScanFailureShape } from "./scan-response";
 import { scanUploadParts } from "./scan-photos";
 import { readUriBytes } from "./bytes";
 import { newId } from "./ids";
@@ -163,20 +164,26 @@ export async function createPreviewScan(input: ScanDraft): Promise<ScanPayload> 
 
 export async function createRemoteScan(input: ScanDraft): Promise<ScanPayload> {
   const grader = resolveGrader(input.grader, await loadDefaultGrader());
-  const start = await api("/api/scans", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ action: "start", cardId: input.cardId, grader }),
-  });
+  let prepared: { frontUri: string; backUri: string | null };
+  try {
+    prepared = await prepareScanPhotos(input);
+  } catch (err) {
+    throw toFriendlyError(err, undefined, undefined, undefined, { stage: "prepare" });
+  }
+  const parts = scanUploadParts(prepared);
+
   let started: { scan_id?: string } = {};
   try {
-    started = (await start.json()) as { scan_id?: string };
-  } catch {
-    started = {};
+    const start = await api("/api/scans", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "start", cardId: input.cardId, grader }),
+    });
+    started = parseScanResponseBody(await start.text()) as { scan_id?: string };
+  } catch (err) {
+    throw toFriendlyError(err, undefined, undefined, undefined, { stage: "upload" });
   }
 
-  const prepared = await prepareScanPhotos(input);
-  const parts = scanUploadParts(prepared);
   const form = new FormData();
   form.append("cardId", input.cardId);
   form.append("grader", grader);
@@ -184,24 +191,35 @@ export async function createRemoteScan(input: ScanDraft): Promise<ScanPayload> {
   for (const part of parts) {
     form.append(part.field, { uri: part.uri, name: part.name, type: part.type } as unknown as Blob);
   }
-  const res = await api("/api/scans", { method: "POST", body: form, timeoutMs: SCAN_CLIENT_TIMEOUT_MS });
-  const rawText = await res.text();
-  let json: Record<string, unknown> = {};
+  let res: Response;
   try {
-    json = JSON.parse(rawText) as Record<string, unknown>;
-  } catch {
-    json = {};
+    res = await api("/api/scans", { method: "POST", body: form, timeoutMs: SCAN_CLIENT_TIMEOUT_MS });
+  } catch (err) {
+    throw toFriendlyError(err, undefined, undefined, undefined, { stage: "upload" });
   }
+  const rawText = await res.text();
+  const json = parseScanResponseBody(rawText);
   if (res.status === 402) {
     throw new PaywallNeededError(
       (json.entitlement as ReturnType<typeof computeEntitlement>) ?? (await entitlementNow()),
     );
   }
-  if (!res.ok || !json.id) {
-    throw toFriendlyError(new Error("scan failed"), res.status, json, rawText);
+  if (!remoteScanAccepted(res.status, json)) {
+    throw toFriendlyError(new Error("scan failed"), res.status, json, rawText, {
+      stage: remoteScanFailureShape(res.status, json, rawText).stage,
+    });
   }
-  const payload = scanPayloadFromApiJson(json, false, { front: input.frontUri, back: input.backUri });
-  await persistScan(payload);
+  let payload: ScanPayload;
+  try {
+    payload = scanPayloadFromApiJson(json, false, { front: input.frontUri, back: input.backUri });
+  } catch (err) {
+    throw toFriendlyError(err, undefined, undefined, undefined, { stage: "parse" });
+  }
+  try {
+    await persistScan(payload);
+  } catch {
+    /* 200 already succeeded; result screen can refetch by id */
+  }
   return payload;
 }
 
@@ -228,8 +246,18 @@ export async function getScan(id: string): Promise<ScanPayload> {
       throw toFriendlyError(new Error("load failed"), res.status);
     }
     const json = (await res.json()) as Record<string, unknown>;
-    const payload = scanPayloadFromApiJson(json, false, { front: local?.front_uri, back: local?.back_uri });
-    await persistScan(payload);
+    let payload: ScanPayload;
+    try {
+      payload = scanPayloadFromApiJson(json, false, { front: local?.front_uri, back: local?.back_uri });
+    } catch (err) {
+      if (local) return local;
+      throw toFriendlyError(err, undefined, undefined, undefined, { stage: "parse" });
+    }
+    try {
+      await persistScan(payload);
+    } catch {
+      /* still return the in-memory payload */
+    }
     return payload;
   } catch (err) {
     if (local) return local;
@@ -372,5 +400,5 @@ export async function setPreferredGrader(grader: GraderId): Promise<GraderId> {
   return next;
 }
 
-export { apiBaseUrl, errorMessage, isPreviewMode };
+export { apiBaseUrl, errorMessage, errorPresentation, isPreviewMode };
 export type { PlanId, FeedbackCategory, LocalPlan, GraderId };
