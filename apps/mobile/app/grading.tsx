@@ -11,7 +11,7 @@ import Animated, {
 import { Aurora } from "../components/Aurora";
 import { ErrorCard, PreviewChip, Screen } from "../components/ui";
 import { SAMPLE_CARD, SAMPLE_CARD_BACK } from "../lib/fixtures";
-import { PaywallNeededError, errorMessage, getScanDraft, isPreviewMode, runScan } from "../lib/scan";
+import { PaywallNeededError, errorPresentation, getScanDraft, isPreviewMode, runScan } from "../lib/scan";
 import { scanPhotoSources } from "../lib/scan-photos";
 import { useShotMode } from "../lib/shot";
 import { tapSuccess } from "../lib/haptics";
@@ -28,7 +28,7 @@ export default function GradingScreen() {
     { front: SAMPLE_CARD, back: SAMPLE_CARD_BACK },
   );
   const [step, setStep] = useState(shot ? 2 : 0);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; debug: string } | null>(null);
   const scanY = useSharedValue(0);
 
   useEffect(() => {
@@ -66,15 +66,26 @@ export default function GradingScreen() {
         const wait = Math.max(0, 2800 - (Date.now() - started));
         await new Promise((r) => setTimeout(r, wait));
         if (cancelled) return;
-        await tapSuccess();
-        router.replace(`/result/${result.id}`);
+        try {
+          await tapSuccess();
+        } catch {
+          /* haptic is optional */
+        }
+        if (!result?.id) {
+          throw new Error("missing scan id after success");
+        }
+        try {
+          router.replace(`/result/${result.id}`);
+        } catch (navErr) {
+          throw navErr instanceof Error ? navErr : new Error("navigation failed after success");
+        }
       } catch (err) {
         if (cancelled) return;
         if (err instanceof PaywallNeededError) {
           router.replace("/paywall");
           return;
         }
-        setError(errorMessage(err));
+        setError(errorPresentation(err));
       }
     })();
     return () => {
@@ -116,7 +127,8 @@ export default function GradingScreen() {
         ) : null}
         {error ? (
           <ErrorCard
-            message={error}
+            message={error.message}
+            debug={error.debug}
             onRetry={() => {
               setError(null);
               router.replace("/grading");

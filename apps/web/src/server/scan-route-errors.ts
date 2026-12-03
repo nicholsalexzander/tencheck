@@ -45,5 +45,5 @@ export function scanCatchResponse(err: unknown): NextResponse {
   if (err instanceof GradingUnavailableError) {
     return jsonError("unavailable", 503, { message: err.message });
   }
-  return jsonError("bad_request", 400);
+  return jsonError("internal_error", 500);
 }

@@ -27,6 +27,7 @@ import {
 import { SAMPLE_CARD, SAMPLE_CARD_BACK } from "../lib/fixtures";
 import { tapMedium, tapSuccess } from "../lib/haptics";
 import { useNightvaultInsets } from "../lib/insets";
+import { cameraCaptureOptions, libraryPickerOptions, sizeFromPickerAsset } from "../lib/library-picker";
 import { getDefaultGrader, setScanDraft } from "../lib/scan";
 import { capturePreviewSource, shouldUseBundledSampleShutter } from "../lib/scan-photos";
 import { useShotMode } from "../lib/shot";
@@ -92,7 +93,7 @@ export default function ScanScreen() {
       return;
     }
     if (!liveCamera) return;
-    const shotPic = await camera.current?.takePictureAsync({ quality: 0.85 });
+    const shotPic = await camera.current?.takePictureAsync(cameraCaptureOptions());
     if (!shotPic?.uri) return;
     rememberSize(shotPic.uri, shotPic.width, shotPic.height);
     setCap((s) => reviewCapturedPhoto(s, shotPic.uri));
@@ -104,15 +105,12 @@ export default function ScanScreen() {
       const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!perm.granted) return;
     }
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ["images"],
-      quality: 0.85,
-      allowsMultipleSelection: false,
-    });
+    const result = await ImagePicker.launchImageLibraryAsync(libraryPickerOptions());
     if (result.canceled || !result.assets[0]) return;
     const asset = result.assets[0];
-    rememberSize(asset.uri, asset.width, asset.height);
-    setCap((s) => reviewCapturedPhoto(s, asset.uri));
+    const sized = sizeFromPickerAsset(asset);
+    rememberSize(sized.uri, sized.width, sized.height);
+    setCap((s) => reviewCapturedPhoto(s, sized.uri));
   }
 
   function confirm() {

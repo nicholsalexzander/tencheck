@@ -11,7 +11,7 @@ import { BackRow, Button, Disclaimer, ErrorCard, PreviewChip, Screen, TextLink }
 import { VerdictBanner } from "../../components/VerdictBanner";
 import { DEMO_SCAN_ID, SAMPLE_CARD, SAMPLE_CARD_BACK, demoScan, demoScanById } from "../../lib/fixtures";
 import { scanPhotoSources } from "../../lib/scan-photos";
-import { errorMessage } from "../../lib/api";
+import { errorPresentation } from "../../lib/api";
 import { tapSuccess } from "../../lib/haptics";
 import { formatMoney } from "../../lib/ids";
 import { shareResultMessage, viewForScan } from "../../lib/result-view";
@@ -32,7 +32,7 @@ export default function ResultScreen() {
   const insets = useNightvaultInsets();
   const seeded = demoScanById(String(id)) ?? (shot || id === DEMO_SCAN_ID ? demoScan(shotGrader ?? "PSA") : null);
   const [data, setData] = useState<ScanPayload | null>(seeded);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; debug: string } | null>(null);
   const [vaultState, setVaultState] = useState<"idle" | "saving" | "saved">("idle");
   const [override, setOverride] = useState<GraderId | null>(shotGrader);
   const stickyPad = insets.bottom + 10;
@@ -50,7 +50,7 @@ export default function ResultScreen() {
           if (existing) setVaultState("saved");
         }
       } catch (err) {
-        if (!cancelled) setError(errorMessage(err));
+        if (!cancelled) setError(errorPresentation(err));
       }
     })();
     return () => {
@@ -58,28 +58,37 @@ export default function ResultScreen() {
     };
   }, [id, shot]);
 
-  const view = useMemo(
-    () => (data ? viewForScan(data, override ?? undefined) : null),
-    [data, override],
-  );
+  const viewState = useMemo(() => {
+    if (!data) return { kind: "empty" as const };
+    try {
+      return { kind: "ok" as const, view: viewForScan(data, override ?? undefined) };
+    } catch (err) {
+      return { kind: "error" as const, error: errorPresentation(err) };
+    }
+  }, [data, override]);
 
-  if (error) {
+  const shownError = error ?? (viewState.kind === "error" ? viewState.error : null);
+  if (shownError) {
     return (
       <Screen>
         <BackRow />
-        <ErrorCard message={error} onRetry={() => router.replace(`/result/${id}`)} />
+        <ErrorCard message={shownError.message} debug={shownError.debug} onRetry={() => router.replace(`/result/${id}`)} />
       </Screen>
     );
   }
 
-  if (!data || !view) {
+  if (!data || viewState.kind !== "ok") {
     return <LoadingScreen label="Loading result…" />;
   }
+  const view = viewState.view;
 
   const scan = data;
   const shown = view;
   const preview = scan.preview || isPreviewMode() || shot;
-  const sub = scan.estimate.subgrades;
+  const sub = scan.estimate?.subgrades;
+  const subOk = Boolean(
+    sub && ATTRS.every((name) => typeof sub[name]?.score === "number"),
+  );
   const photos = scanPhotoSources(
     {
       frontUri: scan.front_uri,
@@ -92,7 +101,7 @@ export default function ResultScreen() {
 
   async function share() {
     await markShared(scan.id);
-    const message = shareResultMessage(shown, scan.card.cardName);
+    const message = shareResultMessage(shown, scan.card?.cardName ?? "Card");
     await Share.share({ message });
   }
 
@@ -120,9 +129,9 @@ export default function ResultScreen() {
             href="/"
             center={
               <View style={styles.head}>
-                <Text style={styles.cardName}>{scan.card.cardName}</Text>
+                <Text style={styles.cardName}>{scan.card?.cardName ?? "Card"}</Text>
                 <Text style={styles.subhead}>
-                  {scan.card.set} · {scan.card.year}
+                  {scan.card?.set ?? ""} · {scan.card?.year ?? ""}
                 </Text>
               </View>
             }
@@ -173,7 +182,7 @@ export default function ResultScreen() {
             </View>
           ) : null}
 
-          {shown.showAttributeTiles && sub ? (
+          {shown.showAttributeTiles && subOk && sub ? (
             <View style={styles.subGrid}>
               {ATTRS.map((name) => (
                 <Glass key={name} style={styles.tile} padded={false}>

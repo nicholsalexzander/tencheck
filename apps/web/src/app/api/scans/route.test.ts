@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { SCAN_ROUTE_MAX_DURATION_SECONDS, scanErrorBody } from "@tencheck/shared";
 import { ScanTimeoutError } from "@/server/scan-limits";
 import { isAbortOrTimeout, scanCatchResponse } from "@/server/scan-route-errors";
@@ -13,12 +13,20 @@ describe("scans route payload guard", () => {
         "content-length": "4500000",
       },
     });
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
     const res = await POST(request);
     expect(res.status).toBe(413);
     const json = (await res.json()) as { code?: string; error?: string; message?: string };
     expect(json.code).toBe("payload_too_large");
     expect(json.error).toBe("payload_too_large");
     expect(json.message).toBe(scanErrorBody("payload_too_large").message);
+    expect(info).toHaveBeenCalledTimes(1);
+    const logged = JSON.parse(String(info.mock.calls[0]?.[0]));
+    expect(logged.event).toBe("scans");
+    expect(logged.status).toBe(413);
+    expect(typeof logged.duration_ms).toBe("number");
+    expect(logged.gemini_status).toBeUndefined();
+    info.mockRestore();
   });
 });
 
@@ -39,5 +47,9 @@ describe("scans route duration", () => {
     const fromDeadline = scanCatchResponse(new ScanTimeoutError());
     expect(fromDeadline.status).toBe(504);
     await expect(fromDeadline.json()).resolves.toEqual(scanErrorBody("timeout"));
+
+    const fromUnknown = scanCatchResponse(new Error("boom"));
+    expect(fromUnknown.status).toBe(500);
+    await expect(fromUnknown.json()).resolves.toEqual(scanErrorBody("internal_error"));
   });
 });

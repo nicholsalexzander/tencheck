@@ -35,13 +35,25 @@ export class GradingUnavailableError extends Error {
   }
 }
 
+export type GeminiUpstreamInfo = {
+  upstreamStatus?: number;
+  upstreamError?: string | null;
+  upstreamMessage?: string | null;
+};
+
 export class GradingBusyError extends Error {
   readonly code = "grading_busy" as const;
   readonly status: number;
-  constructor(status = 503, message = FRIENDLY_GRADING_BUSY) {
+  readonly upstreamStatus?: number;
+  readonly upstreamError?: string | null;
+  readonly upstreamMessage?: string | null;
+  constructor(status = 503, message = FRIENDLY_GRADING_BUSY, upstream?: GeminiUpstreamInfo) {
     super(message);
     this.name = "GradingBusyError";
     this.status = status === 429 ? 429 : 503;
+    this.upstreamStatus = upstream?.upstreamStatus ?? status;
+    this.upstreamError = upstream?.upstreamError;
+    this.upstreamMessage = upstream?.upstreamMessage;
   }
 }
 

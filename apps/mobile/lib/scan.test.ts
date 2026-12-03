@@ -80,3 +80,50 @@ describe("remote scan client timeout", () => {
     expect(src).toContain("timeoutMs: SCAN_CLIENT_TIMEOUT_MS");
   });
 });
+
+describe("Expo fetch FormData", () => {
+  it("does not append React Native {uri,name,type} parts or construct Blobs from bytes", () => {
+    const src = readFileSync(fileURLToPath(new URL("./scan.ts", import.meta.url)), "utf8");
+    expect(src).not.toMatch(/uri:\s*part\.uri/);
+    expect(src).toContain("buildScanUploadForm");
+    const formSrc = readFileSync(fileURLToPath(new URL("./scan-form.ts", import.meta.url)), "utf8");
+    expect(formSrc).not.toMatch(/new Blob\s*\(/);
+    expect(formSrc).toContain("bytes:");
+  });
+});
+
+describe("post-200 reshoot payload", () => {
+  it("accepts a 200 not-a-card body with an id and null grade_range", () => {
+    const payload = scanPayloadFromApiJson(
+      {
+        id: "7900bec5-94a2-4961-a8ca-80398b58e3cd",
+        grader: "PSA",
+        estimate: {
+          reshoot_required: true,
+          retake_reasons: ["precheck_not_card_like"],
+          grade_range: { low: null, high: null },
+          confidence: null,
+        },
+        grade: { low: null, high: null, confidence: null },
+        verdict: { kind: "reshoot", label: "Reshoot", grader: "PSA" },
+        card: { cardName: "Charizard Holo", set: "Base Set", year: 1999, raw: 280 },
+        entitlement,
+      },
+      false,
+      { front: "file://front.jpg", back: "file://back.jpg" },
+    );
+    expect(payload.id).toBe("7900bec5-94a2-4961-a8ca-80398b58e3cd");
+    expect(payload.estimate.reshoot_required).toBe(true);
+    expect(payload.grade.low).toBeNull();
+    expect(payload.card.cardName).toBe("Charizard Holo");
+    expect(payload.verdict.kind).toBe("reshoot");
+  });
+
+  it("does not throw when card, verdict, or grade_range are missing", () => {
+    const payload = scanPayloadFromApiJson({ id: "s-sparse", grader: "PSA" }, false);
+    expect(payload.id).toBe("s-sparse");
+    expect(payload.card.cardName.length).toBeGreaterThan(0);
+    expect(payload.verdict.kind).toBe("reshoot");
+    expect(payload.grade.low).toBeNull();
+  });
+});

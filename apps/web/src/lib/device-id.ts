@@ -1,3 +1,5 @@
+import { APP_VERSION } from "@tencheck/shared";
+
 const KEY = "tencheck_device_id";
 
 export function getDeviceId(): string {
@@ -11,5 +13,5 @@ export function getDeviceId(): string {
 }
 
 export function deviceHeaders(): HeadersInit {
-  return { "x-device-id": getDeviceId() };
+  return { "x-device-id": getDeviceId(), "x-app-version": APP_VERSION };
 }

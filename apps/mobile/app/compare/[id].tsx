@@ -6,7 +6,7 @@ import { Aurora, Glass } from "../../components/Aurora";
 import { LoadingScreen } from "../../components/EmptyState";
 import { BackRow, Disclaimer, ErrorCard, PreviewChip, Screen } from "../../components/ui";
 import { DEMO_SCAN_ID, demoScan, demoScanById } from "../../lib/fixtures";
-import { errorMessage } from "../../lib/api";
+import { errorPresentation } from "../../lib/api";
 import { formatMoney } from "../../lib/ids";
 import { compareView, verdictTone, viewForScan } from "../../lib/result-view";
 import { getScan } from "../../lib/scan";
@@ -20,7 +20,7 @@ export default function CompareScreen() {
   const shot = useShotMode();
   const seeded = demoScanById(String(id)) ?? (shot || id === DEMO_SCAN_ID ? demoScan("PSA") : null);
   const [data, setData] = useState<ScanPayload | null>(seeded);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; debug: string } | null>(null);
 
   useEffect(() => {
     if (shot || demoScanById(String(id)) || seeded) return;
@@ -30,7 +30,7 @@ export default function CompareScreen() {
         const loaded = await getScan(String(id));
         if (!cancelled) setData(loaded);
       } catch (err) {
-        if (!cancelled) setError(errorMessage(err));
+        if (!cancelled) setError(errorPresentation(err));
       }
     })();
     return () => {
@@ -38,19 +38,28 @@ export default function CompareScreen() {
     };
   }, [id, shot, seeded]);
 
-  const rows = useMemo(() => (data ? compareView(data) : []), [data]);
+  const rowsState = useMemo(() => {
+    if (!data) return { kind: "empty" as const };
+    try {
+      return { kind: "ok" as const, rows: compareView(data) };
+    } catch (err) {
+      return { kind: "error" as const, error: errorPresentation(err) };
+    }
+  }, [data]);
 
-  if (error) {
+  const shownError = error ?? (rowsState.kind === "error" ? rowsState.error : null);
+  if (shownError) {
     return (
       <Screen>
         <BackRow />
-        <ErrorCard message={error} onRetry={() => router.replace(`/compare/${id}`)} />
+        <ErrorCard message={shownError.message} debug={shownError.debug} onRetry={() => router.replace(`/compare/${id}`)} />
       </Screen>
     );
   }
-  if (!data) {
+  if (!data || rowsState.kind !== "ok") {
     return <LoadingScreen label="Loading compare…" />;
   }
+  const rows = rowsState.rows;
 
   return (
     <Screen padded={false}>
@@ -58,7 +67,7 @@ export default function CompareScreen() {
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <BackRow title="Compare graders" />
         <Text style={styles.lede}>
-          {data.card.cardName} · {data.card.set}
+          {data.card?.cardName ?? "Card"} · {data.card?.set ?? ""}
         </Text>
         <View style={{ marginTop: 10 }}>
           <PreviewChip>{PREVIEW_GRADE_LABEL}</PreviewChip>
@@ -66,7 +75,12 @@ export default function CompareScreen() {
         <Text style={styles.sample}>{SAMPLE_PRICES_LABEL}</Text>
 
         {rows.map((row) => {
-          const view = viewForScan(data, row.grader);
+          let view;
+          try {
+            view = viewForScan(data, row.grader);
+          } catch {
+            return null;
+          }
           const tone = verdictTone(row.kind);
           const fg = tone === "mint" ? color.mint : tone === "coral" ? color.coralSoft : color.violetSoft;
           return (

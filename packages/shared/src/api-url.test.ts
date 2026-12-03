@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  extraApiUrlFromEmbeddedConfig,
   isLoopbackHost,
   isPreviewApiConfig,
   isUsableHttpsApiUrl,
+  joinApiPath,
   resolveApiBaseUrl,
 } from "./api-url";
 
@@ -54,5 +56,32 @@ describe("resolveApiBaseUrl", () => {
 
   it("does not fall back to http when env is unset", () => {
     expect(resolveApiBaseUrl([process.env.MISSING_URL, undefined, ""])).toBeNull();
+  });
+});
+
+describe("joinApiPath", () => {
+  it("joins origin + /api/scans without doubling /api", () => {
+    expect(joinApiPath("https://tencheck-preview.vercel.app", "/api/scans")).toBe(
+      "https://tencheck-preview.vercel.app/api/scans",
+    );
+    expect(joinApiPath("https://tencheck-preview.vercel.app/api/", "/api/scans")).toBe(
+      "https://tencheck-preview.vercel.app/api/scans",
+    );
+  });
+});
+
+describe("extraApiUrlFromEmbeddedConfig", () => {
+  it("reads extra from expoConfig, then manifest, then manifest2", () => {
+    expect(
+      extraApiUrlFromEmbeddedConfig({
+        expoConfigExtra: { apiBaseUrl: "https://tencheck-preview.vercel.app" },
+      }),
+    ).toBe("https://tencheck-preview.vercel.app");
+    expect(
+      extraApiUrlFromEmbeddedConfig({
+        expoConfigExtra: {},
+        manifestExtra: { apiBaseUrl: "https://from-manifest.example" },
+      }),
+    ).toBe("https://from-manifest.example");
   });
 });

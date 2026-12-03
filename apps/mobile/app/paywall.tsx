@@ -12,7 +12,7 @@ import { GradeChip } from "../components/GradeChip";
 import { Icon } from "../components/icons";
 import { Button, CircleButton, Disclaimer, ErrorCard, PreviewChip, Screen } from "../components/ui";
 import { SAMPLE_CARD, SILVER_ROOKIE_CARD, TIDE_SERPENT_CARD } from "../lib/fixtures";
-import { errorMessage } from "../lib/api";
+import { errorPresentation } from "../lib/api";
 import { displayEntitlement } from "../lib/entitlement-view";
 import { tapSuccess } from "../lib/haptics";
 import { paywallHeadline } from "../lib/ids";
@@ -34,7 +34,7 @@ export default function Paywall() {
   const seeded = displayEntitlement({ shot, empty });
   const [plan, setPlan] = useState<"monthly" | "annual">("annual");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; debug: string } | null>(null);
   const [lede, setLede] = useState(() =>
     seeded ? paywallHeadline(seeded.scansRemaining, seeded.paid) : "",
   );
@@ -59,7 +59,7 @@ export default function Paywall() {
       await tapSuccess();
       setTimeout(() => router.replace("/"), 700);
     } catch (err) {
-      setError(errorMessage(err));
+      setError(errorPresentation(err));
     } finally {
       setBusy(false);
     }
@@ -144,7 +144,7 @@ export default function Paywall() {
       <View style={{ marginTop: 9 }}>
         <Disclaimer>{DISCLAIMER}</Disclaimer>
       </View>
-      {error ? <ErrorCard message={error} onRetry={() => void buy()} /> : null}
+      {error ? <ErrorCard message={error.message} debug={error.debug} onRetry={() => void buy()} /> : null}
     </Screen>
   );
 }

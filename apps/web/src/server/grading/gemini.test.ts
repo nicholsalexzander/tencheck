@@ -265,6 +265,84 @@ describe("Gemini findings parser", () => {
     ).rejects.toBeInstanceOf(GradingBusyError);
   });
 
+  it("threads Gemini HTTP status and error.status onto GradingBusyError", async () => {
+    const fakeKey = "AIzaSyFakeKeyNeverLogThis1234567890abcd";
+    await expect(
+      requestGeminiFindings({
+        crops: [{ id: "front_tl", png: Buffer.from("x"), width: 1, height: 1 }],
+        cardName: "Test",
+        key: fakeKey,
+        transport: async () => ({
+          ok: false,
+          status: 503,
+          json: {
+            error: {
+              code: 503,
+              message: `The service is currently unavailable. ?key=${fakeKey}`,
+              status: "UNAVAILABLE",
+            },
+          },
+        }),
+      }),
+    ).rejects.toMatchObject({
+      name: "GradingBusyError",
+      status: 503,
+      upstreamStatus: 503,
+      upstreamError: "UNAVAILABLE",
+    });
+    try {
+      await requestGeminiFindings({
+        crops: [{ id: "front_tl", png: Buffer.from("x"), width: 1, height: 1 }],
+        cardName: "Test",
+        key: fakeKey,
+        transport: async () => ({
+          ok: false,
+          status: 503,
+          json: {
+            error: {
+              code: 503,
+              message: `The service is currently unavailable. ?key=${fakeKey}`,
+              status: "UNAVAILABLE",
+            },
+          },
+        }),
+      });
+      throw new Error("expected GradingBusyError");
+    } catch (err) {
+      expect(err).toBeInstanceOf(GradingBusyError);
+      const busy = err as GradingBusyError;
+      expect(busy.upstreamMessage).toMatch(/unavailable/i);
+      expect(busy.upstreamMessage).not.toContain(fakeKey);
+      expect(busy.upstreamMessage).not.toMatch(/\?key=/);
+    }
+  });
+
+  it("threads Gemini HTTP status and error.status through non-busy failures", async () => {
+    const fakeKey = "AIzaSyFakeKeyNeverLogThis1234567890abcd";
+    const result = await requestGeminiFindings({
+      crops: [{ id: "front_tl", png: Buffer.from("x"), width: 1, height: 1 }],
+      cardName: "Test",
+      key: fakeKey,
+      transport: async () => ({
+        ok: false,
+        status: 500,
+        json: {
+          error: {
+            code: 500,
+            message: `Internal error at https://generativelanguage.googleapis.com/v1beta/models/x:generateContent?key=${fakeKey}`,
+            status: "INTERNAL",
+          },
+        },
+      }),
+    });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.upstreamStatus).toBe(500);
+    expect(result.upstreamError).toBe("INTERNAL");
+    expect(result.upstreamMessage).not.toContain(fakeKey);
+    expect(result.upstreamMessage).not.toMatch(/\?key=/);
+  });
+
   it("aborts a hanging mocked Gemini fetch after GEMINI_TIMEOUT_MS", async () => {
     vi.useFakeTimers();
     const fetch = vi.fn((_url: string, init?: RequestInit) => {
