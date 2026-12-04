@@ -227,8 +227,16 @@ describe("scan request log", () => {
     expect(logged.gemini_status).toBe(200);
     expect(logged.gemini_attempts).toBe(logged.gemini_attempt_log?.length);
     expect(logged.gemini_attempts).toBeGreaterThanOrEqual(2);
-    expect(logged.gemini_attempt_log?.[0]).toEqual({ model: "gemini-3.8-flash", status: 503 });
-    expect(logged.gemini_attempt_log?.at(-1)).toEqual({ model: "gemini-3.6-flash", status: 200 });
+    expect(logged.gemini_attempt_log?.[0]).toMatchObject({
+      model: "gemini-3.8-flash",
+      status: 503,
+      outcome: "busy",
+    });
+    expect(logged.gemini_attempt_log?.at(-1)).toMatchObject({
+      model: "gemini-3.6-flash",
+      status: 200,
+      outcome: "ok",
+    });
     expect(line).not.toContain(FAKE_GEMINI_KEY);
     expect(line).not.toMatch(/inlineData|image\/png/i);
     info.mockRestore();

@@ -33,6 +33,8 @@ export type GeminiUpstreamInfo = {
   upstreamMessage?: string | null;
   model?: string;
   retryAfterMs?: number | null;
+  timedOut?: boolean;
+  quotaMetric?: string | null;
 };
 
 export class GradingUnavailableError extends Error {
@@ -65,15 +67,19 @@ export class GradingBusyError extends Error {
   readonly upstreamMessage?: string | null;
   readonly model?: string;
   readonly retryAfterMs?: number | null;
+  readonly timedOut: boolean;
+  readonly quotaMetric?: string | null;
   constructor(status = 503, message = FRIENDLY_GRADING_BUSY, upstream?: GeminiUpstreamInfo) {
     super(message);
     this.name = "GradingBusyError";
     this.status = status === 429 ? 429 : 503;
-    this.upstreamStatus = upstream?.upstreamStatus ?? status;
+    this.upstreamStatus = upstream?.upstreamStatus ?? (upstream?.timedOut ? undefined : status);
     this.upstreamError = upstream?.upstreamError;
     this.upstreamMessage = upstream?.upstreamMessage;
     this.model = upstream?.model;
     this.retryAfterMs = upstream?.retryAfterMs;
+    this.timedOut = Boolean(upstream?.timedOut);
+    this.quotaMetric = upstream?.quotaMetric;
   }
 }
 

@@ -15,20 +15,42 @@ export const SCAN_JPEG_QUALITY = 0.72;
 export const SCAN_MAX_BYTES_PER_IMAGE = 1_200_000;
 
 /**
- * /api/scans sets maxDuration = 60s. Hobby + Fluid compute allows up to 300s
- * (https://vercel.com/docs/functions/configuring-functions/duration); 60s is a
- * per-route cap so a hung grade cannot run for the full plan maximum.
+ * Timing ladder so a hung Gemini generateContent cannot eat the route:
  *
- * Gemini budget is 45s for every attempt (primary retries + one fallback) so
- * the route can still return JSON before the platform 504. Never start an
- * attempt that cannot finish inside the remaining budget. The mobile client
- * waits 55s so that JSON (or a 504) can arrive.
+ *   /api/scans maxDuration     60s   Vercel per-route cap (plan max is 300s)
+ *   mobile scan POST wait      55s   SCAN_CLIENT_TIMEOUT_MS
+ *   Gemini wall-clock budget   45s   GEMINI_BUDGET_MS (primary + fallback)
+ *   per-attempt abort          18s   GEMINI_ATTEMPT_TIMEOUT_MS
+ *
+ * Arithmetic (defaults):
+ *   At most 2 primary attempts (1 try + 1 retry on 503), then one fallback.
+ *   Fallback's 18s is reserved from the 45s budget before any primary call.
+ *   18s primary + 18s fallback = 36s  <  45s Gemini budget  (9s slack)
+ *   Slack covers a fast 503 + capped backoff before the one retry.
+ *   45s Gemini budget          <  55s client wait
+ *   55s client wait            <  60s route maxDuration
+ *
+ * A hang is aborted at 18s (AbortController) and treated like busy: skip
+ * remaining primary retries and call gemini-3.6-flash with its own 18s abort.
+ * A second primary 503 also goes straight to fallback. Worst case both hang:
+ * 36s, then JSON grading_busy (never a 504). The client wait is longer than
+ * that worst case so the app gets the server's honest error, not its own
+ * timeout. Override per-attempt abort with GEMINI_ATTEMPT_TIMEOUT_MS (ms);
+ * two attempts must still fit in GEMINI_BUDGET_MS with slack.
  */
 export const SCAN_ROUTE_MAX_DURATION_SECONDS = 60;
 export const SCAN_CLIENT_TIMEOUT_MS = 55_000;
 export const GEMINI_TIMEOUT_MS = 45_000;
 /** Alias: overall Gemini wall-clock budget, including retries and fallback. */
 export const GEMINI_BUDGET_MS = GEMINI_TIMEOUT_MS;
+/**
+ * Hard abort for a single generateContent call. 18 + 18 = 36s, leaving 9s of
+ * the 45s budget for overhead and a fast-503 retry that still reserves 18s
+ * for the fallback.
+ */
+export const GEMINI_ATTEMPT_TIMEOUT_MS = 18_000;
+/** Env override is clamped so two attempts plus 5s slack still fit in 45s. */
+export const GEMINI_ATTEMPT_TIMEOUT_MAX_MS = 20_000;
 export const SCAN_MULTIPART_OVERHEAD_BYTES = 64_000;
 
 export type PixelSize = { width: number; height: number };

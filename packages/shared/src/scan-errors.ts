@@ -34,7 +34,7 @@ export type ScanErrorCode = (typeof SCAN_ERROR_CODES)[number];
 
 export const FRIENDLY_PAYLOAD_TOO_LARGE =
   "Those photos are too large to upload. Try again — TenCheck will shrink them on your phone.";
-export const FRIENDLY_GRADING_BUSY = "Grading is busy right now. Try again in a moment.";
+export const FRIENDLY_GRADING_BUSY = "Grading is busy, try again shortly";
 export const FRIENDLY_GRADING_UNAVAILABLE =
   "Grading isn't available right now. This didn't use a free scan. Try again in a moment.";
 export const FRIENDLY_RETAKE =

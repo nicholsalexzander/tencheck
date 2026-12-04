@@ -277,10 +277,12 @@ export function ErrorCard({
   message,
   debug,
   onRetry,
+  onBack,
 }: {
   message: string;
   debug?: string;
   onRetry?: () => void;
+  onBack?: () => void;
 }) {
   return (
     <View style={styles.error}>
@@ -288,6 +290,7 @@ export function ErrorCard({
       <Text style={styles.errorBody}>{message}</Text>
       {debug ? <Text style={styles.errorDebug}>{debug}</Text> : null}
       {onRetry ? <Button label="Try again" onPress={onRetry} style={{ marginTop: 8 }} /> : null}
+      {onBack ? <Button label="Back" variant="ghost" onPress={onBack} style={{ marginTop: 8 }} /> : null}
     </View>
   );
 }

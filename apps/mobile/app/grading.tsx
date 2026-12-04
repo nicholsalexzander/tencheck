@@ -1,5 +1,5 @@
 import { useRouter } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Image, StyleSheet, Text, View } from "react-native";
 import Animated, {
   Easing,
@@ -9,8 +9,9 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { Aurora } from "../components/Aurora";
-import { ErrorCard, PreviewChip, Screen } from "../components/ui";
+import { Button, ErrorCard, PreviewChip, Screen } from "../components/ui";
 import { SAMPLE_CARD, SAMPLE_CARD_BACK } from "../lib/fixtures";
+import { GRADING_CANCEL_HREF, shouldDropInFlightScan } from "../lib/scan-abort";
 import { PaywallNeededError, errorPresentation, getScanDraft, isPreviewMode, runScan } from "../lib/scan";
 import { scanPhotoSources } from "../lib/scan-photos";
 import { useShotMode } from "../lib/shot";
@@ -29,7 +30,14 @@ export default function GradingScreen() {
   );
   const [step, setStep] = useState(shot ? 2 : 0);
   const [error, setError] = useState<{ message: string; debug: string } | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
   const scanY = useSharedValue(0);
+
+  function goBack() {
+    abortRef.current?.abort();
+    setError(null);
+    router.replace(GRADING_CANCEL_HREF);
+  }
 
   useEffect(() => {
     scanY.value = withRepeat(
@@ -54,6 +62,8 @@ export default function GradingScreen() {
   useEffect(() => {
     if (shot) return;
     let cancelled = false;
+    const controller = new AbortController();
+    abortRef.current = controller;
     const draft = getScanDraft();
     const started = Date.now();
     void (async () => {
@@ -62,10 +72,10 @@ export default function GradingScreen() {
           router.replace("/scan");
           return;
         }
-        const result = await runScan(draft);
+        const result = await runScan(draft, { signal: controller.signal });
         const wait = Math.max(0, 2800 - (Date.now() - started));
         await new Promise((r) => setTimeout(r, wait));
-        if (cancelled) return;
+        if (cancelled || shouldDropInFlightScan(controller.signal)) return;
         try {
           await tapSuccess();
         } catch {
@@ -80,7 +90,7 @@ export default function GradingScreen() {
           throw navErr instanceof Error ? navErr : new Error("navigation failed after success");
         }
       } catch (err) {
-        if (cancelled) return;
+        if (cancelled || shouldDropInFlightScan(controller.signal)) return;
         if (err instanceof PaywallNeededError) {
           router.replace("/paywall");
           return;
@@ -90,6 +100,7 @@ export default function GradingScreen() {
     })();
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [router, shot]);
 
@@ -133,8 +144,11 @@ export default function GradingScreen() {
               setError(null);
               router.replace("/grading");
             }}
+            onBack={goBack}
           />
-        ) : null}
+        ) : (
+          <Button label="Back" variant="ghost" onPress={goBack} />
+        )}
       </View>
     </Screen>
   );

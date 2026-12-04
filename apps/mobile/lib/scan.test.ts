@@ -86,6 +86,7 @@ describe("remote scan client timeout", () => {
     expect(SCAN_CLIENT_TIMEOUT_MS).toBe(55_000);
     const src = readFileSync(fileURLToPath(new URL("./scan.ts", import.meta.url)), "utf8");
     expect(src).toContain("timeoutMs: SCAN_CLIENT_TIMEOUT_MS");
+    expect(src).toContain("signal: opts?.signal");
   });
 });
 

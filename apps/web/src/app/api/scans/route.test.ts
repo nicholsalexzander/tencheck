@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  FRIENDLY_GRADING_BUSY,
   FRIENDLY_GRADING_UNAVAILABLE,
   SCAN_ROUTE_MAX_DURATION_SECONDS,
   scanErrorBody,
 } from "@tencheck/shared";
-import { GradingUnavailableError } from "@/server/grading";
+import { GradingBusyError, GradingUnavailableError } from "@/server/grading";
 import { ScanTimeoutError } from "@/server/scan-limits";
 import { isAbortOrTimeout, scanCatchResponse } from "@/server/scan-route-errors";
 import { maxDuration, POST } from "./route";
@@ -48,6 +49,16 @@ describe("scans route duration", () => {
     const fromAbort = scanCatchResponse(abort);
     expect(fromAbort.status).toBe(504);
     await expect(fromAbort.json()).resolves.toEqual(scanErrorBody("timeout"));
+
+    const fromGeminiHang = scanCatchResponse(
+      new GradingBusyError(503, FRIENDLY_GRADING_BUSY, {
+        timedOut: true,
+        model: "gemini-3.6-flash",
+      }),
+    );
+    expect(fromGeminiHang.status).toBe(503);
+    await expect(fromGeminiHang.json()).resolves.toEqual(scanErrorBody("grading_busy"));
+    expect(fromGeminiHang.status).not.toBe(504);
 
     const fromDeadline = scanCatchResponse(new ScanTimeoutError());
     expect(fromDeadline.status).toBe(504);

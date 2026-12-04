@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  GEMINI_ATTEMPT_TIMEOUT_MAX_MS,
+  GEMINI_ATTEMPT_TIMEOUT_MS,
   GEMINI_BUDGET_MS,
   GEMINI_TIMEOUT_MS,
   SCAN_CLIENT_TIMEOUT_MS,
@@ -42,10 +44,18 @@ describe("scan duration ladder", () => {
     expect(SCAN_ROUTE_MAX_DURATION_SECONDS).toBe(60);
     expect(GEMINI_TIMEOUT_MS).toBe(45_000);
     expect(GEMINI_BUDGET_MS).toBe(GEMINI_TIMEOUT_MS);
+    expect(GEMINI_ATTEMPT_TIMEOUT_MS).toBe(18_000);
+    expect(GEMINI_ATTEMPT_TIMEOUT_MAX_MS).toBe(20_000);
+    // 18s + 18s = 36s, 9s slack inside the 45s Gemini budget.
+    expect(GEMINI_ATTEMPT_TIMEOUT_MS * 2).toBe(36_000);
+    expect(GEMINI_ATTEMPT_TIMEOUT_MS * 2).toBeLessThan(GEMINI_BUDGET_MS);
+    expect(GEMINI_BUDGET_MS - GEMINI_ATTEMPT_TIMEOUT_MS * 2).toBe(9_000);
+    expect(GEMINI_ATTEMPT_TIMEOUT_MAX_MS * 2).toBeLessThan(GEMINI_BUDGET_MS);
     expect(SCAN_CLIENT_TIMEOUT_MS).toBe(55_000);
     expect(GEMINI_TIMEOUT_MS).toBeLessThan(SCAN_ROUTE_MAX_DURATION_SECONDS * 1000);
     expect(SCAN_CLIENT_TIMEOUT_MS).toBeLessThan(SCAN_ROUTE_MAX_DURATION_SECONDS * 1000);
     expect(GEMINI_TIMEOUT_MS).toBeLessThan(SCAN_CLIENT_TIMEOUT_MS);
+    expect(GEMINI_ATTEMPT_TIMEOUT_MS * 2).toBeLessThan(SCAN_CLIENT_TIMEOUT_MS);
   });
 });
 

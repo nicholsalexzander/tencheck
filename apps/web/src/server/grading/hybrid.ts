@@ -38,6 +38,8 @@ export type HybridGradingOptions = {
   fallbackModel?: string | null;
   maxRetries?: number;
   clock?: GeminiRetryClock;
+  budgetMs?: number;
+  attemptTimeoutMs?: number;
 };
 
 export class HybridGradingProvider implements GradingProvider {
@@ -84,6 +86,8 @@ export class HybridGradingProvider implements GradingProvider {
       transport: this.opts.transport,
       maxRetries: this.opts.maxRetries,
       clock: this.opts.clock,
+      budgetMs: this.opts.budgetMs,
+      attemptTimeoutMs: this.opts.attemptTimeoutMs,
     });
 
     if (!gemini.ok) {

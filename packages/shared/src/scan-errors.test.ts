@@ -31,8 +31,15 @@ describe("scan error mapping", () => {
   });
 
   it("maps timeout, grading busy / quota, offline, and network", () => {
+    expect(FRIENDLY_GRADING_BUSY).toBe("Grading is busy, try again shortly");
     expect(mapScanFailure({ status: 504 }).message).toBe(FRIENDLY_TIMEOUT);
     expect(mapScanFailure({ status: 429 }).message).toBe(FRIENDLY_GRADING_BUSY);
+    expect(
+      mapScanFailure({
+        status: 503,
+        body: { code: "grading_busy", message: FRIENDLY_GRADING_BUSY },
+      }).message,
+    ).toBe("Grading is busy, try again shortly");
     expect(mapScanFailure({ status: 503, body: { code: "grading_busy" } }).code).toBe("grading_busy");
     expect(mapScanFailure({ status: 503, body: { error: "grading_unavailable" } }).code).toBe(
       "grading_unavailable",

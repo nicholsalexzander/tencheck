@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   DEFAULT_GEMINI_FALLBACK_MODEL,
   DEFAULT_GEMINI_MODEL,
+  FRIENDLY_GRADING_BUSY,
   FRIENDLY_GRADING_UNAVAILABLE,
   STUB_MODEL_VERSION,
   UNIDENTIFIED_CARD_NAME,
@@ -249,6 +250,41 @@ describe("scan API integration", () => {
     expect(result.verdict.fee.tier?.feeUsd).toBeGreaterThan(0);
     expect(result.validation).toBe("unvalidated");
     expect(result.official_graded_sample_count).toBeLessThan(30);
+  });
+
+  it("does not count primary+fallback Gemini timeouts toward the 3 free scans", async () => {
+    const db = setup();
+    const provider = new HybridGradingProvider({
+      apiKey: "test-key",
+      model: DEFAULT_GEMINI_MODEL,
+      fallbackModel: DEFAULT_GEMINI_FALLBACK_MODEL,
+      clock: { now: () => Date.now(), sleep: async () => {} },
+      transport: async () => ({ ok: false, timedOut: true, json: null, elapsedMs: 18_000 }),
+    });
+    await expect(
+      createScan(
+        db,
+        {
+          deviceId: "device-timeout",
+          cardId: "gengar-fossil-holo",
+          front: realCardPng(),
+          back: realCardPng("back"),
+        },
+        provider,
+      ),
+    ).rejects.toMatchObject({
+      name: "GradingBusyError",
+      code: "grading_busy",
+      status: 503,
+      timedOut: true,
+      message: FRIENDLY_GRADING_BUSY,
+    });
+    const me = await getMe(db, "device-timeout");
+    expect(me.entitlement.scansUsed).toBe(0);
+    expect(me.entitlement.scansRemaining).toBe(3);
+    expect(me.entitlement.canScan).toBe(true);
+    const events = await listEvents(db.db, 50);
+    expect(events.map((e) => e.event_name)).not.toContain("scan_completed");
   });
 
   it("does not count fallback 400/404/500 failures toward the 3 free scans", async () => {

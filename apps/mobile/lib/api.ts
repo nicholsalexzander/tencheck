@@ -10,8 +10,10 @@ import {
   type ScanStage,
 } from "@tencheck/shared";
 import { appVersionFromConstants } from "./app-version";
+import { wireParentAbort } from "./scan-abort";
 import { loadOrCreateDeviceId } from "./storage";
 
+/** Non-scan calls (me, purchases). The scan POST uses SCAN_CLIENT_TIMEOUT_MS (55s). */
 const REQUEST_TIMEOUT_MS = 20_000;
 
 export type ApiInit = RequestInit & { timeoutMs?: number };
@@ -89,11 +91,7 @@ export async function api(path: string, init: ApiInit = {}): Promise<Response> {
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs ?? REQUEST_TIMEOUT_MS);
-  const parentAbort = rest.signal;
-  if (parentAbort) {
-    if (parentAbort.aborted) controller.abort();
-    else parentAbort.addEventListener("abort", () => controller.abort(), { once: true });
-  }
+  const unwireParent = wireParentAbort(controller, rest.signal);
 
   try {
     const res = await fetch(url, {
@@ -106,6 +104,7 @@ export async function api(path: string, init: ApiInit = {}): Promise<Response> {
     throw new ApiError(mapScanFailure({ err, offline: isOffline(), stage: "upload" }));
   } finally {
     clearTimeout(timeout);
+    unwireParent();
   }
 }
 
