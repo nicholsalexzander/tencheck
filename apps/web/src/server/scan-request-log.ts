@@ -4,6 +4,26 @@ export const GEMINI_LOG_MESSAGE_MAX = 120;
 
 export type GeminiAttemptOutcome = "ok" | "busy" | "error" | "timeout" | "quota" | "aborted";
 
+/** Per-modality token counts from Gemini `usageMetadata` (e.g. IMAGE vs TEXT). */
+export type GeminiModalityTokenCount = {
+  modality: string;
+  tokenCount: number;
+};
+
+/**
+ * Token usage copied from Gemini `usageMetadata`. Field names match Gemini's so
+ * they can be mapped to cost later. Counts are `null` when missing. Details
+ * arrays are omitted unless Gemini sent them.
+ */
+export type GeminiUsageLog = {
+  promptTokenCount: number | null;
+  candidatesTokenCount: number | null;
+  thoughtsTokenCount: number | null;
+  totalTokenCount: number | null;
+  promptTokensDetails?: GeminiModalityTokenCount[];
+  candidatesTokensDetails?: GeminiModalityTokenCount[];
+};
+
 export type GeminiAttemptLog = {
   model: string;
   /** Upstream HTTP status, or `"timeout"` / `"aborted"` when there was no response. */
@@ -12,6 +32,8 @@ export type GeminiAttemptLog = {
   latency_ms?: number;
   quotaMetric?: string;
   retryDelayMs?: number;
+  /** Gemini `usageMetadata` for this try, or `null` when missing / failed / timed out. */
+  usage: GeminiUsageLog | null;
 };
 
 export type GeminiScanLog = {
@@ -29,6 +51,51 @@ const scanLogAls = new AsyncLocalStorage<ScanLogStore>();
 
 export function withScanLogContext<T>(fn: () => T): T {
   return scanLogAls.run({}, fn);
+}
+
+function finiteTokenCount(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function modalityTokenCountsFrom(value: unknown): GeminiModalityTokenCount[] | undefined {
+  if (!Array.isArray(value) || value.length === 0) return undefined;
+  const out: GeminiModalityTokenCount[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item as { modality?: unknown; tokenCount?: unknown };
+    if (typeof rec.modality !== "string" || !rec.modality.trim()) continue;
+    const tokenCount = finiteTokenCount(rec.tokenCount);
+    if (tokenCount == null) continue;
+    out.push({ modality: rec.modality, tokenCount });
+  }
+  return out.length ? out : undefined;
+}
+
+/**
+ * Copy Gemini `usageMetadata` onto the scans log. Never throws: missing or
+ * malformed metadata becomes `null`. Does not include prompt text, images,
+ * keys, or any other request/response body fields.
+ */
+export function geminiUsageFromResponse(json: unknown): GeminiUsageLog | null {
+  try {
+    if (!json || typeof json !== "object") return null;
+    const meta = (json as { usageMetadata?: unknown }).usageMetadata;
+    if (!meta || typeof meta !== "object") return null;
+    const rec = meta as Record<string, unknown>;
+    const usage: GeminiUsageLog = {
+      promptTokenCount: finiteTokenCount(rec.promptTokenCount),
+      candidatesTokenCount: finiteTokenCount(rec.candidatesTokenCount),
+      thoughtsTokenCount: finiteTokenCount(rec.thoughtsTokenCount),
+      totalTokenCount: finiteTokenCount(rec.totalTokenCount),
+    };
+    const promptTokensDetails = modalityTokenCountsFrom(rec.promptTokensDetails);
+    const candidatesTokensDetails = modalityTokenCountsFrom(rec.candidatesTokensDetails);
+    if (promptTokensDetails) usage.promptTokensDetails = promptTokensDetails;
+    if (candidatesTokensDetails) usage.candidatesTokensDetails = candidatesTokensDetails;
+    return usage;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -77,11 +144,12 @@ export function recordGeminiAttempt(info: {
   latencyMs?: number;
   quotaMetric?: string | null;
   retryDelayMs?: number | null;
+  usage?: GeminiUsageLog | null;
 }): void {
   const store = scanLogAls.getStore();
   if (!store) return;
   const prev = store.gemini ?? {};
-  const entry: GeminiAttemptLog = { model: info.model };
+  const entry: GeminiAttemptLog = { model: info.model, usage: info.usage ?? null };
   if (info.status != null) entry.status = info.status;
   if (info.outcome) entry.outcome = info.outcome;
   if (info.latencyMs != null) entry.latency_ms = info.latencyMs;
