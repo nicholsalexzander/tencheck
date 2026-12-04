@@ -3,6 +3,7 @@ import {
   CV_PRECHECK_MUST_NOT_REJECT,
   CV_PRECHECK_REASON_IDS,
   PASSING_PRECHECK,
+  combinePrechecks,
   cvPrecheckUserMessage,
   firstFailingReason,
   parseCvPrechecks,
@@ -115,5 +116,20 @@ describe("cv_prechecks from grade-rules.json", () => {
     );
     expect(retakeUserMessage(["precheck_missing"])).toBe(cfg.missing_block.user_message);
     expect(retakeUserMessage(["precheck_holder"])).not.toMatch(/PSA/i);
+  });
+
+  it("combinePrechecks keeps quad_source frame only when every face used the frame", () => {
+    const frame = {
+      ...PASSING_PRECHECK,
+      card_like: { ...PASSING_PRECHECK.card_like, quad_source: "frame" as const },
+    };
+    const fitted = {
+      ...PASSING_PRECHECK,
+      card_like: { ...PASSING_PRECHECK.card_like, quad_source: "fitted" as const },
+    };
+    expect(combinePrechecks([frame, frame]).card_like.quad_source).toBe("frame");
+    expect(combinePrechecks([frame, fitted]).card_like.quad_source).toBe("fitted");
+    expect(combinePrechecks([fitted]).card_like.quad_source).toBe("fitted");
+    expect(combinePrechecks([PASSING_PRECHECK]).card_like.quad_source).toBeUndefined();
   });
 });

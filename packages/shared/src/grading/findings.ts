@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { GRADE_RULES, type GradeRulesFile } from "./grade-rules";
-import { PASSING_PRECHECK, findingsPrecheckSchema } from "./cv-prechecks";
+import { PASSING_PRECHECK, findingsPrecheckSchema, quadSourceSchema } from "./cv-prechecks";
 
 const axisSchema = z.object({
   value: z.number().min(50).max(100).nullable(),
@@ -23,6 +23,8 @@ export const photoQualityImageSchema = z.object({
   rectified_aspect_error_pct: z.number(),
   frame_margin_pct: z.number(),
   occlusion: z.boolean(),
+  /** Diagnostic: image rectangle vs flood-fill outline. Residual 0 is ambiguous without this. */
+  quad_source: quadSourceSchema.optional(),
 });
 export type PhotoQualityImage = z.infer<typeof photoQualityImageSchema>;
 

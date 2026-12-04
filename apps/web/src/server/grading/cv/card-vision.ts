@@ -21,9 +21,12 @@ import {
   type AxisMeasurement,
   type FindingsPrecheck,
   type PhotoQualityImage,
+  type QuadSource,
 } from "@tencheck/shared";
 import { decodeImage, encodePng, lumaAt, toGray, type Raster } from "./image";
 import { failClosedPrecheck, measureFindingsPrecheck } from "./prechecks";
+
+export type { QuadSource };
 
 export type Point = { x: number; y: number };
 
@@ -31,6 +34,7 @@ export type CardQuad = {
   points: [Point, Point, Point, Point];
   coverage: number;
   skewDegrees: number;
+  source: QuadSource;
 };
 
 export type RegionCrop = {
@@ -73,6 +77,46 @@ export function cornerRadiusPx(longSidePx: number): number {
 }
 /** Foreground/background luma split — image processing, not a grade threshold. */
 const SEGMENT_LUMA_DELTA = 22;
+/**
+ * Heuristics for "the flood-fill background is cream card stock", not grade-rules
+ * thresholds. Uncalibrated TenCheck assumptions pending Grading Lead calibration:
+ *   luma 160, texture stdev 15, match delta 22 (SEGMENT_LUMA_DELTA), 3 of 4
+ *   corners, 4×4 patches (same geometry as backgroundLuma), 3 px outer band,
+ *   fills-frame coverage 0.85 / largest-side margin 8%, rescue slack 2 pp.
+ * Light + low-texture corners that match a thin outer band are
+ * indistinguishable from a T206-style border (or a cream desk of the same luma),
+ * so a flood from the frame would eat the card edge. 16:9 screens stay blocked
+ * by the unchanged 20% aspect cap (~21.3%). Busy/high-residual surrounds fail
+ * the texture or luma checks and keep the existing outline fit.
+ */
+const CARD_STOCK_LUMA_MIN = 160; // uncalibrated; pending Grading Lead calibration
+const CARD_STOCK_TEXTURE_MAX = 15; // uncalibrated; pending Grading Lead calibration
+const CARD_STOCK_MATCH_DELTA = SEGMENT_LUMA_DELTA; // uncalibrated; pending Grading Lead calibration
+const CARD_STOCK_MIN_CORNERS = 3; // uncalibrated; pending Grading Lead calibration
+/** Outer-band thickness in px. Uncalibrated; pending Grading Lead calibration. */
+const CARD_STOCK_BAND = 3;
+/**
+ * Same 4×4 / inset-2 geometry as backgroundLuma. Uncalibrated as a stock-detection
+ * patch size; pending Grading Lead calibration. (Previously an 8×8 clamped patch
+ * at (0,0); aligned so detection and flood-fill bg look at the same corners.)
+ */
+const BG_CORNER_INSET = 2;
+const BG_CORNER_PATCH = 4;
+/**
+ * Uncalibrated fills-frame gate; pending Grading Lead calibration. A card that
+ * occupies the photo may use the image rectangle. Margin is the *largest*
+ * unused side (a tall 2.5×3.5 card in a 16:9 photo is not filling the frame
+ * just because it nearly touches the short sides).
+ */
+const FRAME_FILL_COVERAGE_MIN = 0.85;
+const FRAME_FILL_MARGIN_PCT_MAX = 8;
+/**
+ * Uncalibrated rescue band; pending Grading Lead calibration. Rescue the frame
+ * path only when flood-fill ate cream stock and the fitted aspect is just over
+ * the cap (T206 on a cream desk is ~20.73). A 53% off-center print or a 27%
+ * screenshot crop must not be rescued.
+ */
+const FRAME_RESCUE_ASPECT_SLACK_PCT = 2;
 
 function retakeNum(id: string): number {
   const t = retakeRule(GRADE_RULES, id)?.threshold;
@@ -182,24 +226,93 @@ function median(values: number[]): number {
   return s.length % 2 ? s[mid]! : (s[mid - 1]! + s[mid]!) / 2;
 }
 
+function backgroundCornerOrigins(w: number, h: number): Array<[number, number]> {
+  const i = BG_CORNER_INSET;
+  return [
+    [i, i],
+    [w - 1 - i, i],
+    [i, h - 1 - i],
+    [w - 1 - i, h - 1 - i],
+  ];
+}
+
 function backgroundLuma(raster: Raster): number {
-  const w = raster.width;
-  const h = raster.height;
   const samples: number[] = [];
-  const inset = 2;
-  for (const [x, y] of [
-    [inset, inset],
-    [w - 1 - inset, inset],
-    [inset, h - 1 - inset],
-    [w - 1 - inset, h - 1 - inset],
-  ] as const) {
-    for (let dy = 0; dy < 4; dy++) {
-      for (let dx = 0; dx < 4; dx++) {
+  // Same origins as stock detection; this walk is unclamped (OOB→0), detection clamps — harmless.
+  for (const [x, y] of backgroundCornerOrigins(raster.width, raster.height)) {
+    for (let dy = 0; dy < BG_CORNER_PATCH; dy++) {
+      for (let dx = 0; dx < BG_CORNER_PATCH; dx++) {
         samples.push(lumaAt(raster, x + dx, y + dy));
       }
     }
   }
   return median(samples);
+}
+
+function lumaAtClamped(raster: Raster, x: number, y: number): number {
+  return lumaAt(raster, Math.max(0, Math.min(raster.width - 1, x)), Math.max(0, Math.min(raster.height - 1, y)));
+}
+
+function lumaStdev(values: number[]): number {
+  if (values.length < 2) return 0;
+  const mean = values.reduce((s, v) => s + v, 0) / values.length;
+  let sum2 = 0;
+  for (const v of values) sum2 += (v - mean) * (v - mean);
+  return Math.sqrt(sum2 / values.length);
+}
+
+function samplePatchLuma(raster: Raster, x0: number, y0: number, size: number): number[] {
+  const samples: number[] = [];
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) samples.push(lumaAtClamped(raster, x0 + x, y0 + y));
+  }
+  return samples;
+}
+
+function sampleOuterBorderBand(raster: Raster): number[] {
+  const w = raster.width;
+  const h = raster.height;
+  const band = CARD_STOCK_BAND;
+  const stride = 2;
+  const samples: number[] = [];
+  for (let x = 0; x < w; x += stride) {
+    for (let t = 0; t < band; t++) {
+      samples.push(lumaAtClamped(raster, x, t));
+      samples.push(lumaAtClamped(raster, x, h - 1 - t));
+    }
+  }
+  for (let y = band; y < h - band; y += stride) {
+    for (let t = 0; t < band; t++) {
+      samples.push(lumaAtClamped(raster, t, y));
+      samples.push(lumaAtClamped(raster, w - 1 - t, y));
+    }
+  }
+  return samples;
+}
+
+/**
+ * True when corner samples look like cream card stock: light, low-texture, and
+ * matching the outer border band, so they are indistinguishable from the card
+ * edge the flood-fill would otherwise mark as exterior.
+ *
+ * Patches use the same 4×4 inset-2 origins as backgroundLuma so both look at
+ * the same corners. Samples are clamped: the unclamped 4×4 walk from (w-3, 2)
+ * reads one column/row of OOB zeros, which inflates texture stdev and would
+ * miss cream stock on the right/bottom edges. backgroundLuma stays unclamped
+ * so the flood-fill bg median is unchanged.
+ */
+export function looksLikeCardStockBackground(raster: Raster): boolean {
+  const patches = backgroundCornerOrigins(raster.width, raster.height).map(([x, y]) =>
+    samplePatchLuma(raster, x, y, BG_CORNER_PATCH),
+  );
+  const stockCorners = patches.filter(
+    (p) => median(p) >= CARD_STOCK_LUMA_MIN && lumaStdev(p) <= CARD_STOCK_TEXTURE_MAX,
+  );
+  if (stockCorners.length < CARD_STOCK_MIN_CORNERS) return false;
+  const cornerLuma = median(patches.flat());
+  if (cornerLuma < CARD_STOCK_LUMA_MIN) return false;
+  const bandLuma = median(sampleOuterBorderBand(raster));
+  return Math.abs(cornerLuma - bandLuma) <= CARD_STOCK_MATCH_DELTA;
 }
 
 function foregroundBBox(
@@ -554,6 +667,23 @@ export type OutlineFit = {
   height: number;
 };
 
+/** Full-image rectangle used when flood-filling the border would eat card stock. */
+export function frameOutlineFit(raster: Raster): OutlineFit {
+  const w = raster.width;
+  const h = raster.height;
+  return {
+    residualPx: 0,
+    fittedQuad: [
+      { x: 0, y: 0 },
+      { x: w - 1, y: 0 },
+      { x: w - 1, y: h - 1 },
+      { x: 0, y: h - 1 },
+    ],
+    width: Math.min(w, h),
+    height: Math.max(w, h),
+  };
+}
+
 function markExteriorBackground(raster: Raster, bg: number, delta: number): Uint8Array {
   const w = raster.width;
   const h = raster.height;
@@ -593,6 +723,8 @@ function markExteriorBackground(raster: Raster, bg: number, delta: number): Uint
  * sides, least-squares line on each straight segment (corner arcs excluded),
  * residual vs those lines, and a quad from the fitted-line intersections.
  * Never an AABB inset. Interior holes (print vs border) are ignored.
+ * Frame-vs-fitted choice happens in chooseCardOutline after this fit, so a
+ * 16:9 cream-desk photo can still lock onto the card.
  */
 export function fitCardOutline(raster: Raster, bg: number, delta: number, longSidePx: number): OutlineFit | null {
   const w = raster.width;
@@ -731,6 +863,102 @@ export function aspectErrorPct(quadWidth: number, quadHeight: number): number {
   return (Math.abs(aspect - target) / target) * 100;
 }
 
+/** Read the existing card_like cap; do not change grade-rules.json. */
+function cardLikeAspectCap(): number {
+  const raw = cvPrechecks().checks.find((c) => c.id === "card_like")?.threshold;
+  const n = typeof raw === "object" && raw ? Number(raw.aspect_error_pct_max) : Number.NaN;
+  return Number.isFinite(n) ? n : 20;
+}
+
+function bboxFillStats(
+  box: { minX: number; minY: number; maxX: number; maxY: number },
+  raster: Raster,
+): { coverage: number; marginPct: number; fills: boolean } {
+  const w = raster.width;
+  const h = raster.height;
+  const coverage = ((box.maxX - box.minX + 1) * (box.maxY - box.minY + 1)) / (w * h);
+  const marginPx = Math.max(box.minX, box.minY, w - 1 - box.maxX, h - 1 - box.maxY);
+  const marginPct = (marginPx / Math.min(w, h)) * 100;
+  return {
+    coverage,
+    marginPct,
+    // High bbox coverage *or* every side of the photo is nearly the card.
+    // Print bbox of a cream-bordered card that fills the photo can sit just
+    // under 0.85 while the largest unused side is still a few percent.
+    fills: coverage >= FRAME_FILL_COVERAGE_MIN || marginPct <= FRAME_FILL_MARGIN_PCT_MAX,
+  };
+}
+
+function aabbOutline(box: { minX: number; minY: number; maxX: number; maxY: number }): OutlineFit {
+  const cardW = box.maxX - box.minX + 1;
+  const cardH = box.maxY - box.minY + 1;
+  return {
+    residualPx: 99,
+    fittedQuad: [
+      { x: box.minX, y: box.minY },
+      { x: box.maxX, y: box.minY },
+      { x: box.maxX, y: box.maxY },
+      { x: box.minX, y: box.maxY },
+    ],
+    width: cardW,
+    height: cardH,
+  };
+}
+
+/**
+ * Pick the image rectangle only when the card actually fills the frame (or when
+ * flood-fill ate cream stock so the fitted outline is just over the cap while
+ * the photo rectangle would still pass). Never take the frame path when the
+ * frame aspect would fail the cap and the fitted outline would pass.
+ */
+export function chooseCardOutline(
+  raster: Raster,
+  fitted: OutlineFit | null,
+  box: { minX: number; minY: number; maxX: number; maxY: number },
+): { outline: OutlineFit; source: QuadSource } {
+  const fittedOutline = fitted ?? aabbOutline(box);
+  const frame = frameOutlineFit(raster);
+  const cap = cardLikeAspectCap();
+  const frameAspect = aspectErrorPct(frame.width, frame.height);
+  const fittedAspect = aspectErrorPct(fittedOutline.width, fittedOutline.height);
+
+  if (frameAspect > cap && fittedAspect <= cap) {
+    return { outline: fittedOutline, source: "fitted" };
+  }
+
+  const stock = looksLikeCardStockBackground(raster);
+  const farOver = fittedAspect > cap + FRAME_RESCUE_ASPECT_SLACK_PCT;
+  // Don't pass a card-shaped photo of a non-card: fitted is far over the cap
+  // and the image rectangle would sneak under it (off-center print, screenshot crop).
+  // 16:9 screens still take the frame when the frame itself fails the cap.
+  if (stock && farOver && frameAspect <= cap) {
+    return { outline: fittedOutline, source: "fitted" };
+  }
+  if (stock && bboxFillStats(box, raster).fills) {
+    return { outline: frame, source: "frame" };
+  }
+  // Cream stock was eaten (fitted just over the cap) but the photo is still
+  // card-shaped — e.g. T206 on a matching cream desk with ~12% margin (~20.73).
+  // Slack is uncalibrated; pending Grading Lead calibration.
+  if (stock && fittedAspect > cap && !farOver && frameAspect <= cap) {
+    return { outline: frame, source: "frame" };
+  }
+  return { outline: fittedOutline, source: "fitted" };
+}
+
+/** Unused border around the chosen quad. Frame path is 0 (image rectangle). */
+function frameMarginPctFromQuad(quad: [Point, Point, Point, Point], w: number, h: number): number {
+  const xs = quad.map((p) => p.x);
+  const ys = quad.map((p) => p.y);
+  const marginPx = Math.min(
+    Math.min(...xs),
+    Math.min(...ys),
+    w - 1 - Math.max(...xs),
+    h - 1 - Math.max(...ys),
+  );
+  return (Math.max(0, marginPx) / Math.min(w, h)) * 100;
+}
+
 function isGlarePixel(raster: Raster, x: number, y: number): boolean {
   const o = (y * raster.width + x) * 4;
   const r = raster.data[o] ?? 0;
@@ -840,24 +1068,22 @@ function inspectCardImageUncached(buf: Buffer, face: "front" | "back"): CardVisi
   const cardW = box.maxX - box.minX + 1;
   const cardH = box.maxY - box.minY + 1;
   const aabbLong = Math.max(cardW, cardH);
-  const outline = fitCardOutline(raster, bg, SEGMENT_LUMA_DELTA, aabbLong);
-  const fittedQuad: [Point, Point, Point, Point] = outline?.fittedQuad ?? [
-    { x: box.minX, y: box.minY },
-    { x: box.maxX, y: box.minY },
-    { x: box.maxX, y: box.maxY },
-    { x: box.minX, y: box.maxY },
-  ];
+  const fittedOutline = fitCardOutline(raster, bg, SEGMENT_LUMA_DELTA, aabbLong);
+  const { outline, source } = chooseCardOutline(raster, fittedOutline, box);
+  const fittedQuad = outline.fittedQuad;
   const skewDegrees = Math.max(blobSkewDegrees(raster, bg, SEGMENT_LUMA_DELTA), skewFromQuad(fittedQuad));
   const quad = {
     points: fittedQuad,
     coverage: ((box.maxX - box.minX + 1) * (box.maxY - box.minY + 1)) / (raster.width * raster.height),
     skewDegrees,
+    source,
   };
-  const longSide = outline ? Math.max(outline.width, outline.height) : aabbLong;
-  const marginPct = Math.min(box.minX, box.minY, raster.width - 1 - box.maxX, raster.height - 1 - box.maxY);
-  const frameMarginPct = (marginPct / Math.min(raster.width, raster.height)) * 100;
-  const residual = outline?.residualPx ?? 99;
-  const aspectErr = aspectErrorPct(outline?.width ?? cardW, outline?.height ?? cardH);
+  const longSide = Math.max(outline.width, outline.height);
+  // Frame path: 0 (chosen quad is the image rectangle). Fitted path: unused
+  // border around that outline, not the foreground-print bbox.
+  const frameMarginPct = frameMarginPctFromQuad(fittedQuad, raster.width, raster.height);
+  const residual = outline.residualPx;
+  const aspectErr = aspectErrorPct(outline.width, outline.height);
   // Residual, not skew: a bite on a card tilted 4°+ is still occlusion.
   const occlusion = residual > 3;
   const warped = warpPerspective(raster, quad.points, canonicalWidth, canonicalHeight);
@@ -886,15 +1112,17 @@ function inspectCardImageUncached(buf: Buffer, face: "front" | "back"): CardVisi
     rectified_aspect_error_pct: aspectErr,
     frame_margin_pct: frameMarginPct,
     occlusion,
+    quad_source: source,
   };
   const centering = measureCentering(warped);
   const precheck = measureFindingsPrecheck({
     cardRegion: warped,
     source: raster,
     quad: fittedQuad,
-    quadWidth: outline?.width ?? cardW,
-    quadHeight: outline?.height ?? cardH,
+    quadWidth: outline.width,
+    quadHeight: outline.height,
     quadDetected: true,
+    quadSource: source,
   });
   return {
     ok: true,
