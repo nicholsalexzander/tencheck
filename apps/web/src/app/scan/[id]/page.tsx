@@ -2,11 +2,13 @@
 
 import {
   DISCLAIMER,
+  GRADE_UNAVAILABLE_LABEL,
   PREVIEW_GRADE_LABEL,
   SAMPLE_PRICES_LABEL,
   displayValuesFor,
   gradingModelLabel,
   hasSamplePrices,
+  tryParseGraderId,
   type GraderId,
 } from "@tencheck/shared";
 import {
@@ -22,7 +24,7 @@ import { deviceHeaders } from "@/lib/device-id";
 
 type ScanPayload = {
   id: string;
-  grade: { low: number | null; high: number | null; confidence: number | null };
+  grade: { low: number | null; high: number | null; confidence: number | null; unavailable?: boolean; preview?: boolean };
   limiting_factor: string;
   photo_quality: string[];
   model_version: string;
@@ -31,7 +33,7 @@ type ScanPayload = {
     string,
     {
       grader: string;
-      engine_status?: "graded" | "retake" | "cannot_grade";
+      engine_status?: "graded" | "retake" | "cannot_grade" | "stub";
       low?: number;
       high?: number;
       confidence?: number;
@@ -48,7 +50,7 @@ type ScanPayload = {
       string,
       {
         grader: string;
-        engine_status?: "graded" | "retake" | "cannot_grade";
+        engine_status?: "graded" | "retake" | "cannot_grade" | "stub";
         low?: number;
         high?: number;
         confidence?: number;
@@ -57,6 +59,9 @@ type ScanPayload = {
     >;
   };
   grader?: GraderId;
+  grader_defaulted?: boolean;
+  grader_source?: string;
+  grader_label?: string;
   card: {
     cardId?: string;
     cardName: string;
@@ -124,14 +129,24 @@ export default function ResultPage() {
 
   const cannotGrade =
     data.verdict.kind === "cannot_grade" || data.estimate.ungradable_risk?.flagged === true;
+  const grader = tryParseGraderId(data.grader) ?? tryParseGraderId(data.verdict.grader);
+  if (!grader) {
+    return (
+      <main className="hero">
+        <p className="banner">Could not load this scan: unknown grader.</p>
+      </main>
+    );
+  }
   const range =
-    data.grade.low == null || data.grade.high == null
-      ? cannotGrade
-        ? "Cannot grade"
-        : "Retake — no grade"
-      : `${data.grade.low}–${data.grade.high}`;
-  const withheld = cannotGrade || data.estimate.reshoot_required || data.grade.low == null;
-  const grader = data.verdict.grader ?? data.grader ?? "PSA";
+    data.grade.unavailable
+      ? GRADE_UNAVAILABLE_LABEL
+      : data.grade.low == null || data.grade.high == null
+        ? cannotGrade
+          ? "Cannot grade"
+          : "Retake — no grade"
+        : `${data.grade.low}–${data.grade.high}`;
+  const withheld = cannotGrade || data.estimate.reshoot_required || data.grade.low == null || data.grade.unavailable;
+  const graderLabel = data.grader_label ?? (data.grader_defaulted ? `${grader} rules (default)` : grader);
   const display = displayValuesFor(
     {
       raw: data.card.raw,
@@ -161,13 +176,14 @@ export default function ResultPage() {
       {priced ? <p className="kicker">{data.card.year} · {data.card.set}</p> : null}
       <h1>{data.card.cardName}</h1>
       {priced ? <p className="banner">{SAMPLE_PRICES_LABEL}</p> : <p className="banner">{data.card.label}</p>}
-      {previewGradeVisible(data.sample_grade, data.model_version) ? (
+      {previewGradeVisible(data.sample_grade, data.model_version) || data.grade.preview ? (
         <p className="banner">{PREVIEW_GRADE_LABEL}</p>
       ) : null}
       <p className="tiny">{DISCLAIMER}</p>
       {sgcBackNote ? <p className="tiny">{sgcBackNote}</p> : null}
 
       <section className="card" style={{ marginTop: 24 }}>
+        <p className="tiny">{graderLabel}</p>
         <p className="tiny">Predicted range</p>
         <div className="range">{range}</div>
         {withheld || data.grade.confidence == null ? null : (

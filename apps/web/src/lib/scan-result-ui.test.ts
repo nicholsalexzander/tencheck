@@ -32,6 +32,15 @@ describe("formatCompanyPredictionLine", () => {
     expect(formatCompanyPredictionLine({ grader: "PSA", low: 8, high: 9, confidence: 0.8 })).toBe("8–9 (80%)");
     expect(formatCompanyPredictionLine({ grader: "PSA", engine_status: "retake" })).toBe("retake");
     expect(formatCompanyPredictionLine({ grader: "CGC", engine_status: "cannot_grade" })).toBe("cannot grade");
+    expect(
+      formatCompanyPredictionLine({
+        grader: "PSA",
+        engine_status: "stub",
+        low: 8,
+        high: 9,
+        confidence: 0.6,
+      }),
+    ).toBe("preview 8–9 (60%)");
   });
 });
 

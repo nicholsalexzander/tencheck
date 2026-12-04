@@ -14,7 +14,13 @@ import {
 } from "@tencheck/shared";
 import { HybridGradingProvider, findingsFromVision } from "./hybrid";
 import { StubGradingProvider } from "./stub";
-import { GradingUnavailableError, isDemoStubAllowed, selectGradingProvider, warnDemoStubInProduction } from "./provider";
+import {
+  GradingUnavailableError,
+  isDemoStubAllowed,
+  selectGradingProvider,
+  warnDemoStubInProduction,
+  type GradeInput,
+} from "./provider";
 import { inspectCardImage } from "./cv/card-vision";
 import { physicalCardPng, syntheticCardPng } from "./cv/synthetic";
 import { EXPECTED_CROP_IDS, type GeminiTransport } from "./gemini";
@@ -94,10 +100,26 @@ describe("HybridGradingProvider", () => {
       back: syntheticCardPng({ ...LARGE, face: "back", left: 55, right: 45 }),
       cardCategory: "pokemon",
       cardName: "Stub fallback",
+      grader: "PSA",
     });
     expect(out.modelVersion).toBe(STUB_MODEL_VERSION);
     expect(out.sampleGrade).toBe(true);
     expect(out.costUsd).toBe(0);
+    if (prev) process.env.GEMINI_API_KEY = prev;
+  });
+
+  it("throws when grader is omitted instead of defaulting to PSA", async () => {
+    const prev = process.env.GEMINI_API_KEY;
+    delete process.env.GEMINI_API_KEY;
+    const provider = new HybridGradingProvider();
+    await expect(
+      provider.grade({
+        front: syntheticCardPng({ ...LARGE, left: 55, right: 45 }),
+        back: syntheticCardPng({ ...LARGE, face: "back", left: 55, right: 45 }),
+        cardCategory: "pokemon",
+        cardName: "No grader",
+      } as GradeInput),
+    ).rejects.toThrow(/grader is required/);
     if (prev) process.env.GEMINI_API_KEY = prev;
   });
 
@@ -247,6 +269,7 @@ describe("HybridGradingProvider", () => {
       back: syntheticCardPng({ ...LARGE, face: "back", left: 60, right: 40 }),
       cardCategory: "pokemon",
       cardName: "Grade leak",
+      grader: "PSA",
     });
     expect(out.estimate.reshoot_required).toBe(true);
     expect(out.estimate.grade_range).toBeUndefined();
@@ -290,6 +313,7 @@ describe("HybridGradingProvider", () => {
       back: syntheticCardPng({ ...LARGE, face: "back", left: 50, right: 50 }),
       cardCategory: "pokemon",
       cardName: "Missing crop",
+      grader: "PSA",
     });
     expect(out.estimate.reshoot_required).toBe(true);
     expect(out.estimate.retake_reasons?.join(" ")).toMatch(/model_output_invalid/);
@@ -358,6 +382,7 @@ describe("HybridGradingProvider", () => {
       back: null,
       cardCategory: "pokemon",
       cardName: "Empty frame",
+      grader: "PSA",
     });
     expect(out.estimate.reshoot_required).toBe(true);
     expect(out.estimate.retake_reasons).toEqual(["precheck_not_card_like"]);
@@ -378,6 +403,7 @@ describe("HybridGradingProvider", () => {
       back: null,
       cardCategory: "pokemon",
       cardName: "Front only",
+      grader: "PSA",
     });
     expect(out.estimate.reshoot_required).toBe(true);
     expect(out.estimate.retake_reasons).toEqual(["not_a_card"]);
@@ -485,6 +511,7 @@ describe("HybridGradingProvider", () => {
           back: LARGE_BACK,
           cardCategory: "sports",
           cardName: "Prod no key",
+          grader: "PSA",
         }),
       ).rejects.toBeInstanceOf(GradingUnavailableError);
       await expect(
@@ -493,6 +520,7 @@ describe("HybridGradingProvider", () => {
           back: LARGE_BACK,
           cardCategory: "sports",
           cardName: "Prod no key",
+          grader: "PSA",
         }),
       ).rejects.toThrow(GRADING_UNAVAILABLE_MESSAGE);
     } finally {
@@ -529,6 +557,7 @@ describe("HybridGradingProvider", () => {
         back: LARGE_BACK,
         cardCategory: "sports",
         cardName: "Preview stub",
+        grader: "PSA",
       });
       expect(preview.modelVersion).toBe(STUB_MODEL_VERSION);
 
@@ -542,6 +571,7 @@ describe("HybridGradingProvider", () => {
         back: LARGE_BACK,
         cardCategory: "sports",
         cardName: "Demo stub",
+        grader: "PSA",
       });
       expect(demo.modelVersion).toBe(STUB_MODEL_VERSION);
       expect(demo.sampleGrade).toBe(true);

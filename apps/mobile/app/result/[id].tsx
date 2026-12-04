@@ -136,7 +136,7 @@ export default function ResultScreen() {
               </View>
             }
           />
-          {preview ? (
+          {preview || shown.preview ? (
             <View style={{ alignItems: "center", marginTop: 10 }}>
               <PreviewChip>{PREVIEW_GRADE_LABEL}</PreviewChip>
             </View>
@@ -153,7 +153,7 @@ export default function ResultScreen() {
                 <Image source={photos.back} style={styles.heroArtBack} resizeMode="cover" />
               ) : null}
               <View style={{ flex: 1 }}>
-                <Text style={styles.predicted}>Predicted {shown.grader} grade</Text>
+                <Text style={styles.predicted}>{shown.predictedHeading}</Text>
                 <Reveal freeze={shot}>
                   <Text style={styles.range}>{shown.range}</Text>
                 </Reveal>

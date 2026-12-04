@@ -6,6 +6,7 @@ export const users = sqliteTable("users", {
   plan: text("plan").notNull().default("free"),
   planExpiresAt: text("plan_expires_at"),
   defaultGrader: text("default_grader").notNull().default("PSA"),
+  defaultGraderSet: integer("default_grader_set", { mode: "boolean" }).notNull().default(false),
   createdAt: text("created_at").notNull(),
 });
 
@@ -14,6 +15,8 @@ export const scans = sqliteTable("scans", {
   userId: text("user_id").notNull(),
   cardId: text("card_id").notNull(),
   grader: text("grader").notNull().default("PSA"),
+  graderDefaulted: integer("grader_defaulted", { mode: "boolean" }).notNull().default(false),
+  graderSource: text("grader_source").notNull().default("request"),
   frontPath: text("front_path").notNull(),
   backPath: text("back_path"),
   estimateJson: text("estimate_json").notNull(),

@@ -39,6 +39,8 @@ export function cloneScanReplica(record: ScanReplicaRecord): ScanReplicaRecord {
       userId: record.scan.userId,
       cardId: record.scan.cardId,
       grader: record.scan.grader,
+      graderDefaulted: record.scan.graderDefaulted ?? false,
+      graderSource: record.scan.graderSource ?? "request",
       frontPath: record.scan.frontPath,
       backPath: record.scan.backPath,
       estimateJson: record.scan.estimateJson,

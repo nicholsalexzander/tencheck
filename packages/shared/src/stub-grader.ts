@@ -5,7 +5,7 @@ import {
   RUBRIC_DISCLAIMER,
   STUB_MODEL_VERSION,
 } from "./constants";
-import { DEFAULT_GRADER, type GraderId } from "./graders/ids";
+import { requireGrader, type GraderId } from "./graders/ids";
 import { parseGradeEstimate, type GradeEstimate } from "./grading-schema";
 
 export type StubGradeInput = {
@@ -13,8 +13,8 @@ export type StubGradeInput = {
   back: Uint8Array | null;
   cardCategory: string | null;
   cardName: string;
-  /** Company used for later mapping/verdict. The stub estimate stays on the internal scale. */
-  grader?: GraderId;
+  /** Company used for later mapping/verdict. Required so a stub score is never a silent PSA. */
+  grader: GraderId;
 };
 
 export type StubGradeOutput = {
@@ -263,7 +263,7 @@ export function gradeWithStub(input: StubGradeInput): StubGradeOutput {
     photoDegraded,
   });
 
-  const grader = input.grader ?? DEFAULT_GRADER;
+  const grader = requireGrader(input.grader, "gradeWithStub");
   const confidence = Math.min(0.99, combined.confidence);
   const company_predictions = {
     [grader]: reshootRequired
@@ -276,7 +276,8 @@ export function gradeWithStub(input: StubGradeInput): StubGradeOutput {
         }
       : {
           grader,
-          engine_status: "graded" as const,
+          // Never `graded`: this range is a deterministic preview, not the rules engine.
+          engine_status: "stub" as const,
           low: combined.grade_range.low,
           high: combined.grade_range.high,
           confidence,

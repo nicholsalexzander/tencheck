@@ -25,6 +25,8 @@ function sampleRecord(id = "scan-1"): ScanReplicaRecord {
       userId: "user-a",
       cardId: "griffey-1989-ud",
       grader: "PSA",
+      graderDefaulted: false,
+      graderSource: "request",
       frontPath: "/tmp/front.bin",
       backPath: null,
       estimateJson: "{\"schema_version\":\"tencheck-grade-v0\"}",

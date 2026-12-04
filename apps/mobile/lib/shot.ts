@@ -1,4 +1,4 @@
-import { parseGraderId, type GraderId } from "@tencheck/shared";
+import { tryParseGraderId, type GraderId } from "@tencheck/shared";
 import { useGlobalSearchParams } from "expo-router";
 import { firstParam, isEmptyParam, isShotParam } from "./shot-params";
 
@@ -17,7 +17,9 @@ export function useShotEmpty(): boolean {
 export function useShotGrader(): GraderId | null {
   const params = useGlobalSearchParams();
   const raw = firstParam(params.grader);
-  return raw ? parseGraderId(raw) : null;
+  if (!raw) return null;
+  const parsed = tryParseGraderId(raw);
+  return parsed;
 }
 
 export function useShotFocus(): string | undefined {

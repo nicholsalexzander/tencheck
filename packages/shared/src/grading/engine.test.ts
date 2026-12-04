@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { GRADE_RULES, parseGradeRules } from "./grade-rules";
 import { FAIL_CLOSED_PRECHECK, PASSING_PRECHECK } from "./cv-prechecks";
 import { defaultFindings, passingPhoto, type GradeFindings } from "./findings";
-import { RULES_ENGINE, evaluateFindings, estimateFromEngine } from "./engine";
+import { RULES_ENGINE, evaluateFindings, estimateFromEngine, rulesIdFor, toCompany } from "./engine";
 import { provenanceObjects } from "./grade-rules";
 import bundled from "./grade-rules.json";
 import { readFileSync } from "node:fs";
@@ -371,7 +371,7 @@ describe("golden findings (port of test_grade_rules.py)", () => {
   });
 
   it("evaluateFindings exposes {low,high,confidence} for the selected company plus limiting factors", () => {
-    const result = evaluateFindings(clean(58, 60));
+    const result = evaluateFindings(clean(58, 60), GRADE_RULES, [], "PSA");
     expect(result.selected_grader).toBe("PSA");
     expect(Object.keys(result.predictions)).toEqual(["PSA"]);
     expect(result.predictions.PSA?.engine_status).toBe("graded");
@@ -391,6 +391,14 @@ describe("golden findings (port of test_grade_rules.py)", () => {
       expect(result.predictions[grader]?.low).toBe(9);
       expect(result.predictions[grader]?.high).toBe(9);
     }
+  });
+
+  it("throws on an unknown grader instead of falling back to PSA", () => {
+    expect(() => rulesIdFor("BGS" as "PSA")).toThrow(/Unknown grader/);
+    expect(() => toCompany("bgs" as "psa")).toThrow(/Unknown rules grader/);
+    expect(() => evaluateFindings(clean(58, 60), GRADE_RULES, [], "BGS" as "PSA")).toThrow(
+      /Unknown grader/,
+    );
   });
 
   it("TCG centering counts as an assumption", () => {
@@ -542,7 +550,7 @@ describe("estimateFromEngine product envelope", () => {
   it("omits grade_range and most_likely on a retake", () => {
     const f = clean();
     f.photo_quality.pop();
-    const result = evaluateFindings(f);
+    const result = evaluateFindings(f, GRADE_RULES, [], "PSA");
     const est = estimateFromEngine({
       findings: f,
       result,
@@ -560,7 +568,7 @@ describe("estimateFromEngine product envelope", () => {
   it("omits subgrades, confidence, and numbers on cannot_grade", () => {
     const f = clean();
     f.flags.alteration_suspected = { value: true, confidence: 0.95 };
-    const result = evaluateFindings(f);
+    const result = evaluateFindings(f, GRADE_RULES, [], "PSA");
     const est = estimateFromEngine({
       findings: f,
       result,
@@ -582,7 +590,7 @@ describe("estimateFromEngine product envelope", () => {
     const f = clean();
     f.centering.back_lr = { value: null, confidence: 0, uncertainty_points: 99 };
     f.centering.back_tb = { value: null, confidence: 0, uncertainty_points: 99 };
-    const result = evaluateFindings(f);
+    const result = evaluateFindings(f, GRADE_RULES, [], "PSA");
     expect(result.centering.back_lr).toBeNull();
     expect(result.centering.back_tb).toBeNull();
     expect(result.centering.back_worse).toBeNull();
@@ -675,7 +683,7 @@ describe("estimateFromEngine product envelope", () => {
   it("omits centering subgrades on a confirmed borderless card and still grades", () => {
     const f = clean();
     f.centering.design_borderless = { value: true, confidence: 0.95 };
-    const result = evaluateFindings(f);
+    const result = evaluateFindings(f, GRADE_RULES, [], "PSA");
     expect(result.raw.psa?.grade).toBe(10);
     expect(result.raw.psa?.caps).not.toHaveProperty("centering");
     expect(Object.keys(result.predictions)).toEqual(["PSA"]);
@@ -1151,7 +1159,7 @@ describe("not-a-card identity gate", () => {
   it("estimateFromEngine uses the JSON user_message and withholds numbers", () => {
     const f = clean();
     f.is_trading_card = { value: false, confidence: 0.95 };
-    const result = evaluateFindings(f);
+    const result = evaluateFindings(f, GRADE_RULES, [], "PSA");
     const est = estimateFromEngine({
       findings: f,
       result,
@@ -1288,7 +1296,7 @@ describe("CV pre-checks first", () => {
   it("estimateFromEngine uses the JSON precheck user_message", () => {
     const f = clean();
     f.precheck = { ...PASSING_PRECHECK, screen_moire: { grid_score: 0.2 } };
-    const result = evaluateFindings(f);
+    const result = evaluateFindings(f, GRADE_RULES, [], "PSA");
     const est = estimateFromEngine({
       findings: f,
       result,

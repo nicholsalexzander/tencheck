@@ -19,6 +19,9 @@ export const MOCK_PAYMENTS_LABEL = "Preview mode, no real charge";
 /** Shown whenever the on-device stub grader runs instead of a live API. */
 export const PREVIEW_GRADE_LABEL = "Preview mode: sample grade, not a real AI grade";
 
+/** Honest empty state when the selected company's prediction is missing. */
+export const GRADE_UNAVAILABLE_LABEL = "Grade unavailable";
+
 /** Photo-quality retake — not a grade. Distinct from cannot_grade copy. */
 export const RETAKE_USER_MESSAGE =
   "Photo quality is not good enough for a grade. Recapture using the on-screen guides, then run it again.";

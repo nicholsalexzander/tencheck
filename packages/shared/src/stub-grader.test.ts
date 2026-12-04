@@ -31,6 +31,7 @@ describe("gradeWithStub", () => {
       back,
       cardCategory: "pokemon" as const,
       cardName: "1999 Base Set Ember Drake",
+      grader: "PSA" as const,
     };
     const a = gradeWithStub(input);
     const b = gradeWithStub(input);
@@ -48,18 +49,21 @@ describe("gradeWithStub", () => {
       back: bytes("back-one"),
       cardCategory: "pokemon",
       cardName: "card",
+      grader: "PSA",
     });
     const second = gradeWithStub({
       front,
       back: bytes("back-two"),
       cardCategory: "pokemon",
       cardName: "card",
+      grader: "PSA",
     });
     const sameFrontOnly = gradeWithStub({
       front,
       back: bytes("back-one"),
       cardCategory: "pokemon",
       cardName: "card",
+      grader: "PSA",
     });
     expect(first.estimate).toEqual(sameFrontOnly.estimate);
     expect(JSON.stringify(first.estimate)).not.toEqual(JSON.stringify(second.estimate));
@@ -71,6 +75,7 @@ describe("gradeWithStub", () => {
       back: null,
       cardCategory: "pokemon",
       cardName: "1999 Base Set Ember Drake",
+      grader: "PSA",
     });
     expect(result.estimate.grade_range!.high).toBeLessThanOrEqual(8);
     expect(result.estimate.grade_range!.low).not.toBe(10);
@@ -85,6 +90,7 @@ describe("gradeWithStub", () => {
       back: bytes("back-values"),
       cardCategory: "pokemon",
       cardName: "Charizard Holo",
+      grader: "PSA",
     });
     const values = sampleValuesFor(requireSampleCard("charizard-base-holo"));
     const verdict = computeVerdict({ estimate: graded.estimate, values });
@@ -107,7 +113,24 @@ describe("gradeWithStub", () => {
       });
       expect(Object.keys(out.estimate.company_predictions ?? {})).toEqual([grader]);
       expect(out.grader).toBe(grader);
+      const pred = out.estimate.company_predictions?.[grader];
+      if (pred?.engine_status !== "retake") {
+        expect(pred?.engine_status).toBe("stub");
+        expect(pred?.engine_status).not.toBe("graded");
+      }
     }
+  });
+
+  it("throws when grader is omitted instead of silently using PSA", () => {
+    expect(() =>
+      gradeWithStub({
+        front: bytes("front-missing"),
+        back: bytes("back-missing"),
+        cardCategory: "pokemon",
+        cardName: "card",
+        grader: undefined as unknown as "PSA",
+      }),
+    ).toThrow(/grader is required/);
   });
 });
 

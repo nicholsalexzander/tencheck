@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/server/db";
 import { deviceIdFrom } from "@/server/device";
 import { GradingBusyError, GradingUnavailableError } from "@/server/grading";
-import { logScanRequest, recordGeminiScanLog, withScanLogContext } from "@/server/scan-request-log";
+import { appVersionFrom, logScanRequest, recordGeminiScanLog, withScanLogContext } from "@/server/scan-request-log";
 import { PayloadTooLargeError, filesPayloadTooLarge, requestPayloadTooLarge } from "@/server/scan-limits";
 import { jsonError, scanCatchResponse } from "@/server/scan-route-errors";
 import { createScan, startScanJob } from "@/server/scan-service";
@@ -54,6 +54,7 @@ export async function POST(request: Request) {
     }
 
     const deviceId = deviceIdFrom(request);
+    const appVersion = appVersionFrom(request);
     const contentType = request.headers.get("content-type") ?? "";
 
     if (contentType.includes("application/json")) {
@@ -68,6 +69,8 @@ export async function POST(request: Request) {
           deviceId,
           cardId: body.cardId,
           grader: body.grader,
+          graderKeyPresent: Object.prototype.hasOwnProperty.call(body, "grader"),
+          appVersion,
         });
         return NextResponse.json(started);
       }
@@ -78,7 +81,9 @@ export async function POST(request: Request) {
     const cardId =
       typeof cardIdRaw === "string" && cardIdRaw.trim() ? cardIdRaw.trim() : undefined;
     const scanId = form.get("scanId") ? String(form.get("scanId")) : undefined;
-    const grader = form.get("grader") ? String(form.get("grader")) : undefined;
+    const graderKeyPresent = form.has("grader");
+    const graderRaw = form.get("grader");
+    const grader = graderKeyPresent ? (graderRaw == null ? "" : String(graderRaw)) : undefined;
     const frontFile = form.get("front");
     const backFile = form.get("back");
     if (!(frontFile instanceof File)) {
@@ -89,7 +94,16 @@ export async function POST(request: Request) {
     if (filesPayloadTooLarge([front.byteLength, back?.byteLength ?? 0])) {
       throw new PayloadTooLargeError();
     }
-    const result = await createScan(getDb(), { deviceId, cardId, front, back, scanId, grader });
+    const result = await createScan(getDb(), {
+      deviceId,
+      cardId,
+      front,
+      back,
+      scanId,
+      grader,
+      graderKeyPresent,
+      appVersion,
+    });
     return NextResponse.json(result);
   });
 }

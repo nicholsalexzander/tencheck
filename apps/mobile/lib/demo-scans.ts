@@ -79,6 +79,18 @@ function psaEstimate() {
     ungradable_risk: { flagged: false, suspected: [], evidence: "" },
     reshoot_required: false,
     evidence_summary: "Weakest published attribute is surface. Overall range 8–9.",
+    company_predictions: {
+      PSA: {
+        grader: "PSA" as const,
+        engine_status: "stub" as const,
+        low: 8,
+        high: 9,
+        confidence: 0.72,
+        limiting_attribute: "surface" as const,
+        limiting_factors: ["surface"],
+        status: "assumption" as const,
+      },
+    },
   });
 }
 
@@ -103,6 +115,18 @@ function cgcEstimate() {
     ungradable_risk: { flagged: false, suspected: [], evidence: "" },
     reshoot_required: false,
     evidence_summary: "CGC scale: 9 to Gem Mint 10. Perfect 10 is retired.",
+    company_predictions: {
+      CGC: {
+        grader: "CGC" as const,
+        engine_status: "stub" as const,
+        low: 9,
+        high: 10,
+        confidence: 0.78,
+        limiting_attribute: "centering" as const,
+        limiting_factors: ["centering"],
+        status: "assumption" as const,
+      },
+    },
   });
 }
 
@@ -127,11 +151,35 @@ function sgcEstimate() {
     ungradable_risk: { flagged: false, suspected: [], evidence: "" },
     reshoot_required: false,
     evidence_summary: "SGC scale: 9.5 is valid; 10 is Gem (not Pristine without 50/50).",
+    company_predictions: {
+      SGC: {
+        grader: "SGC" as const,
+        engine_status: "stub" as const,
+        low: 9.5,
+        high: 10,
+        confidence: 0.74,
+        limiting_attribute: "centering" as const,
+        limiting_factors: ["centering"],
+        status: "assumption" as const,
+      },
+    },
   });
   return {
     ...parsed,
     grade_range: { low: 9.5, high: 10 },
     most_likely: 9.5,
+    company_predictions: {
+      SGC: {
+        grader: "SGC" as const,
+        engine_status: "stub" as const,
+        low: 9.5,
+        high: 10,
+        confidence: 0.74,
+        limiting_attribute: "centering" as const,
+        limiting_factors: ["centering"],
+        status: "assumption" as const,
+      },
+    },
   };
 }
 

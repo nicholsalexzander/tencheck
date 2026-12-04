@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS users (
   plan TEXT NOT NULL DEFAULT 'free',
   plan_expires_at TEXT,
   default_grader TEXT NOT NULL DEFAULT 'PSA',
+  default_grader_set INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS scans (
@@ -21,6 +22,8 @@ CREATE TABLE IF NOT EXISTS scans (
   user_id TEXT NOT NULL,
   card_id TEXT NOT NULL,
   grader TEXT NOT NULL DEFAULT 'PSA',
+  grader_defaulted INTEGER NOT NULL DEFAULT 0,
+  grader_source TEXT NOT NULL DEFAULT 'request',
   front_path TEXT NOT NULL,
   back_path TEXT,
   estimate_json TEXT NOT NULL,
@@ -105,6 +108,16 @@ function migrateColumns(sqlite: Database.Database): void {
   }
   if (!hasColumn(sqlite, "scans", "grader")) {
     sqlite.exec(`ALTER TABLE scans ADD COLUMN grader TEXT NOT NULL DEFAULT 'PSA'`);
+  }
+  if (!hasColumn(sqlite, "users", "default_grader_set")) {
+    sqlite.exec(`ALTER TABLE users ADD COLUMN default_grader_set INTEGER NOT NULL DEFAULT 0`);
+    sqlite.exec(`UPDATE users SET default_grader_set = 1 WHERE default_grader != 'PSA'`);
+  }
+  if (!hasColumn(sqlite, "scans", "grader_defaulted")) {
+    sqlite.exec(`ALTER TABLE scans ADD COLUMN grader_defaulted INTEGER NOT NULL DEFAULT 0`);
+  }
+  if (!hasColumn(sqlite, "scans", "grader_source")) {
+    sqlite.exec(`ALTER TABLE scans ADD COLUMN grader_source TEXT NOT NULL DEFAULT 'request'`);
   }
 }
 

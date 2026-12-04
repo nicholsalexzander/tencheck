@@ -10,7 +10,7 @@ export { backCenteringDisplayLabel, notACardUserMessage, retakeUserMessage };
 
 export type CompanyPredictionLine = {
   grader: string;
-  engine_status?: "graded" | "retake" | "cannot_grade";
+  engine_status?: "graded" | "retake" | "cannot_grade" | "stub";
   low?: number | null;
   high?: number | null;
   confidence?: number | null;
@@ -26,6 +26,11 @@ export function shareCardPreviewLabel(sampleGrade: boolean | undefined): string 
 
 export function formatCompanyPredictionLine(p: CompanyPredictionLine): string {
   if (p.engine_status === "cannot_grade") return "cannot grade";
+  if (p.engine_status === "stub") {
+    if (p.low == null || p.high == null) return "preview — sample grade";
+    const conf = p.confidence == null ? "—" : `${Math.round(p.confidence * 100)}%`;
+    return `preview ${p.low}–${p.high} (${conf})`;
+  }
   if (p.engine_status === "retake" || p.low == null || p.high == null) return "retake";
   const conf = p.confidence == null ? "—" : `${Math.round(p.confidence * 100)}%`;
   return `${p.low}–${p.high} (${conf})`;

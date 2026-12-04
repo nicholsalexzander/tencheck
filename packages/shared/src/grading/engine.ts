@@ -28,10 +28,12 @@ export type AttributeName = "centering" | "corners" | "edges" | "surface" | "cut
 const ATTRS: AttributeName[] = ["centering", "corners", "edges", "surface", "cut"];
 
 export type EngineStatus = "graded" | "retake" | "cannot_grade";
+/** Stub/preview scores are never `graded` — that status is reserved for the rules engine. */
+export type PredictionEngineStatus = EngineStatus | "stub";
 
 export type CompanyPrediction = {
   grader: GraderId;
-  engine_status: EngineStatus;
+  engine_status: PredictionEngineStatus;
   low?: number;
   high?: number;
   confidence?: number;
@@ -540,16 +542,18 @@ export class RulesEngine {
 
 export const RULES_ENGINE = new RulesEngine(GRADE_RULES);
 
-function toCompany(id: RulesGraderId): GraderId {
+export function toCompany(id: RulesGraderId): GraderId {
   if (id === "psa") return "PSA";
   if (id === "cgc") return "CGC";
-  return "SGC";
+  if (id === "sgc") return "SGC";
+  throw new Error(`Unknown rules grader: ${String(id)}`);
 }
 
-function rulesIdFor(grader: GraderId): RulesGraderId {
+export function rulesIdFor(grader: GraderId): RulesGraderId {
+  if (grader === "PSA") return "psa";
   if (grader === "CGC") return "cgc";
   if (grader === "SGC") return "sgc";
-  return "psa";
+  throw new Error(`Unknown grader: ${String(grader)}`);
 }
 
 function ratio(value: number | null | undefined): string | null {
@@ -671,7 +675,7 @@ export function evaluateFindings(
   findings: GradeFindings,
   rules: GradeRulesFile = GRADE_RULES,
   extraRetakeReasons: string[] = [],
-  selected: GraderId = "PSA",
+  selected: GraderId,
 ): EngineResult {
   const engine = rules === GRADE_RULES ? RULES_ENGINE : new RulesEngine(rules);
   const selectedKey = rulesIdFor(selected);

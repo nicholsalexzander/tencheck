@@ -3,6 +3,7 @@ import {
   CGC_PERFECT_10_RETIRED,
   CGC_SUBGRADES_OFFERED,
   DISCLAIMER,
+  RUBRIC_DISCLAIMER,
   GRADER_IDS,
   GRADER_META,
   HYBRID_PRECHECK_MODEL,
@@ -17,7 +18,11 @@ import {
   retakeUserMessage,
   displayValuesFor,
   mapPredictedRange,
-  parseGraderId,
+  GRADE_UNAVAILABLE_LABEL,
+  DEFAULT_GRADER,
+  predictedGradeHeading,
+  tryParseGraderId,
+  uiGrade,
   validationFor,
   type CompanyGrade,
   type GraderId,
@@ -41,7 +46,9 @@ type ScanEstimateFields = Pick<
 
 export type ScanLike = {
   grader?: GraderId | string | null;
-  grade?: { low: number | null; high: number | null; confidence: number | null } | null;
+  grader_defaulted?: boolean;
+  grader_source?: string;
+  grade?: { low: number | null; high: number | null; confidence: number | null; unavailable?: boolean; preview?: boolean } | null;
   estimate?: Partial<ScanEstimateFields> | null;
   card?: SampleValues | null;
   verdict?: VerdictMath | null;
@@ -108,8 +115,12 @@ export function scaleNotes(grader: GraderId): string[] {
 
 export type ResultView = {
   grader: GraderId;
+  graderDefaulted: boolean;
+  predictedHeading: string;
   displayName: string;
   range: string;
+  preview: boolean;
+  unavailable: boolean;
   rangeCaption: string;
   low: CompanyGrade | null;
   high: CompanyGrade | null;
@@ -171,16 +182,59 @@ function safeEstimate(
   };
 }
 
+function resolveViewGrader(scan: ScanLike, graderOverride?: GraderId): { grader: GraderId; defaulted: boolean } {
+  if (graderOverride) {
+    const parsed = tryParseGraderId(graderOverride);
+    if (!parsed) throw new Error("Unknown grader");
+    return { grader: parsed, defaulted: false };
+  }
+  const stored = tryParseGraderId(scan.grader);
+  if (stored) {
+    return { grader: stored, defaulted: scan.grader_defaulted === true };
+  }
+  const fromVerdict = tryParseGraderId(scan.verdict?.grader);
+  if (fromVerdict) {
+    return { grader: fromVerdict, defaulted: true };
+  }
+  return { grader: DEFAULT_GRADER, defaulted: true };
+}
+
 export function viewForScan(scan: ScanLike, graderOverride?: GraderId): ResultView {
-  const grader = parseGraderId(graderOverride ?? scan.grader ?? scan.verdict?.grader);
+  const { grader, defaulted } = resolveViewGrader(scan, graderOverride);
   const estimate = safeEstimate(scan);
   const card = scan.card ?? emptyCard();
   const cannotGrade =
     scan.verdict?.kind === "cannot_grade" || estimate.ungradable_risk?.flagged === true;
-  const range = rangeOrNull(estimate);
+  const ui = uiGrade(
+    {
+      ...(scan.estimate as GradeEstimate),
+      reshoot_required: estimate.reshoot_required,
+      ungradable_risk: estimate.ungradable_risk,
+      grade_range: estimate.grade_range,
+      confidence: estimate.confidence,
+      company_predictions: scan.estimate?.company_predictions,
+      photo_quality: (scan.estimate as GradeEstimate | undefined)?.photo_quality ?? {
+        checks: [],
+        summary: "",
+        holder_present: false,
+        missing_back: false,
+        capture_guidance: [],
+      },
+      schema_version: "tencheck-grade-v0",
+      disclaimer: RUBRIC_DISCLAIMER,
+      limiting_attribute: scan.estimate?.limiting_attribute ?? "unknown",
+    },
+    grader,
+  );
+  const unavailable = ui.unavailable === true;
+  const preview = ui.preview === true || scan.grade?.preview === true;
+  const range =
+    !estimate.reshoot_required && !cannotGrade && ui.low != null && ui.high != null
+      ? { low: ui.low, high: ui.high }
+      : null;
   const mapped =
-    range && !estimate.reshoot_required && !cannotGrade
-      ? mapPredictedRange(range, grader, estimate.confidence ?? 0)
+    range && !unavailable
+      ? mapPredictedRange(range, grader, ui.confidence ?? estimate.confidence ?? 0)
       : null;
   const verdict =
     scan.verdict && typeof scan.verdict.kind === "string" && grader === scan.verdict.grader
@@ -198,20 +252,28 @@ export function viewForScan(scan: ScanLike, graderOverride?: GraderId): ResultVi
   const gradedByBackup = hideModel ? false : scan.graded_by_backup === true || derived.backup;
   return {
     grader,
+    graderDefaulted: defaulted,
+    predictedHeading: predictedGradeHeading(grader, defaulted),
     displayName: GRADER_META[grader].displayName,
+    preview,
+    unavailable,
     range: mapped
       ? rangeDisplay(mapped.low, mapped.high)
       : cannotGrade
         ? "Cannot grade"
-        : "Retake — no grade",
+        : unavailable
+          ? GRADE_UNAVAILABLE_LABEL
+          : "Retake — no grade",
     rangeCaption: mapped
       ? mapped.high.label
       : cannotGrade
         ? "Cannot grade — suspected alteration"
-        : retakeUserMessage(estimate.retake_reasons, undefined, "No grade"),
+        : unavailable
+          ? GRADE_UNAVAILABLE_LABEL
+          : retakeUserMessage(estimate.retake_reasons, undefined, "No grade"),
     low: mapped?.low ?? null,
     high: mapped?.high ?? null,
-    confidence: mapped ? (scan.grade?.confidence ?? null) : null,
+    confidence: mapped ? (ui.confidence ?? scan.grade?.confidence ?? null) : null,
     showAttributeTiles: showAttributeTiles(grader),
     scaleNotes: scaleNotes(grader),
     unvalidated,

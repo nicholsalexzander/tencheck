@@ -206,6 +206,8 @@ describe("scan API integration", () => {
     expect(result.grader).toBe("PSA");
     expect(result.verdict.grader).toBe("PSA");
     expect(result.verdict.headline).toMatch(/PSA fee/);
+    expect(result.grader_defaulted).toBe(true);
+    expect(result.grader_source).toBe("legacy_default_psa");
     expect(result.grade_labels.low).toMatch(/^PSA /);
     expect(result.disclaimer).toBe(
       "Not a PSA, CGC or SGC grade. Not affiliated with PSA/Collectors, CGC or SGC.",
@@ -224,6 +226,9 @@ describe("scan API integration", () => {
       grader: "CGC",
     });
     expect(result.grader).toBe("CGC");
+    expect(result.grader_defaulted).toBe(false);
+    expect(result.grader_source).toBe("request");
+    expect(result.grader_label).toBe("CGC rules");
     expect(result.verdict.grader).toBe("CGC");
     expect(result.verdict.headline).toMatch(/CGC fee/);
     expect(result.verdict.headline).not.toMatch(/PSA fee/);
@@ -236,7 +241,7 @@ describe("scan API integration", () => {
     expect(result.card.grade9).toBe(result.card.psa9);
   });
 
-  it("scores an omitted grader as PSA even when the saved default is SGC (builds 9–12)", async () => {
+  it("uses the saved user default when the request omits grader", async () => {
     const db = setup();
     await setDefaultGrader(db, "device-pref", "SGC");
     const me = await getMe(db, "device-pref");
@@ -247,11 +252,69 @@ describe("scan API integration", () => {
       front: realCardPng(),
       back: realCardPng("back"),
     });
-    expect(result.grader).toBe("PSA");
-    expect(result.verdict.grader).toBe("PSA");
-    expect(Object.keys(result.estimate.company_predictions ?? {})).toEqual(["PSA"]);
+    expect(result.grader).toBe("SGC");
+    expect(result.grader_defaulted).toBe(true);
+    expect(result.grader_source).toBe("user_default");
+    expect(result.grader_label).toBe("SGC rules (default)");
+    expect(result.verdict.grader).toBe("SGC");
+    expect(Object.keys(result.estimate.company_predictions ?? {})).toEqual(["SGC"]);
+    expect(result.company_predictions?.PSA).toBeUndefined();
     expect(result.company_predictions?.CGC).toBeUndefined();
-    expect(result.company_predictions?.SGC).toBeUndefined();
+    const events = await listEvents(db.db, 50);
+    const started = events.find((e) => e.event_name === "scan_started");
+    expect(started?.props).toMatchObject({
+      grader: "SGC",
+      grader_defaulted: true,
+      grader_source: "user_default",
+    });
+  });
+
+  it("falls back to PSA with legacy_default_psa when no default is saved", async () => {
+    const db = setup();
+    const result = await createScan(db, {
+      deviceId: "device-legacy-default",
+      cardId: "gengar-fossil-holo",
+      front: realCardPng(),
+      back: realCardPng("back"),
+    });
+    expect(result.grader).toBe("PSA");
+    expect(result.grader_defaulted).toBe(true);
+    expect(result.grader_source).toBe("legacy_default_psa");
+    expect(result.grader_label).toBe("PSA rules (default)");
+  });
+
+  it("rejects an empty-string grader from a new client without consuming a free scan", async () => {
+    const db = setup();
+    await expect(
+      createScan(db, {
+        deviceId: "device-empty-grader",
+        cardId: "gengar-fossil-holo",
+        front: realCardPng(),
+        back: realCardPng("back"),
+        grader: "",
+        graderKeyPresent: true,
+        appVersion: "13",
+      }),
+    ).rejects.toMatchObject({ name: "InvalidGraderError", code: "bad_request" });
+    const me = await getMe(db, "device-empty-grader");
+    expect(me.entitlement.scansUsed).toBe(0);
+  });
+
+  it("treats an empty-string grader from TestFlight build 12 as a missing key", async () => {
+    const db = setup();
+    await setDefaultGrader(db, "device-tf12", "CGC");
+    const result = await createScan(db, {
+      deviceId: "device-tf12",
+      cardId: "gengar-fossil-holo",
+      front: realCardPng(),
+      back: realCardPng("back"),
+      grader: "",
+      graderKeyPresent: true,
+      appVersion: "12",
+    });
+    expect(result.grader).toBe("CGC");
+    expect(result.grader_defaulted).toBe(true);
+    expect(result.grader_source).toBe("user_default");
   });
 
   it("returns exactly one company prediction for each requested grader", async () => {
@@ -265,6 +328,11 @@ describe("scan API integration", () => {
         grader,
       });
       expect(result.grader).toBe(grader);
+      expect(result.grader_defaulted).toBe(false);
+      const pred = result.estimate.company_predictions?.[grader];
+      expect(pred?.engine_status).toBe("stub");
+      expect(pred?.engine_status).not.toBe("graded");
+      expect(result.grade.preview).toBe(true);
       expect(Object.keys(result.estimate.company_predictions ?? {})).toEqual([grader]);
       expect(Object.keys(result.company_predictions ?? {})).toEqual([grader]);
       expect(result.verdict.grader).toBe(grader);
@@ -293,6 +361,15 @@ describe("scan API integration", () => {
     const events = await listEvents(db.db, 50);
     expect(events.map((e) => e.event_name)).not.toContain("scan_completed");
     expect(events.map((e) => e.event_name)).not.toContain("scan_started");
+  });
+
+  it("startScanJob uses the saved default when grader is omitted", async () => {
+    const db = setup();
+    await setDefaultGrader(db, "device-start-pref", "CGC");
+    const started = await startScanJob(db, { deviceId: "device-start-pref" });
+    expect(started.grader).toBe("CGC");
+    expect(started.grader_defaulted).toBe(true);
+    expect(started.grader_source).toBe("user_default");
   });
 
   it("rejects an invalid grader on scan start before any scan is recorded", async () => {
