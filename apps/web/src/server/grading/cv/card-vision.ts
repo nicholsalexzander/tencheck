@@ -73,6 +73,20 @@ export function cornerRadiusPx(longSidePx: number): number {
 }
 /** Foreground/background luma split — image processing, not a grade threshold. */
 const SEGMENT_LUMA_DELTA = 22;
+/**
+ * Heuristics for "the flood-fill background is cream card stock", not grade-rules
+ * thresholds. Light + low-texture corners that match a thin outer band are
+ * indistinguishable from a T206-style border (or a cream desk of the same luma),
+ * so a flood from the frame would eat the card edge. 16:9 screens stay blocked
+ * by the unchanged 20% aspect cap (~21.3%). Busy/high-residual surrounds fail
+ * the texture or luma checks and keep the existing outline fit.
+ */
+const CARD_STOCK_LUMA_MIN = 160;
+const CARD_STOCK_TEXTURE_MAX = 15;
+const CARD_STOCK_MATCH_DELTA = SEGMENT_LUMA_DELTA;
+const CARD_STOCK_MIN_CORNERS = 3;
+const CARD_STOCK_PATCH = 8;
+const CARD_STOCK_BAND = 3;
 
 function retakeNum(id: string): number {
   const t = retakeRule(GRADE_RULES, id)?.threshold;
@@ -200,6 +214,73 @@ function backgroundLuma(raster: Raster): number {
     }
   }
   return median(samples);
+}
+
+function lumaAtClamped(raster: Raster, x: number, y: number): number {
+  return lumaAt(raster, Math.max(0, Math.min(raster.width - 1, x)), Math.max(0, Math.min(raster.height - 1, y)));
+}
+
+function lumaStdev(values: number[]): number {
+  if (values.length < 2) return 0;
+  const mean = values.reduce((s, v) => s + v, 0) / values.length;
+  let sum2 = 0;
+  for (const v of values) sum2 += (v - mean) * (v - mean);
+  return Math.sqrt(sum2 / values.length);
+}
+
+function samplePatchLuma(raster: Raster, x0: number, y0: number, size: number): number[] {
+  const samples: number[] = [];
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) samples.push(lumaAtClamped(raster, x0 + x, y0 + y));
+  }
+  return samples;
+}
+
+function sampleOuterBorderBand(raster: Raster): number[] {
+  const w = raster.width;
+  const h = raster.height;
+  const band = CARD_STOCK_BAND;
+  const stride = 2;
+  const samples: number[] = [];
+  for (let x = 0; x < w; x += stride) {
+    for (let t = 0; t < band; t++) {
+      samples.push(lumaAtClamped(raster, x, t));
+      samples.push(lumaAtClamped(raster, x, h - 1 - t));
+    }
+  }
+  for (let y = band; y < h - band; y += stride) {
+    for (let t = 0; t < band; t++) {
+      samples.push(lumaAtClamped(raster, t, y));
+      samples.push(lumaAtClamped(raster, w - 1 - t, y));
+    }
+  }
+  return samples;
+}
+
+/**
+ * True when corner samples look like cream card stock: light, low-texture, and
+ * matching the outer border band, so they are indistinguishable from the card
+ * edge the flood-fill would otherwise mark as exterior.
+ */
+export function looksLikeCardStockBackground(raster: Raster): boolean {
+  const w = raster.width;
+  const h = raster.height;
+  const patch = CARD_STOCK_PATCH;
+  const origins: Array<[number, number]> = [
+    [0, 0],
+    [Math.max(0, w - patch), 0],
+    [0, Math.max(0, h - patch)],
+    [Math.max(0, w - patch), Math.max(0, h - patch)],
+  ];
+  const patches = origins.map(([x, y]) => samplePatchLuma(raster, x, y, patch));
+  const stockCorners = patches.filter(
+    (p) => median(p) >= CARD_STOCK_LUMA_MIN && lumaStdev(p) <= CARD_STOCK_TEXTURE_MAX,
+  );
+  if (stockCorners.length < CARD_STOCK_MIN_CORNERS) return false;
+  const cornerLuma = median(patches.flat());
+  if (cornerLuma < CARD_STOCK_LUMA_MIN) return false;
+  const bandLuma = median(sampleOuterBorderBand(raster));
+  return Math.abs(cornerLuma - bandLuma) <= CARD_STOCK_MATCH_DELTA;
 }
 
 function foregroundBBox(
@@ -554,6 +635,23 @@ export type OutlineFit = {
   height: number;
 };
 
+/** Full-image rectangle used when flood-filling the border would eat card stock. */
+export function frameOutlineFit(raster: Raster): OutlineFit {
+  const w = raster.width;
+  const h = raster.height;
+  return {
+    residualPx: 0,
+    fittedQuad: [
+      { x: 0, y: 0 },
+      { x: w - 1, y: 0 },
+      { x: w - 1, y: h - 1 },
+      { x: 0, y: h - 1 },
+    ],
+    width: Math.min(w, h),
+    height: Math.max(w, h),
+  };
+}
+
 function markExteriorBackground(raster: Raster, bg: number, delta: number): Uint8Array {
   const w = raster.width;
   const h = raster.height;
@@ -593,8 +691,11 @@ function markExteriorBackground(raster: Raster, bg: number, delta: number): Uint
  * sides, least-squares line on each straight segment (corner arcs excluded),
  * residual vs those lines, and a quad from the fitted-line intersections.
  * Never an AABB inset. Interior holes (print vs border) are ignored.
+ * When the sampled background looks like cream card stock, skip the flood-fill
+ * and return the full image rectangle so the cream border is not eaten.
  */
 export function fitCardOutline(raster: Raster, bg: number, delta: number, longSidePx: number): OutlineFit | null {
+  if (looksLikeCardStockBackground(raster)) return frameOutlineFit(raster);
   const w = raster.width;
   const h = raster.height;
   const exterior = markExteriorBackground(raster, bg, delta);
