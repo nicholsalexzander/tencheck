@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { GRADE_SCHEMA_VERSION, RUBRIC_DISCLAIMER } from "./constants";
 import { combineOverall, makeSubgrade } from "./combine";
 import {
+  companyPredictionsFor,
   gradeEstimateSchema,
   parseGradeEstimate,
   photoQualityFlags,
@@ -54,7 +55,12 @@ describe("grade estimate schema (rubric v0)", () => {
     expect(parsed.subgrades?.corners.evidence.length).toBeGreaterThan(0);
     expect(parsed.limiting_attribute).toBe("corners");
     expect(parsed.reshoot_required).toBe(false);
-    expect(uiGrade(parsed)).toEqual({ low: 8, high: 9, confidence: 0.78 });
+    expect(uiGrade(parsed, "PSA")).toEqual({
+      low: null,
+      high: null,
+      confidence: null,
+      unavailable: true,
+    });
     expect(photoQualityFlags(parsed)).toEqual(["glare"]);
   });
 
@@ -87,7 +93,7 @@ describe("grade estimate schema (rubric v0)", () => {
     if (!parsed.success) return;
     expect(parsed.data.subgrades).toBeUndefined();
     expect(parsed.data.confidence).toBeUndefined();
-    expect(uiGrade(parsed.data)).toEqual({ low: null, high: null, confidence: null });
+    expect(uiGrade(parsed.data, "PSA")).toEqual({ low: null, high: null, confidence: null });
   });
 
   it("rejects a 10 when the back photo is missing", () => {
@@ -110,6 +116,75 @@ describe("grade estimate schema (rubric v0)", () => {
   it("snaps to legal steps and never 9.5", () => {
     expect(snapToLegalStep(9.5)).toBe(9);
     expect(snapToLegalStep(8.4)).toBe(8.5);
+  });
+
+  it("keeps only the chosen company from an old three-company payload", () => {
+    const pred = {
+      grader: "PSA" as const,
+      engine_status: "graded" as const,
+      low: 8,
+      high: 9,
+      limiting_attribute: "surface" as const,
+      limiting_factors: ["surface"],
+      status: "assumption" as const,
+    };
+    const preds = {
+      PSA: pred,
+      CGC: { ...pred, grader: "CGC" as const },
+      SGC: { ...pred, grader: "SGC" as const },
+    };
+    expect(Object.keys(companyPredictionsFor(preds, "PSA") ?? {})).toEqual(["PSA"]);
+    expect(companyPredictionsFor(preds, "CGC")?.CGC?.grader).toBe("CGC");
+    expect(companyPredictionsFor(undefined, "PSA")).toBeUndefined();
+  });
+
+  it("uses the selected company's prediction and does not fall back to the generic range", () => {
+    const withPred = validEstimate({
+      grade_range: { low: 7, high: 8 },
+      confidence: 0.5,
+      company_predictions: {
+        CGC: {
+          grader: "CGC",
+          engine_status: "graded",
+          low: 9,
+          high: 9.5,
+          confidence: 0.8,
+          limiting_attribute: "centering",
+          limiting_factors: ["centering"],
+          status: "published",
+        },
+      },
+    });
+    expect(uiGrade(withPred, "CGC")).toEqual({ low: 9, high: 9.5, confidence: 0.8 });
+    expect(uiGrade(withPred, "PSA")).toEqual({
+      low: null,
+      high: null,
+      confidence: null,
+      unavailable: true,
+    });
+  });
+
+  it("marks a stub prediction as preview, never as a real graded score", () => {
+    const stubbed = validEstimate({
+      company_predictions: {
+        PSA: {
+          grader: "PSA",
+          engine_status: "stub",
+          low: 8,
+          high: 9,
+          confidence: 0.6,
+          limiting_attribute: "surface",
+          limiting_factors: ["surface"],
+          status: "assumption",
+        },
+      },
+    });
+    expect(uiGrade(stubbed, "PSA")).toEqual({
+      low: 8,
+      high: 9,
+      confidence: 0.6,
+      preview: true,
+    });
   });
 });
 

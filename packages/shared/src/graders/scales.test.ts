@@ -1,6 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { DISCLAIMER, LEGAL_GRADE_STEPS } from "../constants";
-import { parseGraderId, resolveGrader, disclaimerFor, DEFAULT_GRADER, GRADER_META } from "./ids";
+import {
+  applyMissingScanGrader,
+  isLegacyScanClient,
+  parseGraderId,
+  parseScanRequestGrader,
+  resolveGrader,
+  tryParseGraderId,
+  disclaimerFor,
+  DEFAULT_GRADER,
+  GRADER_META,
+  INVALID_GRADER_MESSAGE,
+  UnknownGraderError,
+  graderRulesLabel,
+} from "./ids";
 import bundled from "./grader-fees.json";
 import {
   CGC_GEM_MINT_CENTERING,
@@ -21,11 +34,13 @@ import {
 } from "./scales";
 
 describe("parseGraderId / resolveGrader", () => {
-  it("defaults missing or unknown values to PSA", () => {
-    expect(parseGraderId(undefined)).toBe("PSA");
-    expect(parseGraderId(null)).toBe("PSA");
-    expect(parseGraderId("")).toBe("PSA");
-    expect(parseGraderId("bgs")).toBe("PSA");
+  it("throws on missing or unknown values instead of coercing to PSA", () => {
+    expect(() => parseGraderId(undefined)).toThrow(UnknownGraderError);
+    expect(() => parseGraderId(null)).toThrow(UnknownGraderError);
+    expect(() => parseGraderId("")).toThrow(UnknownGraderError);
+    expect(() => parseGraderId("bgs")).toThrow(UnknownGraderError);
+    expect(tryParseGraderId("bgs")).toBeNull();
+    expect(tryParseGraderId(undefined)).toBeNull();
     expect(DEFAULT_GRADER).toBe("PSA");
   });
 
@@ -38,8 +53,82 @@ describe("parseGraderId / resolveGrader", () => {
   it("prefers a valid request override, then the user default", () => {
     expect(resolveGrader("CGC", "PSA")).toBe("CGC");
     expect(resolveGrader(undefined, "SGC")).toBe("SGC");
-    expect(resolveGrader("nope", "CGC")).toBe("CGC");
     expect(resolveGrader(undefined, undefined)).toBe("PSA");
+  });
+
+  it("throws when a present stored grader is unknown", () => {
+    expect(() => resolveGrader("nope", "CGC")).toThrow(UnknownGraderError);
+    expect(() => resolveGrader("BGS", "PSA")).toThrow(UnknownGraderError);
+  });
+});
+
+describe("parseScanRequestGrader", () => {
+  it("treats a missing grader key as missing so the server can apply a default", () => {
+    expect(parseScanRequestGrader(undefined)).toEqual({ ok: true, status: "missing" });
+    expect(parseScanRequestGrader(null)).toEqual({ ok: true, status: "missing" });
+    expect(parseScanRequestGrader(undefined, { keyPresent: false, appVersion: "13" })).toEqual({
+      ok: true,
+      status: "missing",
+    });
+  });
+
+  it("treats an empty string as missing only for TestFlight builds 9–12", () => {
+    expect(parseScanRequestGrader("", { appVersion: "12", keyPresent: true })).toEqual({
+      ok: true,
+      status: "missing",
+    });
+    expect(parseScanRequestGrader("", { appVersion: "9", keyPresent: true })).toEqual({
+      ok: true,
+      status: "missing",
+    });
+    expect(isLegacyScanClient("12")).toBe(true);
+    expect(isLegacyScanClient("13")).toBe(false);
+    expect(isLegacyScanClient("0.1.0")).toBe(false);
+  });
+
+  it("rejects an empty string from new clients", () => {
+    expect(parseScanRequestGrader("")).toEqual({ ok: false, error: "invalid_grader" });
+    expect(parseScanRequestGrader("", { appVersion: "13", keyPresent: true })).toEqual({
+      ok: false,
+      error: "invalid_grader",
+    });
+    expect(parseScanRequestGrader("", { appVersion: "0.1.0", keyPresent: true })).toEqual({
+      ok: false,
+      error: "invalid_grader",
+    });
+  });
+
+  it("accepts PSA, CGC, and SGC from the request", () => {
+    expect(parseScanRequestGrader("CGC")).toEqual({
+      ok: true,
+      status: "present",
+      grader: "CGC",
+    });
+    expect(parseScanRequestGrader("sgc")).toEqual({ ok: true, status: "present", grader: "SGC" });
+    expect(parseScanRequestGrader("psa")).toEqual({ ok: true, status: "present", grader: "PSA" });
+  });
+
+  it("rejects an unrecognized grader instead of coercing it to PSA", () => {
+    expect(parseScanRequestGrader("BGS")).toEqual({ ok: false, error: "invalid_grader" });
+    expect(parseScanRequestGrader("nope")).toEqual({ ok: false, error: "invalid_grader" });
+    expect(parseScanRequestGrader(1)).toEqual({ ok: false, error: "invalid_grader" });
+    expect(INVALID_GRADER_MESSAGE).toMatch(/PSA, CGC, or SGC/);
+  });
+
+  it("uses the saved user default when the request omitted grader, else PSA", () => {
+    expect(applyMissingScanGrader("SGC", true)).toEqual({
+      grader: "SGC",
+      source: "user_default",
+      defaulted: true,
+    });
+    expect(applyMissingScanGrader("PSA", false)).toEqual({
+      grader: "PSA",
+      source: "legacy_default_psa",
+      defaulted: true,
+    });
+    expect(graderRulesLabel("PSA", true)).toBe("PSA rules (default)");
+    expect(graderRulesLabel("CGC", true)).toBe("CGC rules (default)");
+    expect(graderRulesLabel("SGC", false)).toBe("SGC rules");
   });
 });
 

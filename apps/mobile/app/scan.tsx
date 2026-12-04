@@ -28,7 +28,7 @@ import { SAMPLE_CARD, SAMPLE_CARD_BACK } from "../lib/fixtures";
 import { tapMedium, tapSuccess } from "../lib/haptics";
 import { useNightvaultInsets } from "../lib/insets";
 import { cameraCaptureOptions, libraryPickerOptions, sizeFromPickerAsset } from "../lib/library-picker";
-import { getDefaultGrader, setScanDraft } from "../lib/scan";
+import { getDefaultGrader, setPreferredGrader, setScanDraft } from "../lib/scan";
 import { capturePreviewSource, shouldUseBundledSampleShutter } from "../lib/scan-photos";
 import { useShotMode } from "../lib/shot";
 import { CARD_ASPECT, color, fontFamily } from "../lib/theme";
@@ -53,7 +53,6 @@ export default function ScanScreen() {
   const [tipIndex, setTipIndex] = useState(0);
   const [guideIndex, setGuideIndex] = useState(0);
   const [grader, setGrader] = useState<GraderId>("PSA");
-  const [showGrader, setShowGrader] = useState(false);
   const sizesRef = useRef<Record<string, { width: number; height: number }>>({});
 
   function rememberSize(uri: string, width?: number | null, height?: number | null) {
@@ -63,6 +62,11 @@ export default function ScanScreen() {
   useEffect(() => {
     void getDefaultGrader().then(setGrader);
   }, []);
+
+  function pickGrader(next: GraderId) {
+    setGrader(next);
+    void setPreferredGrader(next);
+  }
 
   useEffect(() => {
     if (shot) {
@@ -140,7 +144,7 @@ export default function ScanScreen() {
   const topPad = insets.top;
   const bottomPad = insets.bottom;
   const headerHeight = topPad + 52;
-  const bottomHeight = 200 + bottomPad;
+  const bottomHeight = 252 + bottomPad;
   const previewH = Math.max(220, height - headerHeight - bottomHeight);
   const maxFrameW = width - 48;
   const maxFrameH = previewH - 80;
@@ -200,7 +204,7 @@ export default function ScanScreen() {
         </CardFrame>
       </View>
 
-      <View style={[styles.tipWrap, { bottom: 168 + bottomPad }]}>
+      <View style={[styles.tipWrap, { bottom: 220 + bottomPad }]}>
         <Glass padded={false} intensity={46} style={styles.tip}>
           <View style={styles.tipIcon}>
             <Icon name="sun" size={18} color={color.violetSoft} strokeWidth={2} />
@@ -214,11 +218,10 @@ export default function ScanScreen() {
         </Glass>
       </View>
 
-      {showGrader ? (
-        <View style={[styles.grader, { bottom: 130 + bottomPad }]}>
-          <GraderPicker value={grader} onChange={setGrader} compact />
-        </View>
-      ) : null}
+      <View style={[styles.grader, { bottom: 118 + bottomPad }]}>
+        <Text style={styles.graderLabel}>Score with</Text>
+        <GraderPicker value={grader} onChange={pickGrader} compact />
+      </View>
 
       <View style={[styles.bottom, { paddingBottom: bottomPad + 8 }]}>
         {reviewUri ? (
@@ -255,16 +258,9 @@ export default function ScanScreen() {
             >
               <View style={styles.shutterInner} />
             </Pressable>
+            <View style={styles.library} />
           </>
         )}
-        <Pressable
-          onPress={() => setShowGrader((v) => !v)}
-          style={({ pressed }) => [styles.infoBtn, pressed && { opacity: 0.75 }]}
-          accessibilityRole="button"
-          accessibilityLabel={`Grader ${grader}`}
-        >
-          <Icon name="info" size={22} color="#fff" strokeWidth={2} />
-        </Pressable>
       </View>
     </View>
   );
@@ -369,7 +365,16 @@ const styles = StyleSheet.create({
     marginRight: 12,
   },
   tipText: { flex: 1, fontSize: 13.5, lineHeight: 18, color: "#DDE2F5", fontFamily },
-  grader: { position: "absolute", left: 24, right: 24, zIndex: 6 },
+  grader: { position: "absolute", left: 24, right: 24, zIndex: 6, gap: 8 },
+  graderLabel: {
+    fontFamily,
+    fontSize: 11,
+    letterSpacing: 0.8,
+    fontWeight: "600",
+    color: color.muted,
+    textTransform: "uppercase",
+    textAlign: "center",
+  },
   bottom: {
     position: "absolute",
     left: 0,
@@ -417,14 +422,6 @@ const styles = StyleSheet.create({
     height: 66,
     borderRadius: 33,
     backgroundColor: "#3DF5B5",
-  },
-  infoBtn: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: "rgba(255,255,255,0.12)",
-    alignItems: "center",
-    justifyContent: "center",
   },
   reviewRow: { flex: 1, flexDirection: "row", gap: 10, marginHorizontal: 12 },
 });

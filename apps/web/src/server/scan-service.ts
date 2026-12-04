@@ -3,8 +3,11 @@ import path from "node:path";
 import { and, count, desc, eq } from "drizzle-orm";
 import {
   DISCLAIMER,
+  INVALID_GRADER_MESSAGE,
   MOCK_PAYMENTS_LABEL,
   PLANS,
+  companyPredictionsFor,
+  displayValuesFor,
   gradingModelLabel,
   isSampleGrade,
   computeEntitlement,
@@ -17,15 +20,21 @@ import {
   gradingCardInput,
   hasSamplePrices,
   identifiedSampleCard,
-  resolveGrader,
+  applyMissingScanGrader,
+  parseScanRequestGrader,
+  tryParseGraderId,
+  graderRulesLabel,
+  DEFAULT_GRADER,
   sampleValuesFor,
   scanCardValues,
   shippingFor,
   uiGrade,
+  type UiGrade,
   isAnalyticsEventName,
   type AnalyticsEventName,
   type GradeEstimate,
   type GraderId,
+  type GraderSource,
   type PlanId as EntitlementPlan,
   type VerdictMath,
 } from "@tencheck/shared";
@@ -51,14 +60,74 @@ export class NotFoundError extends Error {
   }
 }
 
+export class InvalidGraderError extends Error {
+  readonly code = "bad_request" as const;
+  constructor(message = INVALID_GRADER_MESSAGE) {
+    super(message);
+    this.name = "InvalidGraderError";
+  }
+}
+
+export type ScanGraderInput = {
+  grader?: string | null;
+  graderKeyPresent?: boolean;
+  appVersion?: string | null;
+};
+
+export type ResolvedScanGrader = {
+  grader: GraderId;
+  defaulted: boolean;
+  source: GraderSource;
+};
+
+/**
+ * Validate `grader` before any user/entitlement work.
+ *
+ * Missing key (or null): apply the user's saved default, else PSA.
+ * Empty string: missing only when `x-app-version` is a numeric TestFlight
+ * build ≤ 12; new clients get 400 and do not consume a free scan.
+ */
+function parseRequestedGrader(input: ScanGraderInput): Extract<
+  ReturnType<typeof parseScanRequestGrader>,
+  { ok: true }
+> {
+  const parsed = parseScanRequestGrader(input.grader, {
+    appVersion: input.appVersion,
+    keyPresent: input.graderKeyPresent ?? input.grader !== undefined,
+  });
+  if (!parsed.ok) throw new InvalidGraderError();
+  return parsed;
+}
+
+function resolveScanGrader(
+  parsed: ReturnType<typeof parseRequestedGrader>,
+  user: { defaultGrader: string; defaultGraderSet?: boolean | null },
+): ResolvedScanGrader {
+  if (parsed.status === "present") {
+    return { grader: parsed.grader, defaulted: false, source: "request" };
+  }
+  return applyMissingScanGrader(user.defaultGrader, Boolean(user.defaultGraderSet));
+}
+
+function graderEventProps(resolved: ResolvedScanGrader) {
+  return {
+    grader: resolved.grader,
+    grader_defaulted: resolved.defaulted,
+    grader_source: resolved.source,
+  };
+}
+
 export type ScanResult = {
   id: string;
   user_id: string;
   created_at: string;
   grader: GraderId;
+  grader_defaulted: boolean;
+  grader_source: GraderSource;
+  grader_label: string;
   card: ReturnType<typeof sampleValuesFor>;
   estimate: GradeEstimate;
-  grade: { low: number | null; high: number | null; confidence: number | null };
+  grade: UiGrade;
   grade_labels: { low: string; high: string };
   limiting_factor: GradeEstimate["limiting_attribute"];
   photo_quality: ReturnType<typeof photoQualityFlags>;
@@ -88,6 +157,7 @@ async function getOrCreateUser(handles: DbHandles, deviceId: string) {
     plan: "free",
     planExpiresAt: null as string | null,
     defaultGrader: "PSA",
+    defaultGraderSet: false,
     createdAt: nowIso(),
   };
   await handles.db.insert(users).values(row);
@@ -106,6 +176,27 @@ async function entitlementFor(handles: DbHandles, userId: string, plan: string, 
   });
 }
 
+function graderFromStoredRow(
+  row: typeof scans.$inferSelect,
+  verdict: VerdictMath,
+): ResolvedScanGrader {
+  const stored = tryParseGraderId(row.grader);
+  const source = (row.graderSource as GraderSource | null) ?? undefined;
+  if (stored) {
+    const defaulted = Boolean(row.graderDefaulted);
+    return {
+      grader: stored,
+      defaulted,
+      source: source ?? (defaulted ? "legacy_default_psa" : "request"),
+    };
+  }
+  const fromVerdict = tryParseGraderId(verdict.grader);
+  if (fromVerdict) {
+    return { grader: fromVerdict, defaulted: true, source: source ?? "user_default" };
+  }
+  return { grader: DEFAULT_GRADER, defaulted: true, source: "legacy_default_psa" };
+}
+
 function toResult(
   row: typeof scans.$inferSelect,
   entitlement: ReturnType<typeof computeEntitlement>,
@@ -113,19 +204,24 @@ function toResult(
   const estimate = JSON.parse(row.estimateJson) as GradeEstimate;
   const verdict = JSON.parse(row.verdictJson) as VerdictMath;
   const card = scanCardValues({ cardId: row.cardId, identification: estimate.card_identification });
-  const grader = resolveGrader(row.grader, verdict.grader);
+  const resolved = graderFromStoredRow(row, verdict);
+  const grader = resolved.grader;
   const mapped = estimate.grade_range
     ? mapPredictedRange(estimate.grade_range, grader, estimate.confidence)
     : { low: { label: "—" }, high: { label: "—" } };
   const validation = validationFor(grader);
   const modelLabel = gradingModelLabel(row.modelVersion);
+  const company_predictions = companyPredictionsFor(estimate.company_predictions, grader);
   return {
     id: row.id,
     user_id: row.userId,
     created_at: row.createdAt,
     grader,
+    grader_defaulted: resolved.defaulted,
+    grader_source: resolved.source,
+    grader_label: graderRulesLabel(grader, resolved.defaulted),
     card,
-    estimate,
+    estimate: { ...estimate, company_predictions },
     grade: uiGrade(estimate, grader),
     grade_labels: verdict.gradeLabels ?? { low: mapped.low.label, high: mapped.high.label },
     limiting_factor: estimate.limiting_attribute,
@@ -139,7 +235,7 @@ function toResult(
     validation: validation.validation,
     official_graded_sample_count: validation.officialGradedSampleCount,
     entitlement,
-    company_predictions: estimate.company_predictions,
+    company_predictions,
     sample_grade: isSampleGrade({ modelVersion: row.modelVersion }),
     grading_model: modelLabel.modelId,
     graded_by_backup: modelLabel.backup,
@@ -148,24 +244,34 @@ function toResult(
 
 export async function startScanJob(
   handles: DbHandles,
-  input: { deviceId: string; cardId?: string; grader?: string | null },
+  input: { deviceId: string; cardId?: string } & ScanGraderInput,
 ): Promise<{
   scan_id: string;
   user_id: string;
   grader: GraderId;
+  grader_defaulted: boolean;
+  grader_source: GraderSource;
   entitlement: ReturnType<typeof computeEntitlement>;
 }> {
+  const parsed = parseRequestedGrader(input);
   const user = await getOrCreateUser(handles, input.deviceId);
-  const grader = resolveGrader(input.grader, user.defaultGrader);
+  const resolved = resolveScanGrader(parsed, user);
   const entitlement = await entitlementFor(handles, user.id, user.plan, user.planExpiresAt);
   const scanId = newId();
   await recordEvent(handles.db, {
     event_name: "scan_started",
     user_id: user.id,
     scan_id: scanId,
-    props: { card_id: input.cardId ?? null, grader },
+    props: { card_id: input.cardId ?? null, ...graderEventProps(resolved) },
   });
-  return { scan_id: scanId, user_id: user.id, grader, entitlement };
+  return {
+    scan_id: scanId,
+    user_id: user.id,
+    grader: resolved.grader,
+    grader_defaulted: resolved.defaulted,
+    grader_source: resolved.source,
+    entitlement,
+  };
 }
 
 export async function setDefaultGrader(
@@ -174,7 +280,10 @@ export async function setDefaultGrader(
   grader: GraderId,
 ): Promise<GraderId> {
   const user = await getOrCreateUser(handles, deviceId);
-  await handles.db.update(users).set({ defaultGrader: grader }).where(eq(users.id, user.id));
+  await handles.db
+    .update(users)
+    .set({ defaultGrader: grader, defaultGraderSet: true })
+    .where(eq(users.id, user.id));
   return grader;
 }
 
@@ -186,11 +295,13 @@ export async function createScan(
     front: Buffer;
     back: Buffer | null;
     scanId?: string;
-    grader?: string | null;
-  },
+  } & ScanGraderInput,
   provider: GradingProvider = getGradingProvider(),
 ): Promise<ScanResult> {
+  const parsed = parseRequestedGrader(input);
   const user = await getOrCreateUser(handles, input.deviceId);
+  const scanGrader = resolveScanGrader(parsed, user);
+  const grader = scanGrader.grader;
   const entitlement = await entitlementFor(handles, user.id, user.plan, user.planExpiresAt);
   if (!entitlement.canScan) {
     await recordEvent(handles.db, {
@@ -204,7 +315,6 @@ export async function createScan(
 
   const requested = input.cardId ? getSampleCard(input.cardId) : undefined;
   const scanId = input.scanId ?? newId();
-  const grader = resolveGrader(input.grader, user.defaultGrader);
   const identity = gradingCardInput(requested);
   const graded = await provider.grade({
     front: input.front,
@@ -242,7 +352,7 @@ export async function createScan(
       event_name: "scan_started",
       user_id: user.id,
       scan_id: scanId,
-      props: { card_id: resolved?.id ?? null },
+      props: { card_id: resolved?.id ?? null, ...graderEventProps(scanGrader) },
     });
   }
 
@@ -255,12 +365,21 @@ export async function createScan(
   }
 
   const sharePath = path.join(handles.uploadDir, `${scanId}-share.png`);
+  const priced = hasSamplePrices(values.cardId);
+  const display = displayValuesFor(values, grader);
   const png = await renderShareCardPng({
     cardName: values.cardName,
-    setLine: hasSamplePrices(values.cardId) ? `${values.year} · ${values.set}` : "",
+    setLine: priced ? `${values.year} · ${values.set}` : "",
     grader,
-    grade: uiGrade(graded.estimate),
-    values,
+    graderDefaulted: scanGrader.defaulted,
+    grade: uiGrade(graded.estimate, grader),
+    values: {
+      raw: display.raw,
+      grade9: display.nine,
+      grade10: display.ten,
+      nineLabel: display.nineLabel,
+      tenLabel: display.tenLabel,
+    },
     verdict,
     sampleGrade,
     modelVersion: graded.modelVersion,
@@ -273,6 +392,8 @@ export async function createScan(
     userId: user.id,
     cardId: resolved?.id ?? "",
     grader,
+    graderDefaulted: scanGrader.defaulted,
+    graderSource: scanGrader.source,
     frontPath,
     backPath,
     estimateJson: JSON.stringify(graded.estimate),
@@ -295,7 +416,7 @@ export async function createScan(
       grade_high: graded.estimate.grade_range?.high ?? null,
       confidence: graded.estimate.confidence ?? null,
       reshoot_required: graded.estimate.reshoot_required,
-      grader,
+      ...graderEventProps(scanGrader),
       prompt_tokens: graded.promptTokens,
       completion_tokens: graded.completionTokens,
     },
@@ -304,7 +425,7 @@ export async function createScan(
     event_name: "verdict_shown",
     user_id: user.id,
     scan_id: scanId,
-    props: { kind: verdict.kind, grader },
+    props: { kind: verdict.kind, ...graderEventProps(scanGrader) },
   });
   await recordEvent(handles.db, {
     event_name: "share_card_created",
@@ -370,7 +491,7 @@ export async function getMe(
   return {
     user_id: user.id,
     device_id: deviceId,
-    default_grader: resolveGrader(user.defaultGrader),
+    default_grader: tryParseGraderId(user.defaultGrader) ?? DEFAULT_GRADER,
     entitlement,
     payments: {
       provider: payments.id,

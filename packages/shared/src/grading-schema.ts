@@ -5,6 +5,7 @@ import {
   RUBRIC_DISCLAIMER,
   type LegalGradeStep,
 } from "./constants";
+import { type GraderId } from "./graders/ids";
 
 export const legalGradeStepSchema = z
   .number()
@@ -154,7 +155,7 @@ export const gradeEstimateSchema = z
         z.string(),
         z.object({
           grader: z.enum(["PSA", "CGC", "SGC"]),
-          engine_status: z.enum(["graded", "retake", "cannot_grade"]),
+          engine_status: z.enum(["graded", "retake", "cannot_grade", "stub"]),
           low: z.number().optional(),
           high: z.number().optional(),
           confidence: z.number().min(0).max(0.99).optional(),
@@ -252,30 +253,53 @@ export function photoQualityFlags(estimate: GradeEstimate): PhotoQualityFlag[] {
   return flags;
 }
 
-/** Product UI grade object derived from the rubric estimate (or the selected company's prediction). */
-export function uiGrade(
-  estimate: GradeEstimate,
-  grader?: string,
-): {
+/**
+ * Old scans stored predictions for PSA, CGC and SGC. New scans store one.
+ * Keep only the chosen company's row so clients never render three scores.
+ */
+export function companyPredictionsFor(
+  preds: GradeEstimate["company_predictions"] | undefined,
+  grader: GraderId,
+): GradeEstimate["company_predictions"] | undefined {
+  if (!preds) return undefined;
+  const selected = preds[grader];
+  return selected ? { [grader]: selected } : undefined;
+}
+
+export type UiGrade = {
   low: number | null;
   high: number | null;
   confidence: number | null;
-} {
+  /** True when the selected company's prediction is missing — not a retake. */
+  unavailable?: boolean;
+  /** True when the score came from the stub/preview path, never a real engine grade. */
+  preview?: boolean;
+};
+
+/** Product UI grade from the selected company's prediction. Never the generic range. */
+export function uiGrade(estimate: GradeEstimate, grader: GraderId): UiGrade {
   if (estimate.reshoot_required || estimate.ungradable_risk?.flagged) {
     return { low: null, high: null, confidence: null };
   }
-  const pred = grader ? estimate.company_predictions?.[grader] : undefined;
-  if (pred?.engine_status === "graded" && pred.low != null && pred.high != null) {
+  const pred = estimate.company_predictions?.[grader];
+  if (!pred) {
+    return { low: null, high: null, confidence: null, unavailable: true };
+  }
+  if (pred.engine_status === "stub") {
+    if (pred.low == null || pred.high == null) {
+      return { low: null, high: null, confidence: null, preview: true };
+    }
+    return {
+      low: pred.low,
+      high: pred.high,
+      confidence: pred.confidence ?? null,
+      preview: true,
+    };
+  }
+  if (pred.engine_status === "graded" && pred.low != null && pred.high != null) {
     return { low: pred.low, high: pred.high, confidence: pred.confidence ?? null };
   }
-  if (!estimate.grade_range) {
-    return { low: null, high: null, confidence: null };
-  }
-  return {
-    low: estimate.grade_range.low,
-    high: estimate.grade_range.high,
-    confidence: estimate.confidence ?? null,
-  };
+  return { low: null, high: null, confidence: null };
 }
 
 export function subgradeNote(sub: Subgrade): string {

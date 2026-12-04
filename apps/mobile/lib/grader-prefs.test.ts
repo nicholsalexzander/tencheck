@@ -13,7 +13,7 @@ describe("grader picker persistence", () => {
     expect(await readDefaultGrader(store)).toBe("PSA");
   });
 
-  it("persists the settings picker choice across reads", async () => {
+  it("persists the capture-screen picker choice as the default across reads", async () => {
     const store = memoryStore();
     expect(await writeDefaultGrader(store, "CGC")).toBe("CGC");
     expect(store.data[DEFAULT_GRADER_KEY]).toBe("CGC");
@@ -39,8 +39,8 @@ describe("per-scan grader override", () => {
     expect(graderForScan(null, "SGC")).toBe("SGC");
   });
 
-  it("ignores an invalid override so the saved default still applies", () => {
-    expect(graderForScan("BGS", "CGC")).toBe("CGC");
+  it("throws on an invalid override instead of silently using PSA or the saved default", () => {
+    expect(() => graderForScan("BGS", "CGC")).toThrow(/grader must be PSA, CGC, or SGC/);
   });
 
   it("lands on PSA when both override and default are missing", () => {

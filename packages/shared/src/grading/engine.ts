@@ -28,10 +28,12 @@ export type AttributeName = "centering" | "corners" | "edges" | "surface" | "cut
 const ATTRS: AttributeName[] = ["centering", "corners", "edges", "surface", "cut"];
 
 export type EngineStatus = "graded" | "retake" | "cannot_grade";
+/** Stub/preview scores are never `graded` — that status is reserved for the rules engine. */
+export type PredictionEngineStatus = EngineStatus | "stub";
 
 export type CompanyPrediction = {
   grader: GraderId;
-  engine_status: EngineStatus;
+  engine_status: PredictionEngineStatus;
   low?: number;
   high?: number;
   confidence?: number;
@@ -74,11 +76,15 @@ export type EngineGradeResult = {
   notes?: string[];
 };
 
+export type AttributeCaps = Record<"centering" | "corners" | "edges" | "surface", number | undefined>;
+
 export type EngineResult = {
+  selected_grader: GraderId;
   retake: EngineRetake;
   cannot_grade: boolean;
-  predictions: Record<GraderId, CompanyPrediction>;
-  raw: Record<RulesGraderId, EngineGradeResult>;
+  /** Only the chosen company. Old stored estimates may still have three keys. */
+  predictions: Partial<Record<GraderId, CompanyPrediction>>;
+  raw: Partial<Record<RulesGraderId, EngineGradeResult>>;
   centering: {
     front_lr: string | null;
     front_tb: string | null;
@@ -89,10 +95,7 @@ export type EngineResult = {
     measurable: boolean;
     notes: string;
   };
-  attributeCaps: Record<
-    GraderId,
-    Record<"centering" | "corners" | "edges" | "surface", number | undefined>
-  >;
+  attributeCaps: Partial<Record<GraderId, AttributeCaps>>;
 };
 
 type Limit = { max_severity: string; max_counts: Record<string, number> };
@@ -539,10 +542,18 @@ export class RulesEngine {
 
 export const RULES_ENGINE = new RulesEngine(GRADE_RULES);
 
-function toCompany(id: RulesGraderId): GraderId {
+export function toCompany(id: RulesGraderId): GraderId {
   if (id === "psa") return "PSA";
   if (id === "cgc") return "CGC";
-  return "SGC";
+  if (id === "sgc") return "SGC";
+  throw new Error(`Unknown rules grader: ${String(id)}`);
+}
+
+export function rulesIdFor(grader: GraderId): RulesGraderId {
+  if (grader === "PSA") return "psa";
+  if (grader === "CGC") return "cgc";
+  if (grader === "SGC") return "sgc";
+  throw new Error(`Unknown grader: ${String(grader)}`);
 }
 
 function ratio(value: number | null | undefined): string | null {
@@ -664,64 +675,33 @@ export function evaluateFindings(
   findings: GradeFindings,
   rules: GradeRulesFile = GRADE_RULES,
   extraRetakeReasons: string[] = [],
-  selected: GraderId = "PSA",
+  selected: GraderId,
 ): EngineResult {
   const engine = rules === GRADE_RULES ? RULES_ENGINE : new RulesEngine(rules);
-  const raw = {
-    psa: engine.grade("psa", findings),
-    cgc: engine.grade("cgc", findings),
-    sgc: engine.grade("sgc", findings),
-  };
+  const selectedKey = rulesIdFor(selected);
+  let graded = engine.grade(selectedKey, findings);
   if (extraRetakeReasons.length) {
-    for (const k of ["psa", "cgc", "sgc"] as const) {
-      raw[k] = {
-        ...raw[k],
-        status: "retake",
-        reasons: [...new Set([...(raw[k].reasons ?? []), ...extraRetakeReasons])].sort(),
-        grade: undefined,
-        label: undefined,
-        range: undefined,
-      };
-    }
+    graded = {
+      ...graded,
+      status: "retake",
+      reasons: [...new Set([...(graded.reasons ?? []), ...extraRetakeReasons])].sort(),
+      grade: undefined,
+      label: undefined,
+      range: undefined,
+    };
   }
-  const predictions = {
-    PSA: toPrediction(raw.psa, rules),
-    CGC: toPrediction(raw.cgc, rules),
-    SGC: toPrediction(raw.sgc, rules),
-  };
   const photoReasons = engine.retakeReasons(findings);
-  const cannot = Object.values(raw).some((r) => r.status === "cannot_grade");
-  const selectedKey = selected === "CGC" ? "cgc" : selected === "SGC" ? "sgc" : "psa";
-  const selectedRetake = raw[selectedKey].status === "retake";
+  const cannot = graded.status === "cannot_grade";
+  const selectedRetake = graded.status === "retake";
   const anyRetake = photoReasons.length > 0 || extraRetakeReasons.length > 0 || selectedRetake;
   const reasons = [
-    ...new Set([...photoReasons, ...extraRetakeReasons, ...(raw[selectedKey].reasons ?? [])]),
+    ...new Set([...photoReasons, ...extraRetakeReasons, ...(graded.reasons ?? [])]),
   ];
   const c = findings.centering;
   const { value: borderlessValue, confidence: borderlessConf } = borderlessFlag(findings);
   const skipCentering = borderlessValue && borderlessConf >= 0.9;
   const frontMeasured = axisMeasured(c?.front_lr) && axisMeasured(c?.front_tb);
   const backMeasured = axisMeasured(c?.back_lr) && axisMeasured(c?.back_tb);
-  const attributeCaps = {
-    PSA: {
-      centering: raw.psa.caps?.centering,
-      corners: raw.psa.caps?.corners,
-      edges: raw.psa.caps?.edges,
-      surface: raw.psa.caps?.surface,
-    },
-    CGC: {
-      centering: raw.cgc.caps?.centering,
-      corners: raw.cgc.caps?.corners,
-      edges: raw.cgc.caps?.edges,
-      surface: raw.cgc.caps?.surface,
-    },
-    SGC: {
-      centering: raw.sgc.caps?.centering,
-      corners: raw.sgc.caps?.corners,
-      edges: raw.sgc.caps?.edges,
-      surface: raw.sgc.caps?.surface,
-    },
-  };
   const unmeasured = [
     frontMeasured ? null : "Front not measured",
     backMeasured ? null : "Back not measured",
@@ -741,11 +721,19 @@ export function evaluateFindings(
               : "back not measured",
           ].join("; ") + ".";
   return {
+    selected_grader: selected,
     retake: { required: anyRetake, reasons },
     cannot_grade: cannot,
-    predictions,
-    raw,
-    attributeCaps,
+    predictions: { [selected]: toPrediction(graded, rules) },
+    raw: { [selectedKey]: graded },
+    attributeCaps: {
+      [selected]: {
+        centering: graded.caps?.centering,
+        corners: graded.caps?.corners,
+        edges: graded.caps?.edges,
+        surface: graded.caps?.surface,
+      },
+    },
     centering: {
       front_lr: skipCentering ? null : ratio(c?.front_lr?.value),
       front_tb: skipCentering ? null : ratio(c?.front_tb?.value),
@@ -796,7 +784,10 @@ export function estimateFromEngine(input: {
   const { findings, result, grader } = input;
   const pred = result.predictions[grader];
   const caps = result.attributeCaps[grader];
-  const raw = result.raw[grader === "PSA" ? "psa" : grader === "CGC" ? "cgc" : "sgc"];
+  const raw = result.raw[rulesIdFor(grader)];
+  if (!pred || !caps || !raw) {
+    throw new Error(`rules engine missing ${grader} prediction`);
+  }
 
   const checks: GradeEstimate["photo_quality"]["checks"] = [];
   const push = (

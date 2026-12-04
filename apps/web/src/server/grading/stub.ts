@@ -6,6 +6,7 @@ import {
   evaluateFindings,
   firstFailingReason,
   gradeWithStub,
+  requireGrader,
   type GradeFindings,
   type PhotoQualityImage,
 } from "@tencheck/shared";
@@ -32,7 +33,7 @@ export class StubGradingProvider implements GradingProvider {
       const findings: GradeFindings = front.ok
         ? { ...findingsFromVision(front, back?.ok ? back : null, input.cardCategory, precheck), photo_quality: photos }
         : emptyVisionFindings(photos, input.cardCategory, precheck);
-      const grader = input.grader ?? "PSA";
+      const grader = requireGrader(input.grader, "StubGradingProvider");
       const result = evaluateFindings(findings, GRADE_RULES, [], grader);
       const estimate = estimateFromEngine({
         findings,

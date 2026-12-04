@@ -166,6 +166,20 @@ describe("scan card identity", () => {
   });
 });
 
+describe("single-grader capture contract", () => {
+  it("sends the capture-screen grader with the scan and persists it as the default", () => {
+    const scanSrc = readFileSync(fileURLToPath(new URL("./scan.ts", import.meta.url)), "utf8");
+    const screenSrc = readFileSync(fileURLToPath(new URL("../app/scan.tsx", import.meta.url)), "utf8");
+    const resultSrc = readFileSync(fileURLToPath(new URL("../app/result/[id].tsx", import.meta.url)), "utf8");
+    expect(screenSrc).toContain("GraderPicker");
+    expect(screenSrc).toContain("setPreferredGrader");
+    expect(screenSrc).not.toContain("showGrader");
+    expect(scanSrc).toContain("body: JSON.stringify({ action: \"start\", cardId: input.cardId, grader })");
+    expect(resultSrc).not.toContain("Compare all three");
+    expect(resultSrc).not.toContain("GraderPicker");
+  });
+});
+
 describe("optional grading model fields", () => {
   it("keeps parsing when grading_model and graded_by_backup are omitted", () => {
     const payload = scanPayloadFromApiJson(

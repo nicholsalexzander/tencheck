@@ -7,6 +7,7 @@ import {
   DEFAULT_GEMINI_MODEL,
   FRIENDLY_GRADING_BUSY,
   FRIENDLY_GRADING_UNAVAILABLE,
+  INVALID_GRADER_MESSAGE,
   STUB_MODEL_VERSION,
   UNIDENTIFIED_CARD_NAME,
 } from "@tencheck/shared";
@@ -20,10 +21,12 @@ import {
   createScan,
   getMe,
   getScan,
+  InvalidGraderError,
   NotFoundError,
   PaywallError,
   purchasePlan,
   setDefaultGrader,
+  startScanJob,
 } from "./scan-service";
 
 const CARD_MM = { w: 63.5, h: 88.9 };
@@ -203,6 +206,8 @@ describe("scan API integration", () => {
     expect(result.grader).toBe("PSA");
     expect(result.verdict.grader).toBe("PSA");
     expect(result.verdict.headline).toMatch(/PSA fee/);
+    expect(result.grader_defaulted).toBe(true);
+    expect(result.grader_source).toBe("legacy_default_psa");
     expect(result.grade_labels.low).toMatch(/^PSA /);
     expect(result.disclaimer).toBe(
       "Not a PSA, CGC or SGC grade. Not affiliated with PSA/Collectors, CGC or SGC.",
@@ -221,6 +226,9 @@ describe("scan API integration", () => {
       grader: "CGC",
     });
     expect(result.grader).toBe("CGC");
+    expect(result.grader_defaulted).toBe(false);
+    expect(result.grader_source).toBe("request");
+    expect(result.grader_label).toBe("CGC rules");
     expect(result.verdict.grader).toBe("CGC");
     expect(result.verdict.headline).toMatch(/CGC fee/);
     expect(result.verdict.headline).not.toMatch(/PSA fee/);
@@ -245,11 +253,166 @@ describe("scan API integration", () => {
       back: realCardPng("back"),
     });
     expect(result.grader).toBe("SGC");
-    expect(result.verdict.headline).toMatch(/SGC fee/);
-    expect(result.verdict.feeStatus).toBe("ok");
-    expect(result.verdict.fee.tier?.feeUsd).toBeGreaterThan(0);
-    expect(result.validation).toBe("unvalidated");
-    expect(result.official_graded_sample_count).toBeLessThan(30);
+    expect(result.grader_defaulted).toBe(true);
+    expect(result.grader_source).toBe("user_default");
+    expect(result.grader_label).toBe("SGC rules (default)");
+    expect(result.verdict.grader).toBe("SGC");
+    expect(Object.keys(result.estimate.company_predictions ?? {})).toEqual(["SGC"]);
+    expect(result.company_predictions?.PSA).toBeUndefined();
+    expect(result.company_predictions?.CGC).toBeUndefined();
+    const events = await listEvents(db.db, 50);
+    const started = events.find((e) => e.event_name === "scan_started");
+    expect(started?.props).toMatchObject({
+      grader: "SGC",
+      grader_defaulted: true,
+      grader_source: "user_default",
+    });
+  });
+
+  it("falls back to PSA with legacy_default_psa when no default is saved", async () => {
+    const db = setup();
+    const result = await createScan(db, {
+      deviceId: "device-legacy-default",
+      cardId: "gengar-fossil-holo",
+      front: realCardPng(),
+      back: realCardPng("back"),
+    });
+    expect(result.grader).toBe("PSA");
+    expect(result.grader_defaulted).toBe(true);
+    expect(result.grader_source).toBe("legacy_default_psa");
+    expect(result.grader_label).toBe("PSA rules (default)");
+  });
+
+  it("rejects an empty-string grader from a new client without consuming a free scan", async () => {
+    const db = setup();
+    await expect(
+      createScan(db, {
+        deviceId: "device-empty-grader",
+        cardId: "gengar-fossil-holo",
+        front: realCardPng(),
+        back: realCardPng("back"),
+        grader: "",
+        graderKeyPresent: true,
+        appVersion: "13",
+      }),
+    ).rejects.toMatchObject({ name: "InvalidGraderError", code: "bad_request" });
+    const me = await getMe(db, "device-empty-grader");
+    expect(me.entitlement.scansUsed).toBe(0);
+  });
+
+  it("treats an empty-string grader from TestFlight build 12 as a missing key", async () => {
+    const db = setup();
+    await setDefaultGrader(db, "device-tf12", "CGC");
+    const result = await createScan(db, {
+      deviceId: "device-tf12",
+      cardId: "gengar-fossil-holo",
+      front: realCardPng(),
+      back: realCardPng("back"),
+      grader: "",
+      graderKeyPresent: true,
+      appVersion: "12",
+    });
+    expect(result.grader).toBe("CGC");
+    expect(result.grader_defaulted).toBe(true);
+    expect(result.grader_source).toBe("user_default");
+  });
+
+  it("returns exactly one company prediction for each requested grader", async () => {
+    const db = setup();
+    for (const grader of ["PSA", "CGC", "SGC"] as const) {
+      const result = await createScan(db, {
+        deviceId: `device-${grader.toLowerCase()}-one`,
+        cardId: "griffey-1989-ud",
+        front: realCardPng(),
+        back: realCardPng("back"),
+        grader,
+      });
+      expect(result.grader).toBe(grader);
+      expect(result.grader_defaulted).toBe(false);
+      const pred = result.estimate.company_predictions?.[grader];
+      expect(pred?.engine_status).toBe("stub");
+      expect(pred?.engine_status).not.toBe("graded");
+      expect(result.grade.preview).toBe(true);
+      expect(Object.keys(result.estimate.company_predictions ?? {})).toEqual([grader]);
+      expect(Object.keys(result.company_predictions ?? {})).toEqual([grader]);
+      expect(result.verdict.grader).toBe(grader);
+    }
+  });
+
+  it("rejects an invalid grader with 400 semantics and does not consume a free scan", async () => {
+    const db = setup();
+    await expect(
+      createScan(db, {
+        deviceId: "device-bad-grader",
+        cardId: "gengar-fossil-holo",
+        front: realCardPng(),
+        back: realCardPng("back"),
+        grader: "BGS",
+      }),
+    ).rejects.toMatchObject({
+      name: "InvalidGraderError",
+      code: "bad_request",
+      message: INVALID_GRADER_MESSAGE,
+    });
+    const me = await getMe(db, "device-bad-grader");
+    expect(me.entitlement.scansUsed).toBe(0);
+    expect(me.entitlement.scansRemaining).toBe(3);
+    expect(me.entitlement.canScan).toBe(true);
+    const events = await listEvents(db.db, 50);
+    expect(events.map((e) => e.event_name)).not.toContain("scan_completed");
+    expect(events.map((e) => e.event_name)).not.toContain("scan_started");
+  });
+
+  it("startScanJob uses the saved default when grader is omitted", async () => {
+    const db = setup();
+    await setDefaultGrader(db, "device-start-pref", "CGC");
+    const started = await startScanJob(db, { deviceId: "device-start-pref" });
+    expect(started.grader).toBe("CGC");
+    expect(started.grader_defaulted).toBe(true);
+    expect(started.grader_source).toBe("user_default");
+  });
+
+  it("rejects an invalid grader on scan start before any scan is recorded", async () => {
+    const db = setup();
+    await expect(startScanJob(db, { deviceId: "device-start-bad", grader: "BGS" })).rejects.toBeInstanceOf(
+      InvalidGraderError,
+    );
+    const me = await getMe(db, "device-start-bad");
+    expect(me.entitlement.scansUsed).toBe(0);
+    const events = await listEvents(db.db, 50);
+    expect(events.map((e) => e.event_name)).not.toContain("scan_started");
+  });
+
+  it("reads an old scan stored with three company_predictions and returns only the stored grader", async () => {
+    const db = setup();
+    const created = await createScan(db, {
+      deviceId: "device-legacy",
+      cardId: "griffey-1989-ud",
+      front: realCardPng(),
+      back: realCardPng("back"),
+      grader: "PSA",
+    });
+    const extra = created.estimate.company_predictions?.PSA;
+    expect(extra).toBeTruthy();
+    const estimate = {
+      ...created.estimate,
+      company_predictions: {
+        PSA: extra!,
+        CGC: { ...extra!, grader: "CGC" as const },
+        SGC: { ...extra!, grader: "SGC" as const },
+      },
+    };
+    const { eq } = await import("drizzle-orm");
+    const { scans } = await import("./schema");
+    await db.db
+      .update(scans)
+      .set({ estimateJson: JSON.stringify(estimate) })
+      .where(eq(scans.id, created.id));
+    const fetched = await getScan(db, created.id, "device-legacy");
+    expect(fetched.grader).toBe("PSA");
+    expect(Object.keys(fetched.estimate.company_predictions ?? {})).toEqual(["PSA"]);
+    expect(Object.keys(fetched.company_predictions ?? {})).toEqual(["PSA"]);
+    expect(fetched.grade.low).toBe(created.grade.low);
   });
 
   it("does not count primary+fallback Gemini timeouts toward the 3 free scans", async () => {

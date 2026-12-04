@@ -10,7 +10,7 @@ export type GradeInput = {
   back: Buffer | null;
   cardCategory: string | null;
   cardName: string;
-  grader?: GraderId;
+  grader: GraderId;
 };
 
 export type GradeOutput = {

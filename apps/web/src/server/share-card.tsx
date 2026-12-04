@@ -1,8 +1,11 @@
 import React from "react";
 import {
   DISCLAIMER,
+  GRADE_UNAVAILABLE_LABEL,
   SAMPLE_PRICES_LABEL,
+  graderRulesLabel,
   gradingModelLabel,
+  tryParseGraderId,
   type VerdictMath,
 } from "@tencheck/shared";
 import { backCenteringDisplayLabel, shareCardPreviewLabel } from "@/lib/scan-result-ui";
@@ -12,8 +15,9 @@ export type ShareCardInput = {
   cardName: string;
   setLine: string;
   grader: string;
-  grade: { low: number | null; high: number | null; confidence: number | null };
-  values: { raw: number; grade9: number; grade10: number };
+  graderDefaulted?: boolean;
+  grade: { low: number | null; high: number | null; confidence: number | null; unavailable?: boolean; preview?: boolean };
+  values: { raw: number; grade9: number; grade10: number; nineLabel?: string; tenLabel?: string };
   verdict: Pick<VerdictMath, "kind" | "label" | "expectedNetUsd">;
   sampleGrade?: boolean;
   modelVersion?: string | null;
@@ -22,6 +26,7 @@ export type ShareCardInput = {
 export type ShareCardCopy = {
   range: string;
   confidence: string;
+  graderLine: string;
   previewLabel: string | null;
   backCenteringNote: string | null;
   samplePricesLabel: string;
@@ -31,12 +36,18 @@ export type ShareCardCopy = {
 };
 
 export function shareCardCopy(input: ShareCardInput): ShareCardCopy {
+  const graderId = tryParseGraderId(input.grader);
+  const graderLine = graderId
+    ? graderRulesLabel(graderId, Boolean(input.graderDefaulted))
+    : input.grader;
   const range =
-    input.grade.low == null || input.grade.high == null
-      ? input.verdict.kind === "cannot_grade"
-        ? "Cannot grade"
-        : "Retake — no grade"
-      : `${formatGrade(input.grade.low)}–${formatGrade(input.grade.high)}`;
+    input.grade.unavailable
+      ? GRADE_UNAVAILABLE_LABEL
+      : input.grade.low == null || input.grade.high == null
+        ? input.verdict.kind === "cannot_grade"
+          ? "Cannot grade"
+          : "Retake — no grade"
+        : `${formatGrade(input.grade.low)}–${formatGrade(input.grade.high)}`;
   const confidence =
     input.grade.low == null || input.grade.high == null || input.grade.confidence == null
       ? input.verdict.kind === "cannot_grade"
@@ -58,7 +69,8 @@ export function shareCardCopy(input: ShareCardInput): ShareCardCopy {
   return {
     range,
     confidence,
-    previewLabel: shareCardPreviewLabel(input.sampleGrade),
+    graderLine,
+    previewLabel: shareCardPreviewLabel(input.sampleGrade || input.grade.preview),
     backCenteringNote: backCenteringDisplayLabel(input.grader),
     samplePricesLabel: SAMPLE_PRICES_LABEL,
     disclaimer: DISCLAIMER,
@@ -122,7 +134,8 @@ export async function renderShareCardPng(input: ShareCardInput): Promise<Buffer>
             background: "#14161c",
           }}
         >
-          <div style={{ fontSize: 22, color: "#9a9486", letterSpacing: 2, textTransform: "uppercase" }}>Predicted range</div>
+          <div style={{ fontSize: 22, color: "#9a9486", letterSpacing: 2, textTransform: "uppercase" }}>{copy.graderLine}</div>
+          <div style={{ fontSize: 22, color: "#9a9486", letterSpacing: 2, textTransform: "uppercase", marginTop: 8 }}>Predicted range</div>
           <div style={{ fontSize: 120, lineHeight: 1, marginTop: 8 }}>{copy.range}</div>
           <div style={{ fontSize: 32, color: "#d4b56a", marginTop: 12 }}>{copy.confidence}</div>
           <div style={{ fontSize: 22, color: "#9a9486", marginTop: 8 }}>Never a single guaranteed number</div>
@@ -140,8 +153,8 @@ export async function renderShareCardPng(input: ShareCardInput): Promise<Buffer>
         {input.values.raw || input.values.grade9 || input.values.grade10 ? (
           <div style={{ display: "flex", marginTop: 40, gap: 24 }}>
             <ValueChip label="Raw" value={money(input.values.raw)} />
-            <ValueChip label="At 9" value={money(input.values.grade9)} />
-            <ValueChip label="At 10" value={money(input.values.grade10)} />
+            <ValueChip label={input.values.nineLabel ?? "At 9"} value={money(input.values.grade9)} />
+            <ValueChip label={input.values.tenLabel ?? "At 10"} value={money(input.values.grade10)} />
           </div>
         ) : null}
         {input.values.raw || input.values.grade9 || input.values.grade10 ? (

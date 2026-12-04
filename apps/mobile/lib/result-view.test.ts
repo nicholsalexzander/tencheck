@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { demoScan } from "./demo-scans";
 import {
   ALL_GRADERS,
-  compareView,
   companySubgradesOffered,
   rangeDisplay,
   scaleNotes,
@@ -88,25 +87,61 @@ describe("per-company result view", () => {
     expect(viewForScan(demoScan("CGC")).scaleNotes).not.toContain(fromJson);
   });
 
-  it("per-scan override remaps the same estimate onto another company", () => {
-    const psa = demoScan("PSA");
-    const asCgc = viewForScan(psa, "CGC");
-    expect(asCgc.grader).toBe("CGC");
-    expect(asCgc.showAttributeTiles).toBe(false);
-    expect(asCgc.verdict.grader).toBe("CGC");
-    expect(asCgc.displayValues.nineLabel).toBe("CGC 9");
+  it("opens an old scan stored with all three company_predictions without crashing", () => {
+    const base = demoScan("PSA");
+    const psaPred = {
+      grader: "PSA" as const,
+      engine_status: "graded" as const,
+      low: 8,
+      high: 9,
+      confidence: 0.72,
+      limiting_attribute: "surface" as const,
+      limiting_factors: ["surface"],
+      status: "assumption" as const,
+    };
+    const view = viewForScan({
+      ...base,
+      estimate: {
+        ...base.estimate,
+        company_predictions: {
+          PSA: psaPred,
+          CGC: { ...psaPred, grader: "CGC", low: 9, high: 9 },
+          SGC: { ...psaPred, grader: "SGC", low: 9, high: 9.5 },
+        },
+      },
+    });
+    expect(view.grader).toBe("PSA");
+    expect(view.range).toBe("8–9");
+    expect(view.displayValues.nineLabel).toBe("PSA 9");
+    expect(view.verdict.grader).toBe("PSA");
   });
-});
 
-describe("compareGraders panel", () => {
-  it("returns PSA, CGC and SGC rows with sample-price verdicts", () => {
-    const rows = compareView(demoScan("PSA"));
-    expect(rows.map((r) => r.grader).sort()).toEqual(["CGC", "PSA", "SGC"]);
-    expect(rows).toHaveLength(3);
-    for (const row of rows) {
-      expect(row.verdict.samplePrices).toBe(true);
-      expect(row.headline.length).toBeGreaterThan(4);
-    }
+  it("uses the stored verdict grader when scan.grader is missing", () => {
+    const base = demoScan("CGC");
+    const { grader: _omit, ...rest } = base;
+    const view = viewForScan(rest);
+    expect(view.grader).toBe("CGC");
+    expect(view.range.length).toBeGreaterThan(0);
+  });
+
+  it("flags a missing grader as the PSA default instead of silently coercing", () => {
+    const view = viewForScan({
+      estimate: { reshoot_required: true, retake_reasons: ["precheck_not_card_like"] },
+    });
+    expect(view.grader).toBe("PSA");
+    expect(view.graderDefaulted).toBe(true);
+    expect(view.predictedHeading).toBe("Predicted PSA rules (default)");
+    expect(view.range).toBe("Retake — no grade");
+  });
+
+  it("flags a bad stored grader onto the default path instead of coercing it to PSA silently", () => {
+    const view = viewForScan({
+      grader: "BGS",
+      estimate: { reshoot_required: true, retake_reasons: ["precheck_not_card_like"] },
+    });
+    expect(view.grader).toBe("PSA");
+    expect(view.graderDefaulted).toBe(true);
+    expect(view.predictedHeading).toBe("Predicted PSA rules (default)");
   });
 });
 
@@ -137,6 +172,34 @@ describe("sparse reshoot payloads", () => {
     expect(view.hasSamplePrices).toBe(false);
     expect(view.displayValues.raw).toBe(0);
     expect(view.verdict.valueAtLowUsd).toBeNull();
+    expect(view.range).toBe("Grade unavailable");
+    expect(view.unavailable).toBe(true);
+  });
+
+  it("shows Grade unavailable when the selected company prediction is missing", () => {
+    const view = viewForScan({
+      grader: "CGC",
+      estimate: {
+        reshoot_required: false,
+        grade_range: { low: 8, high: 9 },
+        confidence: 0.7,
+        company_predictions: {
+          PSA: {
+            grader: "PSA",
+            engine_status: "graded",
+            low: 8,
+            high: 9,
+            confidence: 0.7,
+            limiting_attribute: "surface",
+            limiting_factors: ["surface"],
+            status: "assumption",
+          },
+        },
+      },
+    });
+    expect(view.range).toBe("Grade unavailable");
+    expect(view.unavailable).toBe(true);
+    expect(view.low).toBeNull();
   });
 
   it("does not throw when grade_range lows are null or card/verdict are omitted", () => {
@@ -151,7 +214,7 @@ describe("sparse reshoot payloads", () => {
     });
     expect(view.range).toBe("Retake — no grade");
     expect(view.verdict.kind).toBe("reshoot");
-    expect(compareView({ grader: "PSA" }).map((r) => r.kind)).toEqual(["reshoot", "reshoot", "reshoot"]);
+    expect(viewForScan({ grader: "PSA" }).range).toBe("Retake — no grade");
   });
 });
 

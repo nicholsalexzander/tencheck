@@ -4,6 +4,8 @@ import {
   createPriceProvider,
   hasSamplePrices,
   mapInternalGrade,
+  DEFAULT_GRADER,
+  tryParseGraderId,
   type GraderId,
   type NewVaultItemInput,
   type VaultItem,
@@ -46,7 +48,7 @@ export async function refreshVaultIfStale(now = new Date()) {
 }
 
 export function vaultItemFromScan(scan: ScanPayload): NewVaultItemInput {
-  const grader: GraderId = scan.grader ?? "PSA";
+  const grader: GraderId = tryParseGraderId(scan.grader) ?? DEFAULT_GRADER;
   const predicted = scan.estimate?.most_likely ?? scan.grade.high ?? 1;
   const mapped = mapInternalGrade(predicted, grader, scan.grade.confidence ?? 0);
   return {

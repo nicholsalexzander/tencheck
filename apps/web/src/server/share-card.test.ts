@@ -28,6 +28,28 @@ describe("share card copy", () => {
     const copy = shareCardCopy(input("SGC"));
     expect(copy.backCenteringNote).toBe(fromJson);
     expect(copy.range).toBe("9.5–10");
+    expect(copy.graderLine).toBe("SGC rules");
+  });
+
+  it("labels a defaulted PSA scan and a stub preview, not a real grade", () => {
+    const copy = shareCardCopy({
+      ...input("PSA"),
+      graderDefaulted: true,
+      sampleGrade: true,
+      grade: { low: 8, high: 9, confidence: 0.6, preview: true },
+    });
+    expect(copy.graderLine).toBe("PSA rules (default)");
+    expect(copy.previewLabel).toMatch(/Preview mode/);
+    expect(copy.range).toBe("8–9");
+  });
+
+  it("shows Grade unavailable when the selected prediction is missing", () => {
+    const copy = shareCardCopy({
+      ...input("CGC"),
+      grade: { low: null, high: null, confidence: null, unavailable: true },
+    });
+    expect(copy.range).toBe("Grade unavailable");
+    expect(copy.graderLine).toBe("CGC rules");
   });
 
   it("omits the back-centering label for PSA and CGC share images", () => {

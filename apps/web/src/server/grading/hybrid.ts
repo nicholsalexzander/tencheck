@@ -6,6 +6,7 @@ import {
   estimateFromEngine,
   evaluateFindings,
   firstFailingReason,
+  requireGrader,
   retakeRule,
   type GradeFindings,
   type PhotoQualityImage,
@@ -121,7 +122,8 @@ export class HybridGradingProvider implements GradingProvider {
     model?: string,
     extraRetakeReasons: string[] = [],
   ): GradeOutput {
-    const grader = input.grader ?? "PSA";
+    // Gemini findings are company-neutral. Only this grader's rubric is applied.
+    const grader = requireGrader(input.grader, "HybridGradingProvider");
     const result = evaluateFindings(findings, GRADE_RULES, extraRetakeReasons, grader);
     const estimate = estimateFromEngine({
       findings,

@@ -97,7 +97,16 @@ async function persistScan(scan: ScanPayload) {
 export async function createPreviewScan(input: ScanDraft): Promise<ScanPayload> {
   const entitlement = await entitlementNow();
   const scanId = newId();
-  await recordEvent("scan_started", scanId, { card_id: input.cardId, preview: true });
+  const grader = resolveGrader(input.grader, await loadDefaultGrader());
+  const graderDefaulted = input.grader == null;
+  const graderSource = graderDefaulted ? "user_default" : "request";
+  await recordEvent("scan_started", scanId, {
+    card_id: input.cardId,
+    preview: true,
+    grader,
+    grader_defaulted: graderDefaulted,
+    grader_source: graderSource,
+  });
   if (!entitlement.canScan) {
     await recordEvent("paywall_viewed", scanId, { reason: "free_scan_limit", preview: true });
     throw new PaywallNeededError(entitlement);
@@ -106,7 +115,6 @@ export async function createPreviewScan(input: ScanDraft): Promise<ScanPayload> 
   const front = await readUriBytes(input.frontUri);
   const back = input.backUri ? await readUriBytes(input.backUri) : null;
   const requested = input.cardId ? getSampleCard(input.cardId) : undefined;
-  const grader = resolveGrader(input.grader, await loadDefaultGrader());
   const identity = gradingCardInput(requested);
   const graded = gradeWithStub({
     front,
@@ -136,7 +144,9 @@ export async function createPreviewScan(input: ScanDraft): Promise<ScanPayload> 
     front_uri: input.frontUri,
     back_uri: input.backUri,
     grader,
-    grade: uiGrade(graded.estimate),
+    grader_defaulted: graderDefaulted,
+    grader_source: graderSource,
+    grade: uiGrade(graded.estimate, grader),
     grade_labels: { low: mapped.low.label, high: mapped.high.label },
     limiting_factor: graded.estimate.limiting_attribute,
     photo_quality: photoQualityFlags(graded.estimate),
@@ -163,8 +173,16 @@ export async function createPreviewScan(input: ScanDraft): Promise<ScanPayload> 
     reshoot_required: graded.estimate.reshoot_required,
     preview: true,
     grader,
+    grader_defaulted: graderDefaulted,
+    grader_source: graderSource,
   });
-  await recordEvent("verdict_shown", scanId, { kind: verdict.kind, preview: true });
+  await recordEvent("verdict_shown", scanId, {
+    kind: verdict.kind,
+    preview: true,
+    grader,
+    grader_defaulted: graderDefaulted,
+    grader_source: graderSource,
+  });
   return payload;
 }
 

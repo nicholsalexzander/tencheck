@@ -84,7 +84,7 @@ export default function Settings() {
         <Group title="Default grader">
           <View style={{ padding: 14, gap: 8 }}>
             <Text style={styles.hint}>
-              Used for every new scan. Override per scan on the capture or result screen.
+              Used for every new scan. Change it here or on the capture screen before you shoot.
             </Text>
             <GraderPicker value={grader} onChange={(g) => void pickGrader(g)} />
           </View>

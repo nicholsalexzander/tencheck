@@ -1,6 +1,13 @@
 "use client";
 
-import { CAPTURE_TIPS, SAMPLE_CARDS, SAMPLE_PRICES_LABEL, mapScanFailure } from "@tencheck/shared";
+import {
+  CAPTURE_TIPS,
+  GRADER_IDS,
+  SAMPLE_CARDS,
+  SAMPLE_PRICES_LABEL,
+  mapScanFailure,
+  type GraderId,
+} from "@tencheck/shared";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { deviceHeaders } from "@/lib/device-id";
@@ -8,6 +15,7 @@ import { deviceHeaders } from "@/lib/device-id";
 export default function ScanPage() {
   const router = useRouter();
   const [cardId, setCardId] = useState(SAMPLE_CARDS[0]!.id);
+  const [grader, setGrader] = useState<GraderId>("PSA");
   const [front, setFront] = useState<File | null>(null);
   const [back, setBack] = useState<File | null>(null);
   const [frontUrl, setFrontUrl] = useState<string | null>(null);
@@ -37,11 +45,12 @@ export default function ScanPage() {
       const start = await fetch("/api/scans", {
         method: "POST",
         headers: { ...deviceHeaders(), "content-type": "application/json" },
-        body: JSON.stringify({ action: "start", cardId }),
+        body: JSON.stringify({ action: "start", cardId, grader }),
       });
       const started = (await start.json()) as { scan_id?: string };
       const form = new FormData();
       form.set("cardId", cardId);
+      form.set("grader", grader);
       form.set("front", front);
       if (back) form.set("back", back);
       if (started.scan_id) form.set("scanId", started.scan_id);
@@ -70,7 +79,20 @@ export default function ScanPage() {
       <p className="lede">Frame the card in the guides. Corners in, camera square, out of the sleeve. Library upload is fine for this web preview.</p>
       <p className="banner">{SAMPLE_PRICES_LABEL}</p>
 
-      <label className="tiny">Sample card</label>
+      <label className="tiny">Score with</label>
+      <select
+        className="file"
+        value={grader}
+        onChange={(e) => setGrader(e.target.value as GraderId)}
+      >
+        {GRADER_IDS.map((id) => (
+          <option key={id} value={id}>
+            {id}
+          </option>
+        ))}
+      </select>
+
+      <label className="tiny" style={{ marginTop: 16 }}>Sample card</label>
       <select className="file" value={cardId} onChange={(e) => setCardId(e.target.value)}>
         {SAMPLE_CARDS.map((c) => (
           <option key={c.id} value={c.id}>

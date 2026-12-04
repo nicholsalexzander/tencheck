@@ -1,4 +1,4 @@
-import { parseGraderId, resolveGrader, type GraderId } from "@tencheck/shared";
+import { DEFAULT_GRADER, parseGraderId, resolveGrader, tryParseGraderId, type GraderId } from "@tencheck/shared";
 
 export type KeyValueStore = {
   get: (key: string) => Promise<string | null>;
@@ -8,7 +8,8 @@ export type KeyValueStore = {
 export const DEFAULT_GRADER_KEY = "tencheck.default_grader";
 
 export async function readDefaultGrader(store: KeyValueStore): Promise<GraderId> {
-  return parseGraderId(await store.get(DEFAULT_GRADER_KEY));
+  const raw = await store.get(DEFAULT_GRADER_KEY);
+  return tryParseGraderId(raw) ?? DEFAULT_GRADER;
 }
 
 export async function writeDefaultGrader(store: KeyValueStore, grader: GraderId): Promise<GraderId> {

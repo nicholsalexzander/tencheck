@@ -5,7 +5,8 @@ import {
   gradingModelLabel,
   identifiedSampleCard,
   mapPredictedRange,
-  resolveGrader,
+  DEFAULT_GRADER,
+  tryParseGraderId,
   sampleValuesFor,
   uiGrade,
   unidentifiedSampleValues,
@@ -86,7 +87,18 @@ export function scanPayloadFromApiJson(
   preview: boolean,
   uris?: { front?: string | null; back?: string | null },
 ): ScanPayload {
-  const grader = resolveGrader(json.grader, asRecord(json.verdict)?.grader);
+  const storedGrader = tryParseGraderId(json.grader);
+  const verdictGrader = tryParseGraderId(asRecord(json.verdict)?.grader);
+  const grader = storedGrader ?? verdictGrader ?? DEFAULT_GRADER;
+  const graderDefaulted = json.grader_defaulted === true || !storedGrader;
+  const graderSource =
+    json.grader_source === "request" ||
+    json.grader_source === "user_default" ||
+    json.grader_source === "legacy_default_psa"
+      ? json.grader_source
+      : storedGrader
+        ? "request"
+        : "legacy_default_psa";
   const estimate = normalizeEstimate(json.estimate);
   const identification = asRecord(estimate.card_identification) as
     | { notes?: string; category?: string | null }
@@ -106,6 +118,8 @@ export function scanPayloadFromApiJson(
         low: typeof gradeRec.low === "number" ? gradeRec.low : null,
         high: typeof gradeRec.high === "number" ? gradeRec.high : null,
         confidence: typeof gradeRec.confidence === "number" ? gradeRec.confidence : null,
+        unavailable: gradeRec.unavailable === true,
+        preview: gradeRec.preview === true,
       }
     : uiGrade(estimate, grader);
   const entitlementRec = asRecord(json.entitlement);
@@ -120,6 +134,8 @@ export function scanPayloadFromApiJson(
     front_uri: uris?.front ?? null,
     back_uri: uris?.back ?? null,
     grader,
+    grader_defaulted: graderDefaulted,
+    grader_source: graderSource,
     grade,
     grade_labels: labels ?? { low: mapped.low.label, high: mapped.high.label },
     limiting_factor: (json.limiting_factor as ScanPayload["limiting_factor"]) ?? estimate.limiting_attribute,
