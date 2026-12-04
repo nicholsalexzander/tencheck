@@ -13,7 +13,7 @@ export type ShareCardInput = {
   setLine: string;
   grader: string;
   grade: { low: number | null; high: number | null; confidence: number | null };
-  values: { raw: number; grade9: number; grade10: number };
+  values: { raw: number; grade9: number; grade10: number; nineLabel?: string; tenLabel?: string };
   verdict: Pick<VerdictMath, "kind" | "label" | "expectedNetUsd">;
   sampleGrade?: boolean;
   modelVersion?: string | null;
@@ -140,8 +140,8 @@ export async function renderShareCardPng(input: ShareCardInput): Promise<Buffer>
         {input.values.raw || input.values.grade9 || input.values.grade10 ? (
           <div style={{ display: "flex", marginTop: 40, gap: 24 }}>
             <ValueChip label="Raw" value={money(input.values.raw)} />
-            <ValueChip label="At 9" value={money(input.values.grade9)} />
-            <ValueChip label="At 10" value={money(input.values.grade10)} />
+            <ValueChip label={input.values.nineLabel ?? "At 9"} value={money(input.values.grade9)} />
+            <ValueChip label={input.values.tenLabel ?? "At 10"} value={money(input.values.grade10)} />
           </div>
         ) : null}
         {input.values.raw || input.values.grade9 || input.values.grade10 ? (

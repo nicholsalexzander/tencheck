@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { DISCLAIMER, LEGAL_GRADE_STEPS } from "../constants";
-import { parseGraderId, resolveGrader, disclaimerFor, DEFAULT_GRADER, GRADER_META } from "./ids";
+import {
+  parseGraderId,
+  parseScanRequestGrader,
+  resolveGrader,
+  disclaimerFor,
+  DEFAULT_GRADER,
+  GRADER_META,
+  INVALID_GRADER_MESSAGE,
+} from "./ids";
 import bundled from "./grader-fees.json";
 import {
   CGC_GEM_MINT_CENTERING,
@@ -40,6 +48,40 @@ describe("parseGraderId / resolveGrader", () => {
     expect(resolveGrader(undefined, "SGC")).toBe("SGC");
     expect(resolveGrader("nope", "CGC")).toBe("CGC");
     expect(resolveGrader(undefined, undefined)).toBe("PSA");
+  });
+});
+
+describe("parseScanRequestGrader", () => {
+  it("defaults omitted grader to PSA for TestFlight builds 9–12", () => {
+    expect(parseScanRequestGrader(undefined)).toEqual({
+      ok: true,
+      grader: "PSA",
+      source: "legacy_default_psa",
+    });
+    expect(parseScanRequestGrader(null)).toEqual({
+      ok: true,
+      grader: "PSA",
+      source: "legacy_default_psa",
+    });
+    expect(parseScanRequestGrader("")).toEqual({
+      ok: true,
+      grader: "PSA",
+      source: "legacy_default_psa",
+    });
+    expect(DEFAULT_GRADER).toBe("PSA");
+  });
+
+  it("accepts PSA, CGC, and SGC from the request", () => {
+    expect(parseScanRequestGrader("CGC")).toEqual({ ok: true, grader: "CGC", source: "request" });
+    expect(parseScanRequestGrader("sgc")).toEqual({ ok: true, grader: "SGC", source: "request" });
+    expect(parseScanRequestGrader("psa")).toEqual({ ok: true, grader: "PSA", source: "request" });
+  });
+
+  it("rejects an unrecognized grader instead of coercing it to PSA", () => {
+    expect(parseScanRequestGrader("BGS")).toEqual({ ok: false, error: "invalid_grader" });
+    expect(parseScanRequestGrader("nope")).toEqual({ ok: false, error: "invalid_grader" });
+    expect(parseScanRequestGrader(1)).toEqual({ ok: false, error: "invalid_grader" });
+    expect(INVALID_GRADER_MESSAGE).toMatch(/PSA, CGC, or SGC/);
   });
 });
 

@@ -13,7 +13,7 @@ describe("grader picker persistence", () => {
     expect(await readDefaultGrader(store)).toBe("PSA");
   });
 
-  it("persists the settings picker choice across reads", async () => {
+  it("persists the capture-screen picker choice as the default across reads", async () => {
     const store = memoryStore();
     expect(await writeDefaultGrader(store, "CGC")).toBe("CGC");
     expect(store.data[DEFAULT_GRADER_KEY]).toBe("CGC");

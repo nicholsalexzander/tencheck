@@ -125,16 +125,12 @@ describe("HybridGradingProvider", () => {
     expect(out.modelVersion.startsWith(HYBRID_MODEL_VERSION)).toBe(true);
     expect(out.sampleGrade).toBe(false);
     expect(out.estimate.reshoot_required).toBe(false);
+    expect(Object.keys(out.estimate.company_predictions ?? {})).toEqual(["PSA"]);
     expect(out.estimate.company_predictions?.PSA.engine_status).toBe("graded");
     expect(out.estimate.company_predictions?.PSA.high).toBe(9);
-    expect(out.estimate.company_predictions?.SGC.high).toBe(9);
-    expect(out.estimate.company_predictions?.CGC.high).toBe(9);
+    expect(out.estimate.company_predictions?.SGC).toBeUndefined();
+    expect(out.estimate.company_predictions?.CGC).toBeUndefined();
     expect(out.estimate.company_predictions?.PSA.confidence).toBeGreaterThanOrEqual(0.9);
-    expect(out.estimate.company_predictions?.CGC.confidence).toBeGreaterThanOrEqual(0.9);
-    expect(out.estimate.company_predictions?.SGC.confidence).toBeCloseTo(
-      Math.round((out.estimate.company_predictions?.PSA.confidence ?? 0) * 0.9 * 1000) / 1000,
-      8,
-    );
     expect(out.estimate.company_predictions?.PSA.limiting_factors.join(" ")).toMatch(/centering/i);
     expect(out.estimate.grade_range?.high).toBe(9);
     expect(out.estimate.grade_range?.low).toBe(9);
@@ -234,9 +230,11 @@ describe("HybridGradingProvider", () => {
       grader: "CGC",
     });
     expect(out.estimate.reshoot_required).toBe(false);
+    expect(Object.keys(out.estimate.company_predictions ?? {})).toEqual(["CGC"]);
     expect(out.estimate.company_predictions?.CGC.engine_status).toBe("graded");
     expect(out.estimate.company_predictions?.CGC.high).toBe(9);
     expect(out.estimate.company_predictions?.CGC.confidence).toBeCloseTo(0.837, 3);
+    expect(out.estimate.company_predictions?.PSA).toBeUndefined();
   });
 
   it("retakes when Gemini emits a grade instead of findings", async () => {

@@ -121,6 +121,7 @@ export class HybridGradingProvider implements GradingProvider {
     model?: string,
     extraRetakeReasons: string[] = [],
   ): GradeOutput {
+    // Gemini findings are company-neutral. Only this grader's rubric is applied.
     const grader = input.grader ?? "PSA";
     const result = evaluateFindings(findings, GRADE_RULES, extraRetakeReasons, grader);
     const estimate = estimateFromEngine({

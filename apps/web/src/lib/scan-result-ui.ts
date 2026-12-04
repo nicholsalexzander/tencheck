@@ -34,12 +34,11 @@ export function formatCompanyPredictionLine(p: CompanyPredictionLine): string {
 export function visibleCompanyPredictions<T extends CompanyPredictionLine>(
   preds: T[] | Record<string, T> | undefined,
   selectedGrader: string,
-  selectedRetake: boolean,
+  _selectedRetake?: boolean,
 ): { items: T[]; note: string | null } {
   const list = !preds ? [] : Array.isArray(preds) ? preds : Object.values(preds);
-  if (!selectedRetake) return { items: list, note: null };
   return {
     items: list.filter((p) => p.grader === selectedGrader),
-    note: "Other company ranges are hidden until the selected grader can be scored.",
+    note: null,
   };
 }

@@ -2,7 +2,7 @@ import { FRIENDLY_GRADING_UNAVAILABLE, scanErrorBody } from "@tencheck/shared";
 import { NextResponse } from "next/server";
 import { GradingBusyError, GradingUnavailableError } from "@/server/grading";
 import { PayloadTooLargeError, ScanTimeoutError } from "@/server/scan-limits";
-import { PaywallError } from "@/server/scan-service";
+import { InvalidGraderError, PaywallError } from "@/server/scan-service";
 
 export function jsonError(
   code: Parameters<typeof scanErrorBody>[0],
@@ -23,6 +23,9 @@ export function isAbortOrTimeout(err: unknown): boolean {
 }
 
 export function scanCatchResponse(err: unknown): NextResponse {
+  if (err instanceof InvalidGraderError) {
+    return jsonError("bad_request", 400, { message: err.message });
+  }
   if (err instanceof PaywallError) {
     return NextResponse.json(
       {

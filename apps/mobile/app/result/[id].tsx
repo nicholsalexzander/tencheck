@@ -1,4 +1,4 @@
-import { DISCLAIMER, PREVIEW_GRADE_LABEL, SAMPLE_PRICES_LABEL, type GraderId } from "@tencheck/shared";
+import { DISCLAIMER, PREVIEW_GRADE_LABEL, SAMPLE_PRICES_LABEL } from "@tencheck/shared";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import { Image, ScrollView, Share, StyleSheet, Text, View } from "react-native";
@@ -6,8 +6,7 @@ import { Aurora, Glass } from "../../components/Aurora";
 import { LoadingScreen } from "../../components/EmptyState";
 import { ConfidenceMeter, SubgradeBar } from "../../components/meters";
 import { Reveal } from "../../components/motion";
-import { GraderPicker } from "../../components/GraderPicker";
-import { BackRow, Button, Disclaimer, ErrorCard, PreviewChip, Screen, TextLink } from "../../components/ui";
+import { BackRow, Button, Disclaimer, ErrorCard, PreviewChip, Screen } from "../../components/ui";
 import { VerdictBanner } from "../../components/VerdictBanner";
 import { DEMO_SCAN_ID, SAMPLE_CARD, SAMPLE_CARD_BACK, demoScan, demoScanById } from "../../lib/fixtures";
 import { scanPhotoSources } from "../../lib/scan-photos";
@@ -34,7 +33,6 @@ export default function ResultScreen() {
   const [data, setData] = useState<ScanPayload | null>(seeded);
   const [error, setError] = useState<{ message: string; debug: string } | null>(null);
   const [vaultState, setVaultState] = useState<"idle" | "saving" | "saved">("idle");
-  const [override, setOverride] = useState<GraderId | null>(shotGrader);
   const stickyPad = insets.bottom + 10;
 
   useEffect(() => {
@@ -61,11 +59,11 @@ export default function ResultScreen() {
   const viewState = useMemo(() => {
     if (!data) return { kind: "empty" as const };
     try {
-      return { kind: "ok" as const, view: viewForScan(data, override ?? undefined) };
+      return { kind: "ok" as const, view: viewForScan(data) };
     } catch (err) {
       return { kind: "error" as const, error: errorPresentation(err) };
     }
-  }, [data, override]);
+  }, [data]);
 
   const shownError = error ?? (viewState.kind === "error" ? viewState.error : null);
   if (shownError) {
@@ -109,7 +107,7 @@ export default function ResultScreen() {
     if (vaultState === "saving" || vaultState === "saved") return;
     setVaultState("saving");
     try {
-      await saveScanToVault({ ...scan, grader: shown.grader, verdict: shown.verdict });
+      await saveScanToVault(scan);
       setVaultState("saved");
     } catch {
       setVaultState("idle");
@@ -137,24 +135,12 @@ export default function ResultScreen() {
                 ) : null}
               </View>
             }
-            trailing={
-              <Text style={styles.more} onPress={() => router.push(`/compare/${scan.id}`)}>
-                ···
-              </Text>
-            }
           />
           {preview ? (
             <View style={{ alignItems: "center", marginTop: 10 }}>
               <PreviewChip>{PREVIEW_GRADE_LABEL}</PreviewChip>
             </View>
           ) : null}
-
-          <View style={{ marginTop: 12 }}>
-            <GraderPicker
-              value={shown.grader}
-              onChange={(g) => setOverride(g)}
-            />
-          </View>
 
           <Glass style={styles.heroCard} padded={false}>
             <View style={styles.heroInner}>
@@ -167,7 +153,7 @@ export default function ResultScreen() {
                 <Image source={photos.back} style={styles.heroArtBack} resizeMode="cover" />
               ) : null}
               <View style={{ flex: 1 }}>
-                <Text style={styles.predicted}>Predicted grade</Text>
+                <Text style={styles.predicted}>Predicted {shown.grader} grade</Text>
                 <Reveal freeze={shot}>
                   <Text style={styles.range}>{shown.range}</Text>
                 </Reveal>
@@ -242,7 +228,6 @@ export default function ResultScreen() {
           </View>
 
           <View style={styles.inlineLinks}>
-            <TextLink href={`/compare/${scan.id}`} label="Compare all three" />
             <Text
               style={styles.saveLink}
               onPress={() => void saveToVault()}
@@ -279,7 +264,6 @@ const styles = StyleSheet.create({
   head: { alignItems: "center", flex: 1 },
   cardName: { fontSize: 16, fontWeight: "600", color: color.text, fontFamily },
   subhead: { fontSize: 12, color: color.muted, fontFamily, marginTop: 2 },
-  more: { color: color.text, fontSize: 18, width: 40, textAlign: "center", fontFamily },
   heroCard: { marginTop: 12, borderRadius: 22, overflow: "hidden" },
   heroInner: { flexDirection: "row", alignItems: "center", gap: 18, padding: 16 },
   heroArt: {
@@ -345,7 +329,7 @@ const styles = StyleSheet.create({
   inlineLinks: {
     marginTop: 10,
     flexDirection: "row",
-    justifyContent: "space-between",
+    justifyContent: "flex-end",
     alignItems: "center",
   },
   saveLink: { color: color.mint, fontFamily, fontSize: 13, fontWeight: "600" },

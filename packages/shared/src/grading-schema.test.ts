@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { GRADE_SCHEMA_VERSION, RUBRIC_DISCLAIMER } from "./constants";
 import { combineOverall, makeSubgrade } from "./combine";
 import {
+  companyPredictionsFor,
   gradeEstimateSchema,
   parseGradeEstimate,
   photoQualityFlags,
@@ -110,6 +111,26 @@ describe("grade estimate schema (rubric v0)", () => {
   it("snaps to legal steps and never 9.5", () => {
     expect(snapToLegalStep(9.5)).toBe(9);
     expect(snapToLegalStep(8.4)).toBe(8.5);
+  });
+
+  it("keeps only the chosen company from an old three-company payload", () => {
+    const pred = {
+      grader: "PSA" as const,
+      engine_status: "graded" as const,
+      low: 8,
+      high: 9,
+      limiting_attribute: "surface" as const,
+      limiting_factors: ["surface"],
+      status: "assumption" as const,
+    };
+    const preds = {
+      PSA: pred,
+      CGC: { ...pred, grader: "CGC" as const },
+      SGC: { ...pred, grader: "SGC" as const },
+    };
+    expect(Object.keys(companyPredictionsFor(preds, "PSA") ?? {})).toEqual(["PSA"]);
+    expect(companyPredictionsFor(preds, "CGC")?.CGC?.grader).toBe("CGC");
+    expect(companyPredictionsFor(undefined, "PSA")).toBeUndefined();
   });
 });
 

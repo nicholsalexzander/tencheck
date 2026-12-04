@@ -70,16 +70,15 @@ describe("not_a_card retake copy", () => {
 });
 
 describe("visibleCompanyPredictions", () => {
-  it("hides other graders when the selected grader retakes", () => {
+  it("shows only the chosen company even when an old payload has all three", () => {
     const preds = {
-      PSA: { grader: "PSA", engine_status: "retake" as const },
+      PSA: { grader: "PSA", engine_status: "graded" as const, low: 8, high: 9, confidence: 0.8 },
       CGC: { grader: "CGC", engine_status: "graded" as const, low: 9, high: 9, confidence: 0.9 },
+      SGC: { grader: "SGC", engine_status: "graded" as const, low: 9, high: 9.5, confidence: 0.85 },
     };
-    const hidden = visibleCompanyPredictions(preds, "PSA", true);
-    expect(hidden.items.map((p) => p.grader)).toEqual(["PSA"]);
-    expect(hidden.note).toMatch(/hidden/i);
     const shown = visibleCompanyPredictions(preds, "PSA", false);
-    expect(shown.items).toHaveLength(2);
+    expect(shown.items.map((p) => p.grader)).toEqual(["PSA"]);
     expect(shown.note).toBeNull();
+    expect(visibleCompanyPredictions(preds, "CGC").items.map((p) => p.grader)).toEqual(["CGC"]);
   });
 });

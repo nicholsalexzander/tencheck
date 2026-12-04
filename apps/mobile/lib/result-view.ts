@@ -13,14 +13,13 @@ import {
   hasSamplePrices,
   unidentifiedSampleValues,
   backCenteringDisplayLabel,
-  compareGraders,
   computeVerdict,
   retakeUserMessage,
   displayValuesFor,
   mapPredictedRange,
+  parseGraderId,
   validationFor,
   type CompanyGrade,
-  type GraderComparison,
   type GraderId,
   type GradeEstimate,
   type SampleValues,
@@ -37,10 +36,11 @@ type ScanEstimateFields = Pick<
   | "limiting_attribute"
   | "ungradable_risk"
   | "retake_reasons"
+  | "company_predictions"
 >;
 
 export type ScanLike = {
-  grader: GraderId;
+  grader?: GraderId | string | null;
   grade?: { low: number | null; high: number | null; confidence: number | null } | null;
   estimate?: Partial<ScanEstimateFields> | null;
   card?: SampleValues | null;
@@ -172,7 +172,7 @@ function safeEstimate(
 }
 
 export function viewForScan(scan: ScanLike, graderOverride?: GraderId): ResultView {
-  const grader = graderOverride ?? scan.grader ?? "PSA";
+  const grader = parseGraderId(graderOverride ?? scan.grader ?? scan.verdict?.grader);
   const estimate = safeEstimate(scan);
   const card = scan.card ?? emptyCard();
   const cannotGrade =
@@ -237,11 +237,6 @@ export function shareResultMessage(
   const base = `TenCheck predicted ${view.range} (${view.grader}) for ${cardName}. ${view.samplePricesLabel}. ${view.disclaimer}`;
   const note = backCenteringDisplayLabel(view.grader);
   return note ? `${base} ${note}` : base;
-}
-
-export function compareView(scan: ScanLike): GraderComparison[] {
-  const card = scan.card ?? emptyCard();
-  return compareGraders(card, safeEstimate(scan));
 }
 
 export const ALL_GRADERS: GraderId[] = [...GRADER_IDS];

@@ -49,6 +49,7 @@ export const EXPECTED_CROP_IDS = [
 
 const TRADING_CARD_DEFINITION = GRADE_RULES.findings_schema.is_trading_card.definition;
 
+/** Findings-only and company-neutral. The chosen grader's rubric is applied in the rules engine, not here. */
 export const GEMINI_FINDINGS_PROMPT = `You are TenCheck's card-condition observer. You only report what you can see in the crops.
 
 You are NOT a grader. You do NOT output, pick, suggest, estimate, or imply a PSA, SGC, CGC, BGS, or numeric grade. You do NOT output grade, grade_range, most_likely, subgrade, score, or company labels. You report observations only and never a grade.

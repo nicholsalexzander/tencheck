@@ -5,6 +5,7 @@ import {
   RUBRIC_DISCLAIMER,
   type LegalGradeStep,
 } from "./constants";
+import { DEFAULT_GRADER, type GraderId } from "./graders/ids";
 
 export const legalGradeStepSchema = z
   .number()
@@ -252,10 +253,23 @@ export function photoQualityFlags(estimate: GradeEstimate): PhotoQualityFlag[] {
   return flags;
 }
 
+/**
+ * Old scans stored predictions for PSA, CGC and SGC. New scans store one.
+ * Keep only the chosen company's row so clients never render three scores.
+ */
+export function companyPredictionsFor(
+  preds: GradeEstimate["company_predictions"] | undefined,
+  grader: GraderId,
+): GradeEstimate["company_predictions"] | undefined {
+  if (!preds) return undefined;
+  const selected = preds[grader];
+  return selected ? { [grader]: selected } : undefined;
+}
+
 /** Product UI grade object derived from the rubric estimate (or the selected company's prediction). */
 export function uiGrade(
   estimate: GradeEstimate,
-  grader?: string,
+  grader: string = DEFAULT_GRADER,
 ): {
   low: number | null;
   high: number | null;
@@ -264,7 +278,7 @@ export function uiGrade(
   if (estimate.reshoot_required || estimate.ungradable_risk?.flagged) {
     return { low: null, high: null, confidence: null };
   }
-  const pred = grader ? estimate.company_predictions?.[grader] : undefined;
+  const pred = estimate.company_predictions?.[grader];
   if (pred?.engine_status === "graded" && pred.low != null && pred.high != null) {
     return { low: pred.low, high: pred.high, confidence: pred.confidence ?? null };
   }

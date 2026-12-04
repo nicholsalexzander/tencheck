@@ -93,6 +93,22 @@ describe("gradeWithStub", () => {
     expect(verdict.fee.tier?.feeUsd).toBeGreaterThan(0);
     expect(["submit", "dont_submit", "borderline", "reshoot", "cannot_grade"]).toContain(verdict.kind);
   });
+
+  it("returns exactly one company prediction for the chosen grader", () => {
+    const front = bytes("front-grader");
+    const back = bytes("back-grader");
+    for (const grader of ["PSA", "CGC", "SGC"] as const) {
+      const out = gradeWithStub({
+        front,
+        back,
+        cardCategory: "pokemon",
+        cardName: "card",
+        grader,
+      });
+      expect(Object.keys(out.estimate.company_predictions ?? {})).toEqual([grader]);
+      expect(out.grader).toBe(grader);
+    }
+  });
 });
 
 describe("inspectImageBytes", () => {

@@ -3,8 +3,11 @@ import path from "node:path";
 import { and, count, desc, eq } from "drizzle-orm";
 import {
   DISCLAIMER,
+  INVALID_GRADER_MESSAGE,
   MOCK_PAYMENTS_LABEL,
   PLANS,
+  companyPredictionsFor,
+  displayValuesFor,
   gradingModelLabel,
   isSampleGrade,
   computeEntitlement,
@@ -17,6 +20,7 @@ import {
   gradingCardInput,
   hasSamplePrices,
   identifiedSampleCard,
+  parseScanRequestGrader,
   resolveGrader,
   sampleValuesFor,
   scanCardValues,
@@ -49,6 +53,21 @@ export class NotFoundError extends Error {
   constructor(message = "Not found") {
     super(message);
   }
+}
+
+export class InvalidGraderError extends Error {
+  readonly code = "bad_request" as const;
+  constructor(message = INVALID_GRADER_MESSAGE) {
+    super(message);
+    this.name = "InvalidGraderError";
+  }
+}
+
+/** Missing `grader` (TestFlight builds 9–12) is PSA. An invalid value is 400, not coerced. */
+function graderFromScanRequest(value: unknown): GraderId {
+  const parsed = parseScanRequestGrader(value);
+  if (!parsed.ok) throw new InvalidGraderError();
+  return parsed.grader;
 }
 
 export type ScanResult = {
@@ -119,13 +138,14 @@ function toResult(
     : { low: { label: "—" }, high: { label: "—" } };
   const validation = validationFor(grader);
   const modelLabel = gradingModelLabel(row.modelVersion);
+  const company_predictions = companyPredictionsFor(estimate.company_predictions, grader);
   return {
     id: row.id,
     user_id: row.userId,
     created_at: row.createdAt,
     grader,
     card,
-    estimate,
+    estimate: { ...estimate, company_predictions },
     grade: uiGrade(estimate, grader),
     grade_labels: verdict.gradeLabels ?? { low: mapped.low.label, high: mapped.high.label },
     limiting_factor: estimate.limiting_attribute,
@@ -139,7 +159,7 @@ function toResult(
     validation: validation.validation,
     official_graded_sample_count: validation.officialGradedSampleCount,
     entitlement,
-    company_predictions: estimate.company_predictions,
+    company_predictions,
     sample_grade: isSampleGrade({ modelVersion: row.modelVersion }),
     grading_model: modelLabel.modelId,
     graded_by_backup: modelLabel.backup,
@@ -155,8 +175,8 @@ export async function startScanJob(
   grader: GraderId;
   entitlement: ReturnType<typeof computeEntitlement>;
 }> {
+  const grader = graderFromScanRequest(input.grader);
   const user = await getOrCreateUser(handles, input.deviceId);
-  const grader = resolveGrader(input.grader, user.defaultGrader);
   const entitlement = await entitlementFor(handles, user.id, user.plan, user.planExpiresAt);
   const scanId = newId();
   await recordEvent(handles.db, {
@@ -190,6 +210,7 @@ export async function createScan(
   },
   provider: GradingProvider = getGradingProvider(),
 ): Promise<ScanResult> {
+  const grader = graderFromScanRequest(input.grader);
   const user = await getOrCreateUser(handles, input.deviceId);
   const entitlement = await entitlementFor(handles, user.id, user.plan, user.planExpiresAt);
   if (!entitlement.canScan) {
@@ -204,7 +225,6 @@ export async function createScan(
 
   const requested = input.cardId ? getSampleCard(input.cardId) : undefined;
   const scanId = input.scanId ?? newId();
-  const grader = resolveGrader(input.grader, user.defaultGrader);
   const identity = gradingCardInput(requested);
   const graded = await provider.grade({
     front: input.front,
@@ -242,7 +262,7 @@ export async function createScan(
       event_name: "scan_started",
       user_id: user.id,
       scan_id: scanId,
-      props: { card_id: resolved?.id ?? null },
+      props: { card_id: resolved?.id ?? null, grader },
     });
   }
 
@@ -255,12 +275,20 @@ export async function createScan(
   }
 
   const sharePath = path.join(handles.uploadDir, `${scanId}-share.png`);
+  const priced = hasSamplePrices(values.cardId);
+  const display = displayValuesFor(values, grader);
   const png = await renderShareCardPng({
     cardName: values.cardName,
-    setLine: hasSamplePrices(values.cardId) ? `${values.year} · ${values.set}` : "",
+    setLine: priced ? `${values.year} · ${values.set}` : "",
     grader,
-    grade: uiGrade(graded.estimate),
-    values,
+    grade: uiGrade(graded.estimate, grader),
+    values: {
+      raw: display.raw,
+      grade9: display.nine,
+      grade10: display.ten,
+      nineLabel: display.nineLabel,
+      tenLabel: display.tenLabel,
+    },
     verdict,
     sampleGrade,
     modelVersion: graded.modelVersion,

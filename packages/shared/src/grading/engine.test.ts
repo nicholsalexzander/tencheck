@@ -370,12 +370,27 @@ describe("golden findings (port of test_grade_rules.py)", () => {
     expect(outs.size).toBe(1);
   });
 
-  it("evaluateFindings exposes {low,high,confidence} per company plus limiting factors", () => {
+  it("evaluateFindings exposes {low,high,confidence} for the selected company plus limiting factors", () => {
     const result = evaluateFindings(clean(58, 60));
-    expect(result.predictions.PSA.engine_status).toBe("graded");
+    expect(result.selected_grader).toBe("PSA");
+    expect(Object.keys(result.predictions)).toEqual(["PSA"]);
+    expect(result.predictions.PSA?.engine_status).toBe("graded");
     expect(result.predictions.PSA).toMatchObject({ low: 9, high: 9 });
-    expect(result.predictions.PSA.limiting_factors.length).toBeGreaterThan(0);
-    expect(result.predictions.PSA.confidence).toBeLessThan(1);
+    expect(result.predictions.PSA?.limiting_factors.length).toBeGreaterThan(0);
+    expect(result.predictions.PSA?.confidence).toBeLessThan(1);
+  });
+
+  it("applies only the chosen company's rubric and returns exactly one grade", () => {
+    const findings = clean(58, 60);
+    for (const grader of ["PSA", "CGC", "SGC"] as const) {
+      const result = evaluateFindings(findings, GRADE_RULES, [], grader);
+      expect(result.selected_grader).toBe(grader);
+      expect(Object.keys(result.predictions)).toEqual([grader]);
+      expect(Object.keys(result.raw)).toEqual([grader.toLowerCase()]);
+      expect(result.predictions[grader]?.engine_status).toBe("graded");
+      expect(result.predictions[grader]?.low).toBe(9);
+      expect(result.predictions[grader]?.high).toBe(9);
+    }
   });
 
   it("TCG centering counts as an assumption", () => {
@@ -661,8 +676,9 @@ describe("estimateFromEngine product envelope", () => {
     const f = clean();
     f.centering.design_borderless = { value: true, confidence: 0.95 };
     const result = evaluateFindings(f);
-    expect(result.raw.psa.grade).toBe(10);
-    expect(result.raw.psa.caps).not.toHaveProperty("centering");
+    expect(result.raw.psa?.grade).toBe(10);
+    expect(result.raw.psa?.caps).not.toHaveProperty("centering");
+    expect(Object.keys(result.predictions)).toEqual(["PSA"]);
     expect(result.centering.measurable).toBe(false);
     expect(result.centering.notes).toBe("centering not measurable");
     expect(result.centering.front_worse).toBeNull();
@@ -693,6 +709,9 @@ describe("estimateFromEngine product envelope", () => {
     });
     expect(est.grade_range).toEqual({ low: 6.5, high: 6.5 });
     expect(est.most_likely).toBe(6.5);
+    expect(Object.keys(est.company_predictions ?? {})).toEqual(["CGC"]);
+    expect(est.company_predictions?.PSA).toBeUndefined();
+    expect(est.company_predictions?.SGC).toBeUndefined();
   });
 });
 
