@@ -36,14 +36,17 @@ export function scanCatchResponse(err: unknown): NextResponse {
   if (err instanceof PayloadTooLargeError) {
     return jsonError("payload_too_large", 413);
   }
-  if (isAbortOrTimeout(err)) {
-    return jsonError("timeout", 504);
-  }
+  // Gemini per-attempt timeouts are GradingBusyError (503), not a 504.
+  // Check busy/unavailable before the abort regex so a busy message cannot
+  // be misclassified as a platform timeout.
   if (err instanceof GradingBusyError) {
     return jsonError("grading_busy", err.status);
   }
   if (err instanceof GradingUnavailableError) {
     return jsonError("grading_unavailable", err.status, { message: FRIENDLY_GRADING_UNAVAILABLE });
+  }
+  if (isAbortOrTimeout(err)) {
+    return jsonError("timeout", 504);
   }
   return jsonError("internal_error", 500);
 }

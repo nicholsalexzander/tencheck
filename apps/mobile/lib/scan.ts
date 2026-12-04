@@ -168,7 +168,10 @@ export async function createPreviewScan(input: ScanDraft): Promise<ScanPayload> 
   return payload;
 }
 
-export async function createRemoteScan(input: ScanDraft): Promise<ScanPayload> {
+export async function createRemoteScan(
+  input: ScanDraft,
+  opts?: { signal?: AbortSignal },
+): Promise<ScanPayload> {
   const grader = resolveGrader(input.grader, await loadDefaultGrader());
   let prepared: { frontUri: string; backUri: string | null };
   try {
@@ -184,6 +187,7 @@ export async function createRemoteScan(input: ScanDraft): Promise<ScanPayload> {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ action: "start", cardId: input.cardId, grader }),
+      signal: opts?.signal,
     });
     started = parseScanResponseBody(await start.text()) as { scan_id?: string };
   } catch (err) {
@@ -198,7 +202,14 @@ export async function createRemoteScan(input: ScanDraft): Promise<ScanPayload> {
       scanId: started.scan_id,
       parts,
     });
-    res = await api("/api/scans", { method: "POST", body: form, timeoutMs: SCAN_CLIENT_TIMEOUT_MS });
+    // 55s > 45s Gemini budget (18s + 18s attempts = 36s worst hang) so the
+    // client receives grading_busy JSON instead of aborting first.
+    res = await api("/api/scans", {
+      method: "POST",
+      body: form,
+      timeoutMs: SCAN_CLIENT_TIMEOUT_MS,
+      signal: opts?.signal,
+    });
   } catch (err) {
     throw toFriendlyError(err, undefined, undefined, undefined, { stage: "upload" });
   }
@@ -228,10 +239,15 @@ export async function createRemoteScan(input: ScanDraft): Promise<ScanPayload> {
   return payload;
 }
 
-export async function runScan(input: ScanDraft): Promise<ScanPayload> {
+export async function runScan(input: ScanDraft, opts?: { signal?: AbortSignal }): Promise<ScanPayload> {
+  if (opts?.signal?.aborted) {
+    const err = new Error("The operation was aborted.");
+    err.name = "AbortError";
+    throw toFriendlyError(err);
+  }
   if (isPreviewMode()) return createPreviewScan(input);
   try {
-    return await createRemoteScan(input);
+    return await createRemoteScan(input, opts);
   } catch (err) {
     if (err instanceof PaywallNeededError) throw err;
     throw toFriendlyError(err);

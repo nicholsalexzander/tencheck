@@ -1,8 +1,11 @@
 import {
   DEFAULT_GEMINI_FALLBACK_MODEL,
   DEFAULT_GEMINI_MODEL,
+  FRIENDLY_GRADING_BUSY,
   FRIENDLY_GRADING_UNAVAILABLE,
-  GEMINI_TIMEOUT_MS,
+  GEMINI_ATTEMPT_TIMEOUT_MAX_MS,
+  GEMINI_ATTEMPT_TIMEOUT_MS,
+  GEMINI_BUDGET_MS,
   GRADE_RULES,
   hasGradeLikeOutput,
   type CornerFinding,
@@ -183,6 +186,9 @@ export type GeminiTransportResult = {
   json: unknown;
   status?: number;
   retryAfterMs?: number | null;
+  timedOut?: boolean;
+  elapsedMs?: number;
+  quotaMetric?: string | null;
 };
 
 export type GeminiTransport = (
@@ -197,12 +203,31 @@ export type GeminiRetryClock = {
   sleep: (ms: number) => Promise<void>;
 };
 
-/** Retry the primary model this many times after the first attempt (1–2). */
-export const GEMINI_PRIMARY_RETRIES = 2;
+/**
+ * At most one primary retry. A second 503 goes straight to the fallback.
+ * Prod log cle1::q7jh7 showed three gemini-3.8-flash 503s eating the 45s
+ * budget; gemini-3.6-flash never started. Two primary attempts max.
+ */
+export const GEMINI_PRIMARY_RETRIES = 1;
 export const GEMINI_BACKOFF_BASE_MS = 400;
 export const GEMINI_BACKOFF_MAX_MS = 4_000;
 /** Do not start an attempt if less than this remains in the 45s Gemini budget. */
 export const GEMINI_MIN_ATTEMPT_MS = 1_000;
+
+/**
+ * Per-attempt abort. Defaults to {@link GEMINI_ATTEMPT_TIMEOUT_MS} (18s).
+ * Clamped to [{@link GEMINI_MIN_ATTEMPT_MS}, {@link GEMINI_ATTEMPT_TIMEOUT_MAX_MS}]
+ * so two attempts plus 5s slack still fit in {@link GEMINI_BUDGET_MS} (45s):
+ *   18s + 18s = 36s  (9s leftover for a fast-503 wait that still reserves 18s)
+ *   20s + 20s = 40s  (env max; 5s leftover)
+ * Override with GEMINI_ATTEMPT_TIMEOUT_MS (milliseconds).
+ */
+export function resolveGeminiAttemptTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = env.GEMINI_ATTEMPT_TIMEOUT_MS?.trim();
+  const parsed = raw ? Number(raw) : GEMINI_ATTEMPT_TIMEOUT_MS;
+  const n = Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed) : GEMINI_ATTEMPT_TIMEOUT_MS;
+  return Math.min(GEMINI_ATTEMPT_TIMEOUT_MAX_MS, Math.max(GEMINI_MIN_ATTEMPT_MS, n));
+}
 
 const defaultRetryClock: GeminiRetryClock = {
   now: () => Date.now(),
@@ -243,11 +268,80 @@ export function isRetryableGeminiBusy(status?: number, rpcStatus?: string | null
 /**
  * Free-tier quota is per model. 429/RESOURCE_EXHAUSTED on the primary should
  * skip remaining primary retries and go to the fallback immediately.
+ * Prod logs for the TestFlight 11 hang showed 503 UNAVAILABLE, not 429;
+ * quota parsing stays as a safeguard.
  */
 export function isGeminiQuotaBusy(status?: number, rpcStatus?: string | null): boolean {
   if (status === 400 || status === 401 || status === 403) return false;
   if (status === 429) return true;
   return rpcStatus?.trim().toUpperCase() === "RESOURCE_EXHAUSTED";
+}
+
+/** Timeout and per-model quota skip remaining primary retries and go to fallback. */
+export function shouldSkipPrimaryRetries(err: GradingBusyError): boolean {
+  if (err.timedOut) return true;
+  return isGeminiQuotaBusy(err.upstreamStatus, err.upstreamError);
+}
+
+export type GeminiQuotaInfo = {
+  quotaMetric: string | null;
+  quotaId: string | null;
+  retryDelayMs: number | null;
+};
+
+function quotaMetricFromUnknown(value: unknown): string | null {
+  if (typeof value === "string" && value.trim()) return value.trim();
+  return null;
+}
+
+/**
+ * Pull free-tier quota identity out of a Gemini 429 / RESOURCE_EXHAUSTED body.
+ * Google puts the metric on `error.details[].violations[].quotaMetric` (QuotaFailure)
+ * and the wait on `error.details[].retryDelay` (RetryInfo). The human message
+ * sometimes repeats `Quota exceeded for metric: <id>`.
+ */
+export function parseGeminiQuotaInfo(json: unknown): GeminiQuotaInfo {
+  const empty: GeminiQuotaInfo = { quotaMetric: null, quotaId: null, retryDelayMs: retryDelayMsFromGeminiJson(json) };
+  if (!json || typeof json !== "object") return empty;
+  const error = (json as { error?: unknown }).error;
+  if (!error || typeof error !== "object") return empty;
+  const rec = error as { details?: unknown; message?: unknown; status?: unknown };
+  let quotaMetric: string | null = null;
+  let quotaId: string | null = null;
+  if (Array.isArray(rec.details)) {
+    for (const detail of rec.details) {
+      if (!detail || typeof detail !== "object") continue;
+      const d = detail as { violations?: unknown; quotaMetric?: unknown; quotaId?: unknown };
+      if (!quotaMetric) quotaMetric = quotaMetricFromUnknown(d.quotaMetric);
+      if (!quotaId) quotaId = quotaMetricFromUnknown(d.quotaId);
+      if (Array.isArray(d.violations)) {
+        for (const violation of d.violations) {
+          if (!violation || typeof violation !== "object") continue;
+          const v = violation as { quotaMetric?: unknown; quotaId?: unknown };
+          if (!quotaMetric) quotaMetric = quotaMetricFromUnknown(v.quotaMetric);
+          if (!quotaId) quotaId = quotaMetricFromUnknown(v.quotaId);
+        }
+      }
+    }
+  }
+  if (!quotaMetric && typeof rec.message === "string") {
+    const match = rec.message.match(/quota exceeded for metric:\s*([a-z0-9./_-]+)/i);
+    if (match?.[1]) quotaMetric = match[1];
+  }
+  return {
+    quotaMetric,
+    quotaId,
+    retryDelayMs: empty.retryDelayMs,
+  };
+}
+
+export function isGeminiAbortError(err: unknown): boolean {
+  if (typeof DOMException !== "undefined" && err instanceof DOMException && err.name === "AbortError") {
+    return true;
+  }
+  if (err instanceof Error && (err.name === "AbortError" || err.name === "TimeoutError")) return true;
+  const message = err instanceof Error ? err.message : "";
+  return /gemini_attempt_timeout|the operation was aborted/i.test(message);
 }
 
 export function jitteredBackoffMs(retryIndex: number, random: () => number = Math.random): number {
@@ -326,15 +420,68 @@ export function geminiUpstreamFrom(json: unknown, httpStatus?: number): GeminiUp
   };
 }
 
-function rememberGeminiCall(json: unknown, httpStatus: number | undefined, model: string): GeminiUpstreamInfo {
+function rememberGeminiCall(
+  json: unknown,
+  httpStatus: number | undefined,
+  model: string,
+  extra?: {
+    outcome?: "ok" | "busy" | "error" | "timeout" | "quota" | "aborted";
+    latencyMs?: number;
+    quotaMetric?: string | null;
+    retryDelayMs?: number | null;
+    timedOut?: boolean;
+    aborted?: boolean;
+    error?: string | null;
+    message?: string | null;
+  },
+): GeminiUpstreamInfo {
   const upstream = geminiUpstreamFrom(json, httpStatus);
+  const quota = parseGeminiQuotaInfo(json);
+  const quotaMetric = extra?.quotaMetric ?? quota.quotaMetric;
+  const retryDelayMs = extra?.retryDelayMs ?? quota.retryDelayMs;
+  const timedOut = Boolean(extra?.timedOut);
+  const aborted = Boolean(extra?.aborted);
+  const quotaBusy = isGeminiQuotaBusy(httpStatus, upstream.upstreamError);
+  const outcome =
+    extra?.outcome ??
+    (timedOut
+      ? "timeout"
+      : aborted
+        ? "aborted"
+        : quotaBusy
+          ? "quota"
+          : isRetryableGeminiBusy(httpStatus, upstream.upstreamError)
+            ? "busy"
+            : httpStatus != null && httpStatus >= 200 && httpStatus < 300
+              ? "ok"
+              : "error");
+  const error =
+    extra?.error ?? (timedOut ? "TIMEOUT" : aborted ? "ABORTED" : upstream.upstreamError);
+  const message = extra?.message ?? upstream.upstreamMessage;
+  const status: number | "timeout" | "aborted" | undefined = timedOut
+    ? "timeout"
+    : aborted
+      ? "aborted"
+      : upstream.upstreamStatus;
   recordGeminiAttempt({
     model,
-    status: upstream.upstreamStatus,
-    error: upstream.upstreamError,
-    message: upstream.upstreamMessage,
+    status,
+    error,
+    message,
+    outcome,
+    latencyMs: extra?.latencyMs,
+    quotaMetric,
+    retryDelayMs,
   });
-  return { ...upstream, model };
+  return {
+    ...upstream,
+    model,
+    timedOut,
+    quotaMetric,
+    retryAfterMs: retryDelayMs,
+    upstreamError: error,
+    upstreamMessage: message,
+  };
 }
 
 const GEMINI_URL = (model: string) =>
@@ -346,7 +493,8 @@ export async function defaultGeminiTransport(
   key: string,
   opts?: { timeoutMs?: number },
 ): Promise<GeminiTransportResult> {
-  const timeoutMs = opts?.timeoutMs ?? GEMINI_TIMEOUT_MS;
+  const timeoutMs = opts?.timeoutMs ?? resolveGeminiAttemptTimeoutMs();
+  const started = Date.now();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(1, timeoutMs));
   try {
@@ -360,14 +508,40 @@ export async function defaultGeminiTransport(
       signal: controller.signal,
     });
     const json: unknown = await response.json().catch(() => null);
+    const quota = parseGeminiQuotaInfo(json);
     return {
       ok: response.ok,
       json,
       status: response.status,
-      retryAfterMs: parseRetryAfterMs(response.headers.get("retry-after")),
+      retryAfterMs: parseRetryAfterMs(response.headers.get("retry-after")) ?? quota.retryDelayMs,
+      elapsedMs: Date.now() - started,
+      quotaMetric: quota.quotaMetric,
     };
+  } catch (err) {
+    if (controller.signal.aborted || isGeminiAbortError(err)) {
+      return { ok: false, json: null, timedOut: true, elapsedMs: Date.now() - started };
+    }
+    throw err;
   } finally {
     clearTimeout(timer);
+  }
+}
+
+async function withAttemptTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          const err = new Error("gemini_attempt_timeout");
+          err.name = "AbortError";
+          reject(err);
+        }, Math.max(1, timeoutMs));
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }
 
@@ -484,47 +658,109 @@ async function requestGeminiFindingsOnce(input: {
   model: string;
   transport: GeminiTransport;
   timeoutMs: number;
+  now: () => number;
 }): Promise<GeminiCallResult> {
-  const { ok, json, status, retryAfterMs } = await input.transport(input.body, input.model, input.key, {
-    timeoutMs: input.timeoutMs,
-  });
-  const upstream = rememberGeminiCall(json, status, input.model);
-  const retryAfter = retryAfterMs ?? retryDelayMsFromGeminiJson(json);
-  if (isRetryableGeminiBusy(status, upstream.upstreamError)) {
-    throw new GradingBusyError(status ?? 503, undefined, { ...upstream, retryAfterMs: retryAfter });
-  }
-  const extracted = extractText(json);
-  if (!ok || !extracted.text) {
-    return {
-      ok: false,
-      reason: "Gemini request failed or returned empty findings",
-      promptTokens: extracted.prompt,
-      completionTokens: extracted.completion,
-      model: input.model,
-      ...upstream,
-    };
-  }
-  let parsedJson: unknown;
-  try {
-    parsedJson = JSON.parse(extracted.text);
-  } catch {
-    return {
-      ok: false,
-      reason: "Gemini response was not valid JSON",
-      promptTokens: extracted.prompt,
-      completionTokens: extracted.completion,
-      model: input.model,
-      ...upstream,
-    };
-  }
-  const result = parseGeminiFindingsPayload(parsedJson, input.cropIds);
-  return {
-    ...result,
-    promptTokens: extracted.prompt,
-    completionTokens: extracted.completion,
-    model: input.model,
-    ...upstream,
+  const started = input.now();
+  let logged = false;
+  const logAttempt = (
+    json: unknown,
+    httpStatus: number | undefined,
+    extra: NonNullable<Parameters<typeof rememberGeminiCall>[3]>,
+  ) => {
+    logged = true;
+    return rememberGeminiCall(json, httpStatus, input.model, extra);
   };
+  try {
+    const transportResult = await withAttemptTimeout(
+      input.transport(input.body, input.model, input.key, { timeoutMs: input.timeoutMs }),
+      input.timeoutMs,
+    );
+    const latencyMs = transportResult.elapsedMs ?? Math.max(0, input.now() - started);
+    if (transportResult.timedOut) {
+      const upstream = logAttempt(transportResult.json, undefined, {
+        timedOut: true,
+        outcome: "timeout",
+        latencyMs,
+        error: "TIMEOUT",
+      });
+      throw new GradingBusyError(503, FRIENDLY_GRADING_BUSY, { ...upstream, timedOut: true });
+    }
+    const { ok, json, status, retryAfterMs, quotaMetric } = transportResult;
+    const quota = parseGeminiQuotaInfo(json);
+    const retryAfter = retryAfterMs ?? quota.retryDelayMs;
+    const upstream = logAttempt(json, status, {
+      latencyMs,
+      quotaMetric: quotaMetric ?? quota.quotaMetric,
+      retryDelayMs: retryAfter,
+    });
+    if (isRetryableGeminiBusy(status, upstream.upstreamError)) {
+      throw new GradingBusyError(status ?? 503, undefined, {
+        ...upstream,
+        retryAfterMs: retryAfter,
+        quotaMetric: quota.quotaMetric,
+      });
+    }
+    const extracted = extractText(json);
+    if (!ok || !extracted.text) {
+      return {
+        ok: false,
+        reason: "Gemini request failed or returned empty findings",
+        promptTokens: extracted.prompt,
+        completionTokens: extracted.completion,
+        model: input.model,
+        ...upstream,
+      };
+    }
+    let parsedJson: unknown;
+    try {
+      parsedJson = JSON.parse(extracted.text);
+    } catch {
+      return {
+        ok: false,
+        reason: "Gemini response was not valid JSON",
+        promptTokens: extracted.prompt,
+        completionTokens: extracted.completion,
+        model: input.model,
+        ...upstream,
+      };
+    }
+    const result = parseGeminiFindingsPayload(parsedJson, input.cropIds);
+    return {
+      ...result,
+      promptTokens: extracted.prompt,
+      completionTokens: extracted.completion,
+      model: input.model,
+      ...upstream,
+    };
+  } catch (err) {
+    if (err instanceof GradingBusyError) throw err;
+    const latencyMs = Math.max(0, input.now() - started);
+    const timeout = isGeminiAbortError(err);
+    const message = err instanceof Error ? err.message : "";
+    const isTimer = /gemini_attempt_timeout/i.test(message);
+    if (timeout || isTimer) {
+      const upstream = logAttempt(null, undefined, {
+        timedOut: true,
+        aborted: !isTimer,
+        outcome: isTimer ? "timeout" : "aborted",
+        latencyMs,
+        error: isTimer ? "TIMEOUT" : "ABORTED",
+      });
+      throw new GradingBusyError(503, FRIENDLY_GRADING_BUSY, { ...upstream, timedOut: true });
+    }
+    throw err;
+  } finally {
+    // Hung generateContent used to leave no row (prod: fallback never appeared
+    // in gemini_attempt_log). Always record model + latency, even on abort.
+    if (!logged) {
+      logAttempt(null, undefined, {
+        aborted: true,
+        outcome: "aborted",
+        latencyMs: Math.max(0, input.now() - started),
+        error: "ABORTED",
+      });
+    }
+  }
 }
 
 export async function requestGeminiFindings(input: {
@@ -537,6 +773,7 @@ export async function requestGeminiFindings(input: {
   budgetMs?: number;
   maxRetries?: number;
   minAttemptMs?: number;
+  attemptTimeoutMs?: number;
   clock?: GeminiRetryClock;
   startedAt?: number;
   random?: () => number;
@@ -546,63 +783,84 @@ export async function requestGeminiFindings(input: {
     input.fallbackModel === undefined ? resolveGeminiFallbackModel() : input.fallbackModel;
   const fallbackModel = resolvedFallback && resolvedFallback !== model ? resolvedFallback : null;
   const maxRetries = input.maxRetries ?? GEMINI_PRIMARY_RETRIES;
-  const budgetMs = input.budgetMs ?? GEMINI_TIMEOUT_MS;
+  const budgetMs = input.budgetMs ?? GEMINI_BUDGET_MS;
   const minAttemptMs = input.minAttemptMs ?? GEMINI_MIN_ATTEMPT_MS;
+  const attemptTimeoutMs = input.attemptTimeoutMs ?? resolveGeminiAttemptTimeoutMs();
   const clock = input.clock ?? defaultRetryClock;
   const startedAt = input.startedAt ?? clock.now();
   const transport = input.transport ?? defaultGeminiTransport;
   const { cropIds, body } = geminiFindingsBody(input.cardName, input.crops);
 
   const remaining = () => budgetMs - (clock.now() - startedAt);
-  const fallbackReserveMs = fallbackModel ? minAttemptMs : 0;
+  // Reserve the fallback's full per-attempt abort up front so a primary 503
+  // retry or hang cannot spend it. 18s + 18s = 36s, 9s slack in 45s.
+  const fallbackReserveMs = fallbackModel ? attemptTimeoutMs : 0;
 
-  const runAttempt = (currentModel: string, reserveMs = 0) =>
-    requestGeminiFindingsOnce({
+  const runAttempt = (currentModel: string, reserveMs = 0) => {
+    const timeoutMs = Math.min(attemptTimeoutMs, Math.max(1, remaining() - reserveMs));
+    return requestGeminiFindingsOnce({
       body,
       cropIds,
       key: input.key,
       model: currentModel,
       transport,
-      timeoutMs: Math.max(1, remaining() - reserveMs),
+      timeoutMs,
+      now: clock.now,
     });
+  };
 
   const runWithRetries = async (currentModel: string, retries: number): Promise<GeminiCallResult> => {
     let lastBusy: GradingBusyError | null = null;
     for (let attempt = 0; attempt <= retries; attempt++) {
       if (attempt > 0) {
+        // Leave room for this retry's 18s abort AND the reserved fallback 18s.
         const wait = geminiRetryWaitMs({
           retryIndex: attempt - 1,
           remainingMs: remaining(),
           minAttemptMs,
-          reserveMs: fallbackReserveMs,
+          reserveMs: attemptTimeoutMs + fallbackReserveMs,
           retryAfterMs: lastBusy?.retryAfterMs,
           random: input.random,
         });
         if (wait == null) break;
         await clock.sleep(wait);
       }
-      const reserve = attempt === 0 ? 0 : fallbackReserveMs;
-      if (remaining() - reserve < minAttemptMs) break;
+      if (remaining() - fallbackReserveMs < minAttemptMs) break;
       try {
-        return await runAttempt(currentModel, reserve);
+        return await runAttempt(currentModel, fallbackReserveMs);
       } catch (err) {
         if (err instanceof GradingBusyError) {
           lastBusy = err;
-          if (fallbackModel && isGeminiQuotaBusy(err.upstreamStatus, err.upstreamError)) {
+          if (fallbackModel && shouldSkipPrimaryRetries(err)) {
+            break;
+          }
+          // Second primary 503 → fallback. Do not spend a third primary call
+          // the way prod cle1::q7jh7 did (three 503s, fallback never started).
+          if (fallbackModel && attempt >= 1 && err.upstreamStatus === 503) {
             break;
           }
           continue;
+        }
+        if (isGeminiAbortError(err)) {
+          lastBusy = new GradingBusyError(503, FRIENDLY_GRADING_BUSY, {
+            model: currentModel,
+            timedOut: true,
+          });
+          break;
         }
         throw err;
       }
     }
     if (lastBusy) throw lastBusy;
-    throw new GradingBusyError(503, undefined, { model: currentModel, upstreamStatus: 503 });
+    throw new GradingBusyError(503, FRIENDLY_GRADING_BUSY, { model: currentModel, upstreamStatus: 503 });
   };
 
   try {
     return await runWithRetries(model, maxRetries);
   } catch (err) {
+    if (isGeminiAbortError(err)) {
+      throw new GradingBusyError(503, FRIENDLY_GRADING_BUSY, { model, timedOut: true });
+    }
     if (!(err instanceof GradingBusyError) || !fallbackModel) throw err;
     if (remaining() < minAttemptMs) throw err;
     const fallback = await runAttempt(fallbackModel, 0);

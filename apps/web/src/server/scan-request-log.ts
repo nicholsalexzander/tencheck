@@ -2,9 +2,16 @@ import { AsyncLocalStorage } from "node:async_hooks";
 
 export const GEMINI_LOG_MESSAGE_MAX = 120;
 
+export type GeminiAttemptOutcome = "ok" | "busy" | "error" | "timeout" | "quota" | "aborted";
+
 export type GeminiAttemptLog = {
   model: string;
-  status?: number;
+  /** Upstream HTTP status, or `"timeout"` / `"aborted"` when there was no response. */
+  status?: number | "timeout" | "aborted";
+  outcome?: GeminiAttemptOutcome;
+  latency_ms?: number;
+  quotaMetric?: string;
+  retryDelayMs?: number;
 };
 
 export type GeminiScanLog = {
@@ -60,24 +67,34 @@ export function recordGeminiScanLog(info: {
   store.gemini = next;
 }
 
-/** Append one Gemini HTTP attempt (model + upstream status) onto the scans log. */
+/** Append one Gemini HTTP attempt (model + status/outcome) onto the scans log. */
 export function recordGeminiAttempt(info: {
   model: string;
-  status?: number;
+  status?: number | "timeout" | "aborted";
   error?: string | null;
   message?: string | null;
+  outcome?: GeminiAttemptOutcome;
+  latencyMs?: number;
+  quotaMetric?: string | null;
+  retryDelayMs?: number | null;
 }): void {
   const store = scanLogAls.getStore();
   if (!store) return;
   const prev = store.gemini ?? {};
-  const log = [...(prev.gemini_attempt_log ?? []), { model: info.model, status: info.status }];
+  const entry: GeminiAttemptLog = { model: info.model };
+  if (info.status != null) entry.status = info.status;
+  if (info.outcome) entry.outcome = info.outcome;
+  if (info.latencyMs != null) entry.latency_ms = info.latencyMs;
+  if (info.quotaMetric) entry.quotaMetric = info.quotaMetric;
+  if (info.retryDelayMs != null) entry.retryDelayMs = info.retryDelayMs;
+  const log = [...(prev.gemini_attempt_log ?? []), entry];
   const next: GeminiScanLog = {
     ...prev,
     gemini_model: info.model,
     gemini_attempts: log.length,
     gemini_attempt_log: log,
   };
-  if (info.status != null) next.gemini_status = info.status;
+  if (typeof info.status === "number") next.gemini_status = info.status;
   if (info.error) next.gemini_error = info.error;
   else delete next.gemini_error;
   if (info.message) next.gemini_message = info.message;
