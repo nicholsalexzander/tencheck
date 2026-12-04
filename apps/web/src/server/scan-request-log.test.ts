@@ -1,13 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
+import { DEFAULT_GEMINI_FALLBACK_MODEL, DEFAULT_GEMINI_MODEL, GEMINI_ATTEMPT_TIMEOUT_MS } from "@tencheck/shared";
 import { geminiUpstreamFrom, requestGeminiFindings } from "./grading/gemini";
 import {
   appVersionFrom,
   GEMINI_LOG_MESSAGE_MAX,
+  geminiUsageFromResponse,
   logScanRequest,
   requestIdFrom,
   sanitizeGeminiLogText,
   scanRequestLogLine,
   withScanLogContext,
+  type GeminiUsageLog,
 } from "./scan-request-log";
 
 const FAKE_GEMINI_KEY = "AIzaSyFakeKeyNeverLogThis1234567890abcd";
@@ -239,6 +242,337 @@ describe("scan request log", () => {
     });
     expect(line).not.toContain(FAKE_GEMINI_KEY);
     expect(line).not.toMatch(/inlineData|image\/png/i);
+    info.mockRestore();
+  });
+});
+
+const SECRET_PNG = Buffer.from("FAKE_IMAGE_BYTES_NEVER_LOG_THIS");
+const SECRET_CARD = "Charizard EX personal-data-never-log";
+
+/** Example Gemini usageMetadata numbers (not real traffic). */
+const EXAMPLE_USAGE = {
+  promptTokenCount: 1842,
+  candidatesTokenCount: 256,
+  thoughtsTokenCount: 128,
+  totalTokenCount: 2226,
+  promptTokensDetails: [
+    { modality: "TEXT", tokenCount: 210 },
+    { modality: "IMAGE", tokenCount: 1632 },
+  ],
+  candidatesTokensDetails: [{ modality: "TEXT", tokenCount: 256 }],
+} as const;
+
+function findingsText() {
+  return JSON.stringify({
+    defects: [
+      {
+        region: "front_tl",
+        type: "none",
+        severity: "none",
+        location: "front_tl",
+        evidence_crop_id: "front_tl",
+        confidence: 0.93,
+      },
+    ],
+    flags: {
+      holder_present: { value: false, confidence: 0.93 },
+      multiple_cards_or_slab: { value: false, confidence: 0.93 },
+      alteration_suspected: { value: false, confidence: 0.93 },
+    },
+    cut: { diamond_cut: "none", confidence: 0.93 },
+    design_borderless: { value: false, confidence: 0.95 },
+    is_trading_card: { value: true, confidence: 0.95 },
+  });
+}
+
+function okGeminiJson(usageMetadata?: unknown) {
+  const json: Record<string, unknown> = {
+    candidates: [{ content: { parts: [{ text: findingsText() }] } }],
+  };
+  if (usageMetadata !== undefined) json.usageMetadata = usageMetadata;
+  return json;
+}
+
+function expectPrivateScanLog(line: string) {
+  expect(line).not.toContain(FAKE_GEMINI_KEY);
+  expect(line).not.toContain(SECRET_PNG.toString("base64"));
+  expect(line).not.toContain("FAKE_IMAGE_BYTES_NEVER_LOG_THIS");
+  expect(line).not.toContain(SECRET_CARD);
+  expect(line).not.toMatch(/inlineData|image\/png|You are TenCheck|GEMINI_FINDINGS_PROMPT/i);
+  expect(line).not.toMatch(/x-goog-api-key|\bAIza/i);
+}
+
+async function loggedScanLine(
+  run: () => Promise<unknown>,
+  status = 200,
+): Promise<{ line: string; logged: Record<string, unknown> }> {
+  const info = vi.spyOn(console, "info").mockImplementation(() => {});
+  const request = new Request("http://localhost/api/scans", {
+    headers: { "x-app-version": "12" },
+  });
+  try {
+    await withScanLogContext(async () => {
+      await run();
+      logScanRequest(request, status, Date.now() - 20);
+    });
+    const line = String(info.mock.calls[0]?.[0]);
+    return { line, logged: JSON.parse(line) as Record<string, unknown> };
+  } finally {
+    info.mockRestore();
+  }
+}
+
+describe("gemini usageMetadata on scans log", () => {
+  it("copies Gemini usageMetadata field names, including thoughts and modality details", () => {
+    expect(geminiUsageFromResponse({ usageMetadata: EXAMPLE_USAGE })).toEqual({
+      promptTokenCount: 1842,
+      candidatesTokenCount: 256,
+      thoughtsTokenCount: 128,
+      totalTokenCount: 2226,
+      promptTokensDetails: [
+        { modality: "TEXT", tokenCount: 210 },
+        { modality: "IMAGE", tokenCount: 1632 },
+      ],
+      candidatesTokensDetails: [{ modality: "TEXT", tokenCount: 256 }],
+    });
+  });
+
+  it("sets each count to null when usageMetadata is present but incomplete, and omits details", () => {
+    expect(geminiUsageFromResponse({ usageMetadata: { promptTokenCount: 9 } })).toEqual({
+      promptTokenCount: 9,
+      candidatesTokenCount: null,
+      thoughtsTokenCount: null,
+      totalTokenCount: null,
+    });
+  });
+
+  it("returns null usage when usageMetadata is missing or malformed, and never throws", () => {
+    expect(geminiUsageFromResponse(undefined)).toBeNull();
+    expect(geminiUsageFromResponse(null)).toBeNull();
+    expect(geminiUsageFromResponse({})).toBeNull();
+    expect(geminiUsageFromResponse({ usageMetadata: null })).toBeNull();
+    expect(geminiUsageFromResponse({ usageMetadata: "nope" })).toBeNull();
+    const throwing = {
+      get usageMetadata() {
+        throw new Error("usageMetadata getter failed");
+      },
+    };
+    expect(() => geminiUsageFromResponse(throwing)).not.toThrow();
+    expect(geminiUsageFromResponse(throwing)).toBeNull();
+  });
+
+  it("does not copy extra usageMetadata keys (no prompt text, images, or secrets)", () => {
+    const usage = geminiUsageFromResponse({
+      usageMetadata: {
+        ...EXAMPLE_USAGE,
+        cachedContentTokenCount: 4,
+        prompt: "You are TenCheck",
+        inlineData: { mimeType: "image/png", data: "abc" },
+      },
+      candidates: [{ content: { parts: [{ text: "secret-response" }] } }],
+    });
+    expect(usage).toEqual({
+      promptTokenCount: 1842,
+      candidatesTokenCount: 256,
+      thoughtsTokenCount: 128,
+      totalTokenCount: 2226,
+      promptTokensDetails: [
+        { modality: "TEXT", tokenCount: 210 },
+        { modality: "IMAGE", tokenCount: 1632 },
+      ],
+      candidatesTokensDetails: [{ modality: "TEXT", tokenCount: 256 }],
+    });
+    expect(JSON.stringify(usage)).not.toMatch(/You are TenCheck|inlineData|image\/png|secret-response/);
+  });
+
+  it("logs usage on a successful try with full usageMetadata", async () => {
+    const { line, logged } = await loggedScanLine(async () => {
+      const result = await requestGeminiFindings({
+        crops: [{ id: "front_tl", png: SECRET_PNG, width: 1, height: 1 }],
+        cardName: SECRET_CARD,
+        key: FAKE_GEMINI_KEY,
+        maxRetries: 0,
+        fallbackModel: null,
+        transport: async () => ({ ok: true, status: 200, json: okGeminiJson(EXAMPLE_USAGE) }),
+      });
+      expect(result.ok).toBe(true);
+    });
+    const attempts = logged.gemini_attempt_log as Array<{
+      model: string;
+      status?: number;
+      outcome?: string;
+      latency_ms?: number;
+      usage: GeminiUsageLog | null;
+    }>;
+    expect(attempts).toHaveLength(1);
+    expect(attempts[0]).toMatchObject({
+      model: DEFAULT_GEMINI_MODEL,
+      status: 200,
+      outcome: "ok",
+      usage: EXAMPLE_USAGE,
+    });
+    expect(typeof attempts[0]?.latency_ms).toBe("number");
+    expectPrivateScanLog(line);
+  });
+
+  it("logs usage null when a successful try has no usageMetadata", async () => {
+    const { line, logged } = await loggedScanLine(async () => {
+      const result = await requestGeminiFindings({
+        crops: [{ id: "front_tl", png: SECRET_PNG, width: 1, height: 1 }],
+        cardName: SECRET_CARD,
+        key: FAKE_GEMINI_KEY,
+        maxRetries: 0,
+        fallbackModel: null,
+        transport: async () => ({ ok: true, status: 200, json: okGeminiJson() }),
+      });
+      expect(result.ok).toBe(true);
+    });
+    const attempts = logged.gemini_attempt_log as Array<{ usage: GeminiUsageLog | null }>;
+    expect(attempts).toHaveLength(1);
+    expect(attempts[0]?.usage).toBeNull();
+    expectPrivateScanLog(line);
+  });
+
+  it("logs usage null on a failed try", async () => {
+    const { line, logged } = await loggedScanLine(async () => {
+      const result = await requestGeminiFindings({
+        crops: [{ id: "front_tl", png: SECRET_PNG, width: 1, height: 1 }],
+        cardName: SECRET_CARD,
+        key: FAKE_GEMINI_KEY,
+        maxRetries: 0,
+        fallbackModel: null,
+        transport: async () => ({
+          ok: false,
+          status: 500,
+          json: { error: { code: 500, message: "internal", status: "INTERNAL" } },
+        }),
+      });
+      expect(result.ok).toBe(false);
+    });
+    const attempts = logged.gemini_attempt_log as Array<{
+      status?: number;
+      outcome?: string;
+      usage: GeminiUsageLog | null;
+    }>;
+    expect(attempts).toHaveLength(1);
+    expect(attempts[0]).toMatchObject({
+      model: DEFAULT_GEMINI_MODEL,
+      status: 500,
+      outcome: "error",
+      usage: null,
+    });
+    expectPrivateScanLog(line);
+  });
+
+  it("logs usage null on a timed-out try", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const request = new Request("http://localhost/api/scans", {
+      headers: { "x-app-version": "12" },
+    });
+    try {
+      await withScanLogContext(async () => {
+        const pending = requestGeminiFindings({
+          crops: [{ id: "front_tl", png: SECRET_PNG, width: 1, height: 1 }],
+          cardName: SECRET_CARD,
+          key: FAKE_GEMINI_KEY,
+          model: DEFAULT_GEMINI_MODEL,
+          fallbackModel: null,
+          maxRetries: 0,
+          attemptTimeoutMs: GEMINI_ATTEMPT_TIMEOUT_MS,
+          transport: async () => {
+            await new Promise(() => {});
+            return { ok: false, json: null };
+          },
+        });
+        const assertion = expect(pending).rejects.toMatchObject({ name: "GradingBusyError" });
+        await vi.advanceTimersByTimeAsync(GEMINI_ATTEMPT_TIMEOUT_MS);
+        await assertion;
+        logScanRequest(request, 503, 0);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    const line = String(info.mock.calls[0]?.[0]);
+    const logged = JSON.parse(line) as {
+      gemini_attempt_log?: Array<{
+        status?: number | string;
+        outcome?: string;
+        usage: GeminiUsageLog | null;
+      }>;
+    };
+    expect(logged.gemini_attempt_log?.[0]).toMatchObject({
+      model: DEFAULT_GEMINI_MODEL,
+      status: "timeout",
+      outcome: "timeout",
+      usage: null,
+    });
+    expectPrivateScanLog(line);
+    info.mockRestore();
+  });
+
+  it("logs null usage on a failed try then real usage on the successful retry", async () => {
+    vi.useFakeTimers();
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const request = new Request("http://localhost/api/scans", {
+      headers: { "x-app-version": "12" },
+    });
+    try {
+      await withScanLogContext(async () => {
+        let n = 0;
+        const pending = requestGeminiFindings({
+          crops: [{ id: "front_tl", png: SECRET_PNG, width: 1, height: 1 }],
+          cardName: SECRET_CARD,
+          key: FAKE_GEMINI_KEY,
+          model: DEFAULT_GEMINI_MODEL,
+          fallbackModel: DEFAULT_GEMINI_FALLBACK_MODEL,
+          transport: async (_body, model) => {
+            n += 1;
+            if (n === 1) {
+              return {
+                ok: false,
+                status: 503,
+                json: { error: { code: 503, message: "high demand", status: "UNAVAILABLE" } },
+              };
+            }
+            expect(model).toBe(DEFAULT_GEMINI_MODEL);
+            return { ok: true, status: 200, json: okGeminiJson(EXAMPLE_USAGE) };
+          },
+        });
+        const assertion = pending.then((result) => result);
+        await vi.runAllTimersAsync();
+        const result = await assertion;
+        expect(result.ok).toBe(true);
+        expect(n).toBe(2);
+        logScanRequest(request, 200, Date.now() - 40);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    const line = String(info.mock.calls[0]?.[0]);
+    const logged = JSON.parse(line) as {
+      gemini_attempt_log?: Array<{
+        model: string;
+        status?: number;
+        outcome?: string;
+        usage: GeminiUsageLog | null;
+      }>;
+    };
+    expect(logged.gemini_attempt_log).toHaveLength(2);
+    expect(logged.gemini_attempt_log?.[0]).toMatchObject({
+      model: DEFAULT_GEMINI_MODEL,
+      status: 503,
+      outcome: "busy",
+      usage: null,
+    });
+    expect(logged.gemini_attempt_log?.[1]).toMatchObject({
+      model: DEFAULT_GEMINI_MODEL,
+      status: 200,
+      outcome: "ok",
+      usage: EXAMPLE_USAGE,
+    });
+    expectPrivateScanLog(line);
     info.mockRestore();
   });
 });

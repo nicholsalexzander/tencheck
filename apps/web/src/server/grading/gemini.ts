@@ -13,7 +13,7 @@ import {
   type GradeFindings,
   type SurfaceItem,
 } from "@tencheck/shared";
-import { recordGeminiAttempt, sanitizeGeminiLogText } from "../scan-request-log";
+import { geminiUsageFromResponse, recordGeminiAttempt, sanitizeGeminiLogText } from "../scan-request-log";
 import { GradingBusyError, GradingUnavailableError, type GeminiUpstreamInfo } from "./provider";
 import { z } from "zod";
 import type { RegionCrop } from "./cv/card-vision";
@@ -473,6 +473,7 @@ function rememberGeminiCall(
     latencyMs: extra?.latencyMs,
     quotaMetric,
     retryDelayMs,
+    usage: geminiUsageFromResponse(json),
   });
   return {
     ...upstream,
