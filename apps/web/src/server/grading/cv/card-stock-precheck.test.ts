@@ -278,4 +278,76 @@ describe("card-stock background fallback (T206 / cream desk)", () => {
     expect(cardLikeFails(ok.precheck.card_like, CARD_LIKE)).toBe(false);
     expect(precheckReason(ok)).toBeNull();
   });
+
+  it("does not rescue a cream sheet with an off-center darker print (fitted well over the cap)", () => {
+    const w = 630;
+    const h = 880;
+    const data = new Uint8ClampedArray(w * h * 4);
+    for (let i = 0; i < w * h; i++) {
+      data[i * 4] = CREAM_DESK[0];
+      data[i * 4 + 1] = CREAM_DESK[1];
+      data[i * 4 + 2] = CREAM_DESK[2];
+      data[i * 4 + 3] = 255;
+    }
+    const pw = 420;
+    const ph = 140;
+    const ox = 80;
+    const oy = 160;
+    for (let y = 0; y < ph; y++) {
+      for (let x = 0; x < pw; x++) {
+        const o = ((oy + y) * w + (ox + x)) * 4;
+        data[o] = 28;
+        data[o + 1] = 36;
+        data[o + 2] = 58;
+      }
+    }
+    const buf = encodePng({ width: w, height: h, data });
+    const raster = decodeImage(buf);
+    expect(looksLikeCardStockBackground(raster)).toBe(true);
+    expect(aspectErrorPct(w, h)).toBeCloseTo(0.2273, 3);
+
+    const ok = inspectFront(buf);
+    expect(usesFrameQuad(ok, raster)).toBe(false);
+    expectQuadSource(ok, "fitted");
+    expect(ok.precheck.card_like.aspect_error_pct).toBeGreaterThan(22);
+    expect(ok.precheck.card_like.aspect_error_pct).not.toBeCloseTo(0.2273, 1);
+    expect(cardLikeFails(ok.precheck.card_like, CARD_LIKE)).toBe(true);
+    expect(precheckReason(ok)).toBe("precheck_not_card_like");
+  });
+
+  it("does not rescue a 2.5x3.5 screenshot crop (fitted well over the cap)", () => {
+    const w = 630;
+    const h = 880;
+    const data = new Uint8ClampedArray(w * h * 4);
+    for (let i = 0; i < w * h; i++) {
+      data[i * 4] = 236;
+      data[i * 4 + 1] = 230;
+      data[i * 4 + 2] = 220;
+      data[i * 4 + 3] = 255;
+    }
+    const pw = 500;
+    const ph = 250;
+    const ox = 65;
+    const oy = 70;
+    for (let y = 0; y < ph; y++) {
+      for (let x = 0; x < pw; x++) {
+        const o = ((oy + y) * w + (ox + x)) * 4;
+        data[o] = 40;
+        data[o + 1] = 44;
+        data[o + 2] = 50;
+      }
+    }
+    const buf = encodePng({ width: w, height: h, data });
+    const raster = decodeImage(buf);
+    expect(looksLikeCardStockBackground(raster)).toBe(true);
+    expect(aspectErrorPct(w, h)).toBeCloseTo(0.2273, 3);
+
+    const ok = inspectFront(buf);
+    expect(usesFrameQuad(ok, raster)).toBe(false);
+    expectQuadSource(ok, "fitted");
+    expect(ok.precheck.card_like.aspect_error_pct).toBeGreaterThan(22);
+    expect(ok.precheck.card_like.aspect_error_pct).not.toBeCloseTo(0.2273, 1);
+    expect(cardLikeFails(ok.precheck.card_like, CARD_LIKE)).toBe(true);
+    expect(precheckReason(ok)).toBe("precheck_not_card_like");
+  });
 });

@@ -82,7 +82,7 @@ const SEGMENT_LUMA_DELTA = 22;
  * thresholds. Uncalibrated TenCheck assumptions pending Grading Lead calibration:
  *   luma 160, texture stdev 15, match delta 22 (SEGMENT_LUMA_DELTA), 3 of 4
  *   corners, 4×4 patches (same geometry as backgroundLuma), 3 px outer band,
- *   fills-frame coverage 0.85 / largest-side margin 8%.
+ *   fills-frame coverage 0.85 / largest-side margin 8%, rescue slack 2 pp.
  * Light + low-texture corners that match a thin outer band are
  * indistinguishable from a T206-style border (or a cream desk of the same luma),
  * so a flood from the frame would eat the card edge. 16:9 screens stay blocked
@@ -110,6 +110,13 @@ const BG_CORNER_PATCH = 4;
  */
 const FRAME_FILL_COVERAGE_MIN = 0.85;
 const FRAME_FILL_MARGIN_PCT_MAX = 8;
+/**
+ * Uncalibrated rescue band; pending Grading Lead calibration. Rescue the frame
+ * path only when flood-fill ate cream stock and the fitted aspect is just over
+ * the cap (T206 on a cream desk is ~20.73). A 53% off-center print or a 27%
+ * screenshot crop must not be rescued.
+ */
+const FRAME_RESCUE_ASPECT_SLACK_PCT = 2;
 
 function retakeNum(id: string): number {
   const t = retakeRule(GRADE_RULES, id)?.threshold;
@@ -231,8 +238,7 @@ function backgroundCornerOrigins(w: number, h: number): Array<[number, number]> 
 
 function backgroundLuma(raster: Raster): number {
   const samples: number[] = [];
-  // Unclamped lumaAt: out-of-bounds reads are 0. Changing this would shift the
-  // flood-fill threshold, so stock detection clamps separately (see below).
+  // Same origins as stock detection; this walk is unclamped (OOB→0), detection clamps — harmless.
   for (const [x, y] of backgroundCornerOrigins(raster.width, raster.height)) {
     for (let dy = 0; dy < BG_CORNER_PATCH; dy++) {
       for (let dx = 0; dx < BG_CORNER_PATCH; dx++) {
@@ -901,9 +907,9 @@ function aabbOutline(box: { minX: number; minY: number; maxX: number; maxY: numb
 
 /**
  * Pick the image rectangle only when the card actually fills the frame (or when
- * flood-fill ate cream stock so the fitted outline fails the cap while the
- * photo rectangle would still pass). Never take the frame path when the frame
- * aspect would fail the cap and the fitted outline would pass.
+ * flood-fill ate cream stock so the fitted outline is just over the cap while
+ * the photo rectangle would still pass). Never take the frame path when the
+ * frame aspect would fail the cap and the fitted outline would pass.
  */
 export function chooseCardOutline(
   raster: Raster,
@@ -921,12 +927,20 @@ export function chooseCardOutline(
   }
 
   const stock = looksLikeCardStockBackground(raster);
+  const farOver = fittedAspect > cap + FRAME_RESCUE_ASPECT_SLACK_PCT;
+  // Don't pass a card-shaped photo of a non-card: fitted is far over the cap
+  // and the image rectangle would sneak under it (off-center print, screenshot crop).
+  // 16:9 screens still take the frame when the frame itself fails the cap.
+  if (stock && farOver && frameAspect <= cap) {
+    return { outline: fittedOutline, source: "fitted" };
+  }
   if (stock && bboxFillStats(box, raster).fills) {
     return { outline: frame, source: "frame" };
   }
-  // Cream stock was eaten (fitted over the cap) but the photo is still card-shaped
-  // — e.g. T206 on a matching cream desk with ~12% margin, which does not fill the frame.
-  if (stock && fittedAspect > cap && frameAspect <= cap) {
+  // Cream stock was eaten (fitted just over the cap) but the photo is still
+  // card-shaped — e.g. T206 on a matching cream desk with ~12% margin (~20.73).
+  // Slack is uncalibrated; pending Grading Lead calibration.
+  if (stock && fittedAspect > cap && !farOver && frameAspect <= cap) {
     return { outline: frame, source: "frame" };
   }
   return { outline: fittedOutline, source: "fitted" };
