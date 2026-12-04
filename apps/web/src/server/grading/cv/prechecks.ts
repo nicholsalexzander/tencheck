@@ -8,6 +8,7 @@ import {
   type PrecheckCardLike,
   type PrecheckHolderPlastic,
   type PrecheckScreenMoire,
+  type QuadSource,
 } from "@tencheck/shared";
 import type { Raster } from "./image";
 import {
@@ -33,6 +34,7 @@ export function measureFindingsPrecheck(input: {
   quadWidth: number | null;
   quadHeight: number | null;
   quadDetected: boolean;
+  quadSource?: QuadSource;
 }): FindingsPrecheck {
   const region = input.cardRegion ? rgbFromRaster(input.cardRegion) : null;
   const photo = input.source ? rgbFromRaster(input.source) : null;
@@ -42,6 +44,7 @@ export function measureFindingsPrecheck(input: {
     input.quadHeight,
     input.quadDetected,
   );
+  if (input.quadSource) card_like.quad_source = input.quadSource;
   const screen_moire: PrecheckScreenMoire = measureScreenMoire(region);
   const holder_plastic: PrecheckHolderPlastic = measureHolderPlastic(
     photo,

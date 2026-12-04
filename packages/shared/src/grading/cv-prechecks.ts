@@ -27,12 +27,18 @@ export const CV_PRECHECK_MUST_NOT_REJECT = [
 ] as const;
 export type CvPrecheckMustNotReject = (typeof CV_PRECHECK_MUST_NOT_REJECT)[number];
 
+/** Which outline produced card_like / photo quad metrics. Residual 0 is ambiguous without this. */
+export const quadSourceSchema = z.enum(["frame", "fitted"]);
+export type QuadSource = z.infer<typeof quadSourceSchema>;
+
 export const precheckCardLikeSchema = z
   .object({
     quad_detected: z.boolean(),
     aspect_error_pct: z.number(),
     print_energy: z.number(),
     colorfulness: z.number(),
+    /** Diagnostic: image rectangle vs flood-fill outline. Not a grade-rules input field. */
+    quad_source: quadSourceSchema.optional(),
   })
   .passthrough();
 export type PrecheckCardLike = z.infer<typeof precheckCardLikeSchema>;
@@ -271,13 +277,19 @@ export function combinePrechecks(blocks: FindingsPrecheck[]): FindingsPrecheck {
   const screens = blocks.map((b) => b.screen_moire);
   const holders = blocks.map((b) => b.holder_plastic);
   const worstHolder = holders.reduce((a, b) => (b.signal_count > a.signal_count ? b : a));
+  const sources = cards.map((c) => c.quad_source).filter((s): s is QuadSource => s === "frame" || s === "fitted");
+  const card_like: PrecheckCardLike = {
+    quad_detected: cards.every((c) => c.quad_detected),
+    aspect_error_pct: Math.max(...cards.map((c) => c.aspect_error_pct)),
+    print_energy: Math.min(...cards.map((c) => c.print_energy)),
+    colorfulness: Math.min(...cards.map((c) => c.colorfulness)),
+  };
+  if (sources.length) {
+    // Conservative: only "frame" when every face used the image rectangle.
+    card_like.quad_source = sources.every((s) => s === "frame") ? "frame" : "fitted";
+  }
   return {
-    card_like: {
-      quad_detected: cards.every((c) => c.quad_detected),
-      aspect_error_pct: Math.max(...cards.map((c) => c.aspect_error_pct)),
-      print_energy: Math.min(...cards.map((c) => c.print_energy)),
-      colorfulness: Math.min(...cards.map((c) => c.colorfulness)),
-    },
+    card_like,
     screen_moire: { grid_score: Math.max(...screens.map((s) => s.grid_score)) },
     holder_plastic: { ...worstHolder },
   };

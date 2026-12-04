@@ -8,6 +8,7 @@ import {
   inspectCardImage,
   looksLikeCardStockBackground,
   type CardVisionOk,
+  type QuadSource,
 } from "./card-vision";
 import { decodeImage, encodePng, type Raster } from "./image";
 import { physicalCardPng, syntheticCardPng } from "./synthetic";
@@ -34,6 +35,49 @@ function precheckReason(ok: CardVisionOk): string | null {
 function usesFrameQuad(ok: CardVisionOk, raster: Raster): boolean {
   const [tl, , br] = ok.quad.points;
   return (tl?.x ?? 99) <= 1 && (tl?.y ?? 99) <= 1 && (br?.x ?? 0) >= raster.width - 2 && (br?.y ?? 0) >= raster.height - 2;
+}
+
+function expectQuadSource(ok: CardVisionOk, source: QuadSource) {
+  expect(ok.quad.source).toBe(source);
+  expect(ok.photo.quad_source).toBe(source);
+  expect(ok.precheck.card_like.quad_source).toBe(source);
+}
+
+function placeCenteredOnCanvas(
+  src: Raster,
+  canvasW: number,
+  canvasH: number,
+  rgb: [number, number, number],
+  marginFrac = 0,
+): Buffer {
+  const m = Math.round(Math.min(canvasW, canvasH) * marginFrac);
+  const innerW = Math.max(1, canvasW - 2 * m);
+  const innerH = Math.max(1, canvasH - 2 * m);
+  const scale = Math.min(1, innerW / src.width, innerH / src.height);
+  const dw = Math.max(1, Math.round(src.width * scale));
+  const dh = Math.max(1, Math.round(src.height * scale));
+  const ox = Math.floor((canvasW - dw) / 2);
+  const oy = Math.floor((canvasH - dh) / 2);
+  const data = new Uint8ClampedArray(canvasW * canvasH * 4);
+  for (let i = 0; i < canvasW * canvasH; i++) {
+    data[i * 4] = rgb[0];
+    data[i * 4 + 1] = rgb[1];
+    data[i * 4 + 2] = rgb[2];
+    data[i * 4 + 3] = 255;
+  }
+  for (let y = 0; y < dh; y++) {
+    const sy = Math.min(src.height - 1, Math.floor((y * src.height) / dh));
+    for (let x = 0; x < dw; x++) {
+      const sx = Math.min(src.width - 1, Math.floor((x * src.width) / dw));
+      const di = ((oy + y) * canvasW + (ox + x)) * 4;
+      const si = (sy * src.width + sx) * 4;
+      data[di] = src.data[si] ?? 0;
+      data[di + 1] = src.data[si + 1] ?? 0;
+      data[di + 2] = src.data[si + 2] ?? 0;
+      data[di + 3] = 255;
+    }
+  }
+  return encodePng({ width: canvasW, height: canvasH, data });
 }
 
 function placeOnBackground(src: Raster, marginFrac: number, rgb: [number, number, number]): Buffer {
@@ -96,6 +140,8 @@ describe("card-stock background fallback (T206 / cream desk)", () => {
 
     const ok = inspectFront(BILLY);
     expect(usesFrameQuad(ok, raster)).toBe(true);
+    expectQuadSource(ok, "frame");
+    expect(ok.photo.frame_margin_pct).toBe(0);
     expect(ok.precheck.card_like.aspect_error_pct).toBeCloseTo(19.6094, 3);
     expect(ok.precheck.card_like.aspect_error_pct).toBeLessThanOrEqual(20);
     expect(cardLikeFails(ok.precheck.card_like, CARD_LIKE)).toBe(false);
@@ -110,6 +156,8 @@ describe("card-stock background fallback (T206 / cream desk)", () => {
 
     const ok = inspectFront(buf);
     expect(usesFrameQuad(ok, raster)).toBe(true);
+    expectQuadSource(ok, "frame");
+    expect(ok.photo.frame_margin_pct).toBe(0);
     expect(ok.precheck.card_like.aspect_error_pct).toBeCloseTo(12.3499, 3);
     expect(ok.precheck.card_like.aspect_error_pct).toBeLessThanOrEqual(20);
     expect(cardLikeFails(ok.precheck.card_like, CARD_LIKE)).toBe(false);
@@ -125,6 +173,7 @@ describe("card-stock background fallback (T206 / cream desk)", () => {
 
     const ok = inspectFront(buf);
     expect(usesFrameQuad(ok, raster)).toBe(false);
+    expectQuadSource(ok, "fitted");
     const [tl, , br] = ok.quad.points;
     expect(tl?.x).toBeCloseTo(margin, 0);
     expect(tl?.y).toBeCloseTo(margin, 0);
@@ -140,6 +189,7 @@ describe("card-stock background fallback (T206 / cream desk)", () => {
     const buf = physicalCardPng({ variant: "reject_holder" });
     expect(looksLikeCardStockBackground(decodeImage(buf))).toBe(false);
     const ok = inspectFront(buf);
+    expectQuadSource(ok, "fitted");
     expect(ok.precheck.holder_plastic.signal_count).toBeGreaterThanOrEqual(2);
     expect(ok.precheck.holder_plastic.rigid_outer_edge).toBe(true);
     expect(precheckReason(ok)).toBe("precheck_holder");
@@ -154,6 +204,7 @@ describe("card-stock background fallback (T206 / cream desk)", () => {
     const raster = decodeImage(buf);
     expect(raster.width / raster.height).toBeCloseTo(16 / 9, 5);
     const ok = inspectFront(buf);
+    expectQuadSource(ok, "frame");
     expect(ok.precheck.card_like.aspect_error_pct).toBeCloseTo(21.25, 2);
     expect(ok.precheck.card_like.aspect_error_pct).toBeGreaterThan(20);
     expect(cardLikeFails(ok.precheck.card_like, CARD_LIKE)).toBe(true);
@@ -168,7 +219,63 @@ describe("card-stock background fallback (T206 / cream desk)", () => {
 
     const ok = inspectFront(buf);
     expect(usesFrameQuad(ok, raster)).toBe(false);
+    expectQuadSource(ok, "fitted");
     expect(ok.precheck.card_like.aspect_error_pct).toBeLessThanOrEqual(20);
+    expect(precheckReason(ok)).toBeNull();
+  });
+
+  it("a modern 2.5x3.5 card on a cream desk in a 16:9 frame passes via the fitted quad", () => {
+    const cardH = 700;
+    const cardW = Math.round((cardH * 63.5) / 88.9);
+    const card = decodeImage(
+      syntheticCardPng({
+        width: cardW,
+        height: cardH,
+        margin: 0,
+        left: 40,
+        right: 36,
+        top: 38,
+        bottom: 34,
+      }),
+    );
+    const buf = placeCenteredOnCanvas(card, 1920, 1080, CREAM_DESK);
+    const raster = decodeImage(buf);
+    expect(raster.width).toBe(1920);
+    expect(raster.height).toBe(1080);
+    expect(raster.width / raster.height).toBeCloseTo(16 / 9, 5);
+    expect(aspectErrorPct(Math.min(raster.width, raster.height), Math.max(raster.width, raster.height))).toBeCloseTo(
+      21.25,
+      2,
+    );
+    expect(looksLikeCardStockBackground(raster)).toBe(true);
+
+    const ok = inspectFront(buf);
+    expect(usesFrameQuad(ok, raster)).toBe(false);
+    expectQuadSource(ok, "fitted");
+    expect(ok.precheck.card_like.aspect_error_pct).toBeLessThan(5);
+    expect(ok.precheck.card_like.aspect_error_pct).not.toBeCloseTo(21.25, 1);
+    expect(ok.precheck.card_like.aspect_error_pct).toBeLessThanOrEqual(20);
+    expect(ok.photo.frame_margin_pct).toBeGreaterThan(6);
+    expect(cardLikeFails(ok.precheck.card_like, CARD_LIKE)).toBe(false);
+    expect(precheckReason(ok)).toBeNull();
+  });
+
+  it("documents current behavior: T206 printout on a 2.5x3.5 cream sheet (~4% margin) passes card_like via the frame", () => {
+    // Coverage-gate may still allow a printout that fills a card-shaped sheet.
+    // is_trading_card (Gemini) has to catch printouts; this is not a cap change.
+    const src = decodeImage(BILLY);
+    const buf = placeCenteredOnCanvas(src, 630, 880, CREAM_DESK, 0.04);
+    const raster = decodeImage(buf);
+    expect(raster.width).toBe(630);
+    expect(raster.height).toBe(880);
+    expect(aspectErrorPct(630, 880)).toBeCloseTo(0.2273, 3);
+
+    const ok = inspectFront(buf);
+    expectQuadSource(ok, "frame");
+    expect(usesFrameQuad(ok, raster)).toBe(true);
+    expect(ok.precheck.card_like.aspect_error_pct).toBeCloseTo(0.2273, 3);
+    expect(ok.precheck.card_like.aspect_error_pct).toBeLessThanOrEqual(20);
+    expect(cardLikeFails(ok.precheck.card_like, CARD_LIKE)).toBe(false);
     expect(precheckReason(ok)).toBeNull();
   });
 });
