@@ -63,6 +63,12 @@ const ENCLOSING_WINDOW_MIN_RATIO = 0.45;
 const ENCLOSING_FULL_SUPPORT = 0.6;
 /** ...and an aspect error at least this many points better than the inner box. */
 const ENCLOSING_ASPECT_GAIN_PCT = 0.5;
+/** Weakest side step (0-255) an enclosing quad needs; texture lines in the background are far weaker. */
+const ENCLOSING_MIN_STEP = 30;
+/** An enclosing object must be clearly bigger than the located quad (not the same card edge twice). */
+const ENCLOSED_AREA_MIN = 1.08;
+/** Only an inner box this far off the card shape is walked out of (the photo aspect retake is 1.5%). */
+const ENCLOSING_MIN_INNER_ASPECT_PCT = 1.5;
 /** The inner box may poke out of the enclosing quad by a few percent (they share a side). */
 const ENCLOSING_CONTAIN_SCALE = 0.96;
 /** Walking out to an enclosing quad needs edges along 90% of every side (t 0.05-0.95). */
@@ -323,6 +329,11 @@ function sideSteadyChannel(em: EdgeMap, a: Pt, b: Pt, c: Pt): { step: number; ch
   return best;
 }
 
+function sideChannels(em: EdgeMap, a: Pt, b: Pt, c: Pt): Float32Array[] {
+  const st = sideSteadyChannel(em, a, b, c);
+  return st && st.chan !== em.luma ? [em.luma, st.chan] : [em.luma];
+}
+
 function sideSteady(em: EdgeMap, a: Pt, b: Pt, c: Pt): number | null {
   return sideSteadyChannel(em, a, b, c)?.step ?? null;
 }
@@ -347,9 +358,10 @@ export function extendedEnds(em: EdgeMap, q: Quad): number {
   let n = 0;
   for (let i = 0; i < 4; i++) {
     const a = q[i]!, b = q[(i + 1) % 4]!;
-    const chan = sideSteadyChannel(em, a, b, c)?.chan ?? em.luma;
-    if (endContinues(em, a, b, c, -0.22, -0.05, chan)) n++;
-    if (endContinues(em, a, b, c, 1.05, 1.22, chan)) n++;
+    // Luma as before, plus the channel that makes the side steady (a colour edge on a neutral card).
+    const chans = sideChannels(em, a, b, c);
+    if (chans.some((ch) => endContinues(em, a, b, c, -0.22, -0.05, ch))) n++;
+    if (chans.some((ch) => endContinues(em, a, b, c, 1.05, 1.22, ch))) n++;
   }
   return n;
 }
@@ -365,7 +377,8 @@ export function quadSupport(em: EdgeMap, q: Quad): SideSupport {
     const b = q[(i + 1) % 4]!;
     sides.push(supportAlong(em, a, b, SIDE_TRIM, 1 - SIDE_TRIM));
     const st = sideSteadyChannel(em, a, b, c);
-    if (continuesPastCorners(em, a, b, c, st?.chan ?? em.luma)) continued = true;
+    const chans = st && st.chan !== em.luma ? [em.luma, st.chan] : [em.luma];
+    if (chans.some((ch) => continuesPastCorners(em, a, b, c, ch))) continued = true;
     if (st == null) steady = false;
     else minStep = Math.min(minStep, st.step);
   }
@@ -658,17 +671,37 @@ function pick(em: EdgeMap, cands: Candidate[], maxAspectPct = ASPECT_SEARCH_MAX_
     // sides are edges over most of their length. A well-shaped inner quad (the card itself) is
     // never walked off, because nothing can beat its aspect by ENCLOSING_ASPECT_GAIN_PCT.
     const innerAspect = aspectErr(inner.quad);
+    if (innerAspect < ENCLOSING_MIN_INNER_ASPECT_PCT) break;
     const loose = scaleQuad(inner.quad, ENCLOSING_CONTAIN_SCALE);
     const enclosing = sorted
       .filter((c) => c !== inner && c.area > inner.area * 1.02 && containsQuad(c.quad, loose))
       .filter((c) => Math.sqrt(inner.area / c.area) >= ENCLOSING_WINDOW_MIN_RATIO)
       .filter((c) => aspectErr(c.quad) + ENCLOSING_ASPECT_GAIN_PCT <= innerAspect)
+      // Every side must be a real card/background step, not a grain line out in the background.
+      .filter((c) => c.support.minStep >= ENCLOSING_MIN_STEP)
       .filter((c) => fullLengthSupport(em, c.quad) >= ENCLOSING_FULL_SUPPORT)
       .sort((a, b) => b.area - a.area)[0];
     if (!enclosing) break;
     best = enclosing;
   }
   return expandSides(em, best, maxAspectPct);
+}
+
+/**
+ * Is `inner` a window inside a bigger quad whose sides are strong object edges end to end and
+ * stop at its corners? Such a quad is the real object (of any shape), so `inner` is not the card.
+ */
+function enclosedByObject(em: EdgeMap, all: Candidate[], inner: Candidate): boolean {
+  const loose = scaleQuad(inner.quad, ENCLOSING_CONTAIN_SCALE);
+  return all.some(
+    (c) =>
+      c.area > inner.area * ENCLOSED_AREA_MIN &&
+      Math.sqrt(inner.area / c.area) >= ENCLOSING_WINDOW_MIN_RATIO &&
+      c.support.minStep >= ENCLOSING_MIN_STEP &&
+      containsQuad(c.quad, loose) &&
+      fullLengthSupport(em, c.quad) >= ENCLOSING_FULL_SUPPORT &&
+      extendedEnds(em, c.quad) === 0,
+  );
 }
 
 /** Refine each side on the working raster: strongest gradient along the normal, least-squares line. */
@@ -821,6 +854,9 @@ export function locateCard(work: Raster, det = detectionEdges(work), opts: Locat
   let best = pick(det.em, cands, maxAspectPct);
   if (best && opts.cleanCorners && extendedEnds(det.em, best.quad) > 0) best = null;
   if (!best) return null;
+  // A window inside a bigger object with real edges (a text box or art box inside a card of
+  // another size, a print inside a printout) is never the card, even when it is card-shaped.
+  if (enclosedByObject(det.em, all, best)) return null;
   const coarse = best.quad.map((p) => ({ x: p.x / det.s, y: p.y / det.s })) as Quad;
   const refined = refine(work, coarse);
   // Refinement must not walk off the confirmed edges.

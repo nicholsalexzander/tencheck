@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { cvPrechecks, firstFailingReason } from "@tencheck/shared";
 import { locateCard, quadIoU } from "./card-locator";
 import { cardOnWood, fillRect, woodRaster } from "./card-locator.test.helpers";
+import type { Quad } from "./card-locator";
 import { inspectCardImage } from "./card-vision";
 import { decodeImage, encodePng } from "./image";
 import { syntheticCardPng } from "./synthetic";
@@ -54,5 +55,25 @@ describe("card locator", () => {
     }
     // If an outline is accepted it must be the visible part, which is not card-shaped: aspect retake.
     expect(result.photo.rectified_aspect_error_pct).toBeGreaterThan(1.5);
+  });
+  it("never takes a card-shaped window inside a bigger object of another size as the card", () => {
+    // A tall cream object (T206-like proportions, ~20% off the card aspect) on wood, with a
+    // card-shaped (63:88) dark print box inside it: the lower text box / art box failure.
+    const img = woodRaster();
+    fillRect(img, 590, 230, 1010, 960, [226, 214, 188]);
+    const inner: Quad = [
+      { x: 635, y: 270 },
+      { x: 965, y: 270 },
+      { x: 965, y: 731 },
+      { x: 635, y: 731 },
+    ];
+    fillRect(img, inner[0].x, inner[0].y, inner[2].x, inner[2].y, [40, 58, 108]);
+    fillRect(img, 680, 330, 920, 520, [180, 120, 70]);
+    const png = encodePng(img);
+    const located = locateCard(decodeImage(png));
+    if (located) expect(quadIoU(located.quad, inner)).toBeLessThan(0.8);
+    const result = inspectCardImage(png, "front");
+    if (result.ok) expect(quadIoU(result.quad.points, inner)).toBeLessThan(0.8);
+    else expect(result.photo.quad_detected).toBe(false);
   });
 });
