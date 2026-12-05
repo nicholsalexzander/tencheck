@@ -26,7 +26,7 @@ import {
 import { decodeImage, encodePng, lumaAt, toGray, type Raster } from "./image";
 import { failClosedPrecheck, measureFindingsPrecheck } from "./prechecks";
 import type { PrecheckFaceLog } from "../../scan-request-log";
-import { detectionEdges, locateCard, quadIoU, SAME_OBJECT_IOU, validateOutline } from "./card-locator";
+import { detectionEdges, locateCard, quadArea, quadIoU, SAME_OBJECT_IOU, validateOutline } from "./card-locator";
 
 export type { QuadSource };
 
@@ -144,6 +144,22 @@ function retakeNum(id: string): number {
  */
 export const CANONICAL_LONG_PX = 1600;
 const OCCLUSION_RESIDUAL_PX = 3;
+
+/**
+ * A located outline that no card-shaped blob agrees with must be this close to 63.5x88.9 mm.
+ * Engineer constant, pending Grading Lead calibration. Derivation: the grading aspect retake is
+ * 1.5% (retake_rules.aspect), so anything over that never grades anyway; 4% leaves room for mild
+ * perspective so such a card gets a specific retake, and stays below 4x6 photos (6.7%), 6x9 books
+ * (6.7%) and US letter (8.2%). The 20% card_like cap was far too loose here: an insert printout
+ * at 12.2% and a fitted-over-slack page at 17.6% were located as cards.
+ */
+const LOCATED_ASPECT_MAX_PCT = 4;
+/** A located quad agreeing with a card-shaped (<= card_like cap) blob may use the card_like cap (T206 is ~20%). */
+const LOCATED_AGREE_IOU = 0.9;
+/** A located quad replaces a whole-photo outline only when it is clearly smaller than the photo. */
+const FRAME_LOCATED_AREA_MAX = 0.8;
+/** A fitted outline this close to a photo edge is the photo edge, not a verified card edge. */
+const FRAME_TOUCH_MARGIN_PCT = 1;
 /** CV runs on at most this long edge; the warp samples the full-size upload. */
 export const WORK_LONG_PX = 1600;
 
@@ -1156,6 +1172,34 @@ function toSourceQuad(q: [Point, Point, Point, Point], toSource: number): [Point
   }) as [Point, Point, Point, Point];
 }
 
+/**
+ * Locator result that may be trusted for scoring, or null.
+ * - tight: a quad within LOCATED_ASPECT_MAX_PCT whose sides stop at its corners (not a window cut
+ *   from a bigger printed object). When the legacy outline is the photo edge it must also be
+ *   clearly smaller than the photo.
+ * - agree: a quad within the card_like cap that coincides with a card-shaped legacy blob.
+ */
+function locateConfident(
+  raster: Raster,
+  det: ReturnType<typeof detectionEdges>,
+  legacy: { outline: OutlineFit; source: QuadSource } | null,
+  ctx: { frameLike: boolean; legacyCardShaped: boolean; cap: number },
+): ReturnType<typeof locateCard> {
+  const imgArea = raster.width * raster.height;
+  const tight = locateCard(raster, det, { maxAspectPct: LOCATED_ASPECT_MAX_PCT, cleanCorners: true });
+  if (
+    tight &&
+    aspectErrorPct(tight.width, tight.height) <= LOCATED_ASPECT_MAX_PCT &&
+    !(ctx.frameLike && quadArea(tight.quad) > FRAME_LOCATED_AREA_MAX * imgArea)
+  ) {
+    return tight;
+  }
+  if (!legacy || ctx.frameLike || !ctx.legacyCardShaped) return null;
+  const wide = locateCard(raster, det);
+  if (!wide || aspectErrorPct(wide.width, wide.height) > ctx.cap) return null;
+  return quadIoU(wide.quad, legacy.outline.fittedQuad) >= LOCATED_AGREE_IOU ? wide : null;
+}
+
 function inspectCardImageUncached(buf: Buffer, face: "front" | "back"): CardVisionResult {
   const source = decodeImage(buf);
   // CV runs on a <=1600 px working copy; the rectified card is sampled from the full upload.
@@ -1173,25 +1217,32 @@ function inspectCardImageUncached(buf: Buffer, face: "front" | "back"): CardVisi
   // on the same object, the bite is still there: report occlusion instead of grading.
   let biteBlob: OutlineFit | null = null;
   let edgeSupportMin: number | null = null;
+  // The legacy outline is the photo rectangle, or a fitted blob that runs into the photo edge.
+  // Its sides are the photo's edges, which no edge check can verify: never confident.
+  let frameLike = false;
+  let legacyCardShaped = false;
   if (box) {
     const cardW = box.maxX - box.minX + 1;
     const cardH = box.maxY - box.minY + 1;
     const fittedOutline = fitCardOutline(raster, bg, SEGMENT_LUMA_DELTA, Math.max(cardW, cardH));
     chosen = chooseCardOutline(raster, fittedOutline, box);
     const legacyAspect = aspectErrorPct(chosen.outline.width, chosen.outline.height);
+    legacyCardShaped = legacyAspect <= cap;
     if (chosen.source === "frame") {
-      // PR #25: the card fills the photo. Trusted only when the photo itself is card-shaped.
-      confident = legacyAspect <= cap;
+      frameLike = true;
     } else {
       const check = validateOutline(det, chosen.outline.fittedQuad);
       edgeSupportMin = check.support.min;
-      confident = check.ok && legacyAspect <= cap;
-      if (!confident && legacyAspect <= cap && chosen.outline.residualPx > OCCLUSION_RESIDUAL_PX) biteBlob = chosen.outline;
+      const touchesFrame =
+        frameMarginPctFromQuad(chosen.outline.fittedQuad, raster.width, raster.height) < FRAME_TOUCH_MARGIN_PCT;
+      confident = check.ok && legacyCardShaped && !touchesFrame;
+      if (!confident && legacyCardShaped && touchesFrame) frameLike = true;
+      if (!confident && legacyCardShaped && chosen.outline.residualPx > OCCLUSION_RESIDUAL_PX) biteBlob = chosen.outline;
     }
   }
   if (!confident) {
-    const located = locateCard(raster, det);
-    if (located && aspectErrorPct(located.width, located.height) <= cap) {
+    const located = locateConfident(raster, det, chosen, { frameLike, legacyCardShaped, cap });
+    if (located) {
       const bitten = biteBlob != null && quadIoU(biteBlob.fittedQuad, located.quad) >= SAME_OBJECT_IOU;
       chosen = {
         outline: {
@@ -1203,17 +1254,17 @@ function inspectCardImageUncached(buf: Buffer, face: "front" | "back"): CardVisi
         source: "located",
       };
       confident = true;
+      frameLike = false;
       edgeSupportMin = located.support.min;
     }
   }
   if (!chosen) {
-    const precheck = failClosedPrecheck();
-    precheck.card_like.outline_confident = false;
+    // Nothing card-shaped and no edges: same fail-closed precheck as before (not card-like).
     return {
       ok: false,
       reason: reasonOf("quad", "Card outline must be found to rectify and measure."),
       photo: emptyPhoto(face, { card_long_side_px: Math.max(source.width, source.height) }),
-      precheck,
+      precheck: failClosedPrecheck(),
       diagnostics: { image_w: source.width, image_h: source.height, outline_confident: false, edge_support_min: null },
     };
   }
@@ -1272,7 +1323,10 @@ function inspectCardImageUncached(buf: Buffer, face: "front" | "back"): CardVisi
     quadDetected: true,
     quadSource,
   });
-  precheck.card_like.outline_confident = confident;
+  // The precheck still answers "is this a card-shaped printed object?" from the best outline we
+  // have (a 16:9 screen or a 12%-off printout stays not_card_like). A non-confident outline never
+  // grades: ok:false below stops findings and the Gemini call.
+  if (confident) precheck.card_like.outline_confident = true;
   const diagnostics = {
     image_w: source.width,
     image_h: source.height,
@@ -1280,7 +1334,8 @@ function inspectCardImageUncached(buf: Buffer, face: "front" | "back"): CardVisi
     edge_support_min: edgeSupportMin == null ? null : Math.round(edgeSupportMin * 100) / 100,
   };
   if (!confident) {
-    // Never measure or grade from an outline that image edges do not confirm.
+    // Never measure or grade from an outline that image edges do not confirm (this includes
+    // every whole-photo outline).
     return {
       ok: false,
       reason: reasonOf("quad", "Card outline must be found to rectify and measure."),

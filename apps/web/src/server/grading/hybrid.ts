@@ -70,14 +70,16 @@ export class HybridGradingProvider implements GradingProvider {
     });
     if (skipVision) return this.finish(input, cvFindings, 0, 0);
 
+    // No confirmed outline on either face (including every whole-photo outline): retake from the
+    // CV findings. Checked before the key so neither Gemini nor the demo stub can grade it.
+    if (!front.ok || !back || !back.ok) {
+      return this.finish(input, cvFindings, 0, 0);
+    }
+
     const key = this.opts.apiKey ?? process.env.GEMINI_API_KEY?.trim();
     if (!key) {
       if (isDemoStubAllowed()) return this.stub.grade(input);
       throw new GradingUnavailableError();
-    }
-
-    if (!front.ok || !back || !back.ok) {
-      return this.finish(input, cvFindings, 0, 0);
     }
 
     const base = findingsFromVision(front, back, input.cardCategory, precheck);

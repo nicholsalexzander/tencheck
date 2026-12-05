@@ -386,14 +386,51 @@ describe("HybridGradingProvider", () => {
       grader: "PSA",
     });
     expect(out.estimate.reshoot_required).toBe(true);
-    // No card edges anywhere: the specific "couldn't find all four edges" retake.
-    expect(out.estimate.retake_reasons).toEqual(["precheck_card_not_found"]);
+    // Nothing card-shaped anywhere: fail closed as not card-like (same as before PR #27).
+    expect(out.estimate.retake_reasons).toEqual(["precheck_not_card_like"]);
     expect(out.estimate.grade_range).toBeUndefined();
     expect(out.estimate.most_likely).toBeUndefined();
-    expect(out.estimate.photo_quality.summary).toBe(retakeUserMessage(["precheck_card_not_found"]));
-    expect(out.estimate.photo_quality.summary).toMatch(/four edges/);
+    expect(out.estimate.photo_quality.summary).toBe(retakeUserMessage(["precheck_not_card_like"]));
     expect(out.modelVersion).toBe(hybridModelVersion(HYBRID_PRECHECK_MODEL));
     expect(out.modelVersion).not.toContain(DEFAULT_GEMINI_MODEL);
+  });
+
+  it("never grades a whole-photo (frame) outline: no Gemini call, no stub, no numbers", async () => {
+    // Card fills the photo edge to edge: its sides are the photo's sides, which no edge check can verify.
+    const FULL = { width: CARD_W, height: CARD_H, margin: 0 };
+    const front = syntheticCardPng({ ...FULL, left: 50, right: 50 });
+    const back = syntheticCardPng({ ...FULL, face: "back", left: 50, right: 50 });
+    const cv = inspectCardImage(front, "front");
+    expect(cv.ok).toBe(false);
+    expect(cv.photo.quad_detected).toBe(false);
+    let calls = 0;
+    const provider = new HybridGradingProvider({
+      apiKey: "test-key",
+      transport: async () => {
+        calls += 1;
+        throw new Error("Gemini must not be called for a non-confident outline");
+      },
+    });
+    const out = await provider.grade({ front, back, cardCategory: "sports", cardName: "Frame", grader: "PSA" });
+    expect(calls).toBe(0);
+    expect(out.estimate.reshoot_required).toBe(true);
+    expect(out.estimate.grade_range).toBeUndefined();
+    expect(out.estimate.most_likely).toBeUndefined();
+    // Retake from CV findings only (no Gemini, so no identity confirmation either).
+    expect(out.estimate.retake_reasons?.length ?? 0).toBeGreaterThan(0);
+    expect(out.estimate.subgrades).toBeUndefined();
+
+    // Without a key the demo stub must not grade it either.
+    const prev = process.env.GEMINI_API_KEY;
+    delete process.env.GEMINI_API_KEY;
+    try {
+      const noKey = await new HybridGradingProvider().grade({ front, back, cardCategory: "sports", cardName: "Frame", grader: "PSA" });
+      expect(noKey.modelVersion).not.toBe(STUB_MODEL_VERSION);
+      expect(noKey.estimate.reshoot_required).toBe(true);
+      expect(noKey.estimate.grade_range).toBeUndefined();
+    } finally {
+      if (prev) process.env.GEMINI_API_KEY = prev;
+    }
   });
 
   it("logs the CV pre-check numbers and that Gemini was skipped", async () => {
@@ -416,7 +453,7 @@ describe("HybridGradingProvider", () => {
         logScanRequest(new Request("http://localhost/api/scans"), 200, Date.now());
       });
       const logged = JSON.parse(String(info.mock.calls.at(-1)?.[0]));
-      expect(logged.precheck.reason).toBe("precheck_card_not_found");
+      expect(logged.precheck.reason).toBe("precheck_not_card_like");
       expect(logged.precheck.skipped_vision).toBe(true);
       expect(logged.precheck.faces).toHaveLength(1);
       expect(logged.precheck.faces[0]).toMatchObject({ face: "front", ok: false, outline_confident: false });
@@ -784,10 +821,10 @@ describe("HybridGradingProvider", () => {
       for (const out of [fromHybrid, fromStub]) {
         expect(out.sampleGrade).toBe(false);
         expect(out.estimate.reshoot_required).toBe(true);
-        expect(out.estimate.retake_reasons).toEqual(["precheck_card_not_found"]);
+        expect(out.estimate.retake_reasons).toEqual(["precheck_not_card_like"]);
         expect(out.estimate.grade_range).toBeUndefined();
         expect(out.estimate.subgrades).toBeUndefined();
-        expect(out.estimate.photo_quality.summary).toBe(retakeUserMessage(["precheck_card_not_found"]));
+        expect(out.estimate.photo_quality.summary).toBe(retakeUserMessage(["precheck_not_card_like"]));
         expect(out.estimate.photo_quality.summary).not.toMatch(/PSA/i);
       }
     } finally {

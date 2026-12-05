@@ -307,6 +307,32 @@ function sideSteady(em: EdgeMap, a: Pt, b: Pt, c: Pt): number | null {
   return bad <= 1 ? Math.abs(m) : null;
 }
 
+/** Does the side a→b keep going past this end (t range) with the side's own light/dark step? */
+function endContinues(em: EdgeMap, a: Pt, b: Pt, c: Pt, t0: number, t1: number): boolean {
+  if (supportAlong(em, a, b, t0, t1) < CONTINUATION_SUPPORT) return false;
+  const side = stepAcross(em, a, b, SIDE_TRIM, 1 - SIDE_TRIM, c);
+  if (side == null || Math.abs(side) < 1) return true;
+  const ext = stepAcross(em, a, b, t0, t1, c);
+  return ext != null && Math.sign(ext) === Math.sign(side) && Math.abs(ext) >= CONTINUATION_STEP_RATIO * Math.abs(side);
+}
+
+/**
+ * Number of side ends (0-8) where the edge runs on past the corner with the same step. A loose
+ * card's corners are corners: its sides stop there. A card-shaped window cut out of a bigger
+ * printed object (a band of a poster, the art box of a printout) borrows the object's own sides,
+ * which keep going past the window's corners.
+ */
+export function extendedEnds(em: EdgeMap, q: Quad): number {
+  const c = { x: (q[0].x + q[1].x + q[2].x + q[3].x) / 4, y: (q[0].y + q[1].y + q[2].y + q[3].y) / 4 };
+  let n = 0;
+  for (let i = 0; i < 4; i++) {
+    const a = q[i]!, b = q[(i + 1) % 4]!;
+    if (endContinues(em, a, b, c, -0.22, -0.05)) n++;
+    if (endContinues(em, a, b, c, 1.05, 1.22)) n++;
+  }
+  return n;
+}
+
 export function quadSupport(em: EdgeMap, q: Quad): SideSupport {
   const sides: number[] = [];
   let continued = false;
@@ -551,7 +577,7 @@ function fullLengthSupport(em: EdgeMap, q: Quad): number {
  * strongest lines found were the print window (busy textures can crowd the card's own sides out
  * of the Hough peaks). The result must still pass the full support test.
  */
-function expandSides(em: EdgeMap, cand: Candidate): Candidate {
+function expandSides(em: EdgeMap, cand: Candidate, maxAspectPct = ASPECT_SEARCH_MAX_PCT): Candidate {
   let q = cand.quad.map((p) => ({ ...p })) as Quad;
   const c = { x: (q[0].x + q[1].x + q[2].x + q[3].x) / 4, y: (q[0].y + q[1].y + q[2].y + q[3].y) / 4 };
   for (let i = 0; i < 4; i++) {
@@ -577,11 +603,11 @@ function expandSides(em: EdgeMap, cand: Candidate): Candidate {
   }
   if (q.every((p, k) => p.x === cand.quad[k]!.x && p.y === cand.quad[k]!.y)) return cand;
   const support = quadSupport(em, q);
-  if (!supportOk(support) || aspectErr(q) > ASPECT_SEARCH_MAX_PCT) return cand;
+  if (!supportOk(support) || aspectErr(q) > maxAspectPct) return cand;
   return { quad: q, support, area: quadArea(q), score: cand.score };
 }
 
-function pick(em: EdgeMap, cands: Candidate[]): Candidate | null {
+function pick(em: EdgeMap, cands: Candidate[], maxAspectPct = ASPECT_SEARCH_MAX_PCT): Candidate | null {
   if (!cands.length) return null;
   const sorted = [...cands].sort((a, b) => b.score - a.score);
   let best = sorted[0]!;
@@ -597,7 +623,7 @@ function pick(em: EdgeMap, cands: Candidate[]): Candidate | null {
     if (!outer) break;
     best = outer;
   }
-  return expandSides(em, best);
+  return expandSides(em, best, maxAspectPct);
 }
 
 /** Refine each side on the working raster: strongest gradient along the normal, least-squares line. */
@@ -685,9 +711,36 @@ export function validateOutline(det: { em: EdgeMap; s: number }, quad: Quad): Ou
   return { ok: supportOk(support), support };
 }
 
+// Hough + quad search is the slow part; callers may locate twice (tight and wide aspect).
+const candidateCache = new WeakMap<EdgeMap, Candidate[]>();
+
+function cachedCandidates(em: EdgeMap): Candidate[] {
+  let c = candidateCache.get(em);
+  if (!c) {
+    c = candidates(em);
+    candidateCache.set(em, c);
+  }
+  return c;
+}
+
+export type LocateOptions = {
+  /**
+   * Only consider quads within this aspect error of 63.5x88.9 mm. Filtering before the pick lets
+   * the card itself win over a higher-scoring wrong quad (a texture line, a card plus its shadow).
+   */
+  maxAspectPct?: number;
+  /** Only consider quads whose sides stop at the corners (extendedEnds == 0). */
+  cleanCorners?: boolean;
+};
+
 /** Best confirmed card quad in working-raster coordinates, or null (caller must retake). */
-export function locateCard(work: Raster, det = detectionEdges(work)): LocatedCard | null {
-  const best = pick(det.em, candidates(det.em));
+export function locateCard(work: Raster, det = detectionEdges(work), opts: LocateOptions = {}): LocatedCard | null {
+  const maxAspectPct = Math.min(ASPECT_SEARCH_MAX_PCT, opts.maxAspectPct ?? ASPECT_SEARCH_MAX_PCT);
+  const all = cachedCandidates(det.em);
+  let cands = maxAspectPct < ASPECT_SEARCH_MAX_PCT ? all.filter((c) => aspectErr(c.quad) <= maxAspectPct) : all;
+  if (opts.cleanCorners) cands = cands.filter((c) => extendedEnds(det.em, c.quad) === 0);
+  let best = pick(det.em, cands, maxAspectPct);
+  if (best && opts.cleanCorners && extendedEnds(det.em, best.quad) > 0) best = null;
   if (!best) return null;
   const coarse = best.quad.map((p) => ({ x: p.x / det.s, y: p.y / det.s })) as Quad;
   const refined = refine(work, coarse);
