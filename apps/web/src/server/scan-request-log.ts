@@ -45,7 +45,33 @@ export type GeminiScanLog = {
   gemini_attempt_log?: GeminiAttemptLog[];
 };
 
-type ScanLogStore = { gemini?: GeminiScanLog };
+/** Card-vision numbers for one face. Measurements only: no pixels, no card text, no personal data. */
+export type PrecheckFaceLog = {
+  face: "front" | "back";
+  ok: boolean;
+  quad_source: string | null;
+  outline_confident: boolean | null;
+  edge_support_min: number | null;
+  aspect_error_pct: number | null;
+  print_energy: number | null;
+  colorfulness: number | null;
+  grid_score: number | null;
+  holder_plastic: Record<string, number | boolean> | null;
+  image_w: number | null;
+  image_h: number | null;
+  card_long_side_px: number | null;
+  frame_margin_pct: number | null;
+};
+
+export type PrecheckScanLog = {
+  /** First failing CV pre-check reason id, or null when every pre-check passed. */
+  reason: string | null;
+  /** True when the Gemini call was skipped because a CV pre-check failed. */
+  skipped_vision: boolean;
+  faces: PrecheckFaceLog[];
+};
+
+type ScanLogStore = { gemini?: GeminiScanLog; precheck?: PrecheckScanLog };
 
 const scanLogAls = new AsyncLocalStorage<ScanLogStore>();
 
@@ -170,6 +196,17 @@ export function recordGeminiAttempt(info: {
   store.gemini = next;
 }
 
+/** Keep the CV pre-check numbers for this request's log line. Never throws. */
+export function recordPrecheckLog(info: PrecheckScanLog): void {
+  const store = scanLogAls.getStore();
+  if (!store) return;
+  store.precheck = info;
+}
+
+export function precheckScanLogFromStore(): PrecheckScanLog | undefined {
+  return scanLogAls.getStore()?.precheck;
+}
+
 export function geminiScanLogFromStore(): GeminiScanLog | undefined {
   return scanLogAls.getStore()?.gemini;
 }
@@ -194,6 +231,7 @@ export function scanRequestLogLine(input: {
   geminiModel?: string;
   geminiAttempts?: number;
   geminiAttemptLog?: GeminiAttemptLog[];
+  precheck?: PrecheckScanLog;
 }): string {
   const payload: Record<string, unknown> = {
     event: "scans",
@@ -208,11 +246,13 @@ export function scanRequestLogLine(input: {
   if (input.geminiModel) payload.gemini_model = input.geminiModel;
   if (input.geminiAttempts != null) payload.gemini_attempts = input.geminiAttempts;
   if (input.geminiAttemptLog?.length) payload.gemini_attempt_log = input.geminiAttemptLog;
+  if (input.precheck) payload.precheck = input.precheck;
   return JSON.stringify(payload);
 }
 
 export function logScanRequest(request: Request, status: number, startedAt: number): void {
   const gemini = geminiScanLogFromStore();
+  const precheck = precheckScanLogFromStore();
   console.info(
     scanRequestLogLine({
       requestId: requestIdFrom(request),
@@ -225,6 +265,7 @@ export function logScanRequest(request: Request, status: number, startedAt: numb
       geminiModel: gemini?.gemini_model,
       geminiAttempts: gemini?.gemini_attempts,
       geminiAttemptLog: gemini?.gemini_attempt_log,
+      precheck,
     }),
   );
 }

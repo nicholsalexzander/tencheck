@@ -9,6 +9,7 @@ import { z } from "zod";
 
 export const CV_PRECHECK_REASON_IDS = [
   "precheck_not_card_like",
+  "precheck_card_not_found",
   "precheck_screen",
   "precheck_holder",
   "precheck_missing",
@@ -28,7 +29,7 @@ export const CV_PRECHECK_MUST_NOT_REJECT = [
 export type CvPrecheckMustNotReject = (typeof CV_PRECHECK_MUST_NOT_REJECT)[number];
 
 /** Which outline produced card_like / photo quad metrics. Residual 0 is ambiguous without this. */
-export const quadSourceSchema = z.enum(["frame", "fitted"]);
+export const quadSourceSchema = z.enum(["frame", "fitted", "located"]);
 export type QuadSource = z.infer<typeof quadSourceSchema>;
 
 export const precheckCardLikeSchema = z
@@ -39,6 +40,11 @@ export const precheckCardLikeSchema = z
     colorfulness: z.number(),
     /** Diagnostic: image rectangle vs flood-fill outline. Not a grade-rules input field. */
     quad_source: quadSourceSchema.optional(),
+    /**
+     * False when card-vision could not confirm the outline against image edges on
+     * all four sides. Missing counts as true (stored findings / goldens).
+     */
+    outline_confident: z.boolean().optional(),
   })
   .passthrough();
 export type PrecheckCardLike = z.infer<typeof precheckCardLikeSchema>;
@@ -196,8 +202,14 @@ function numField(m: Record<string, unknown>, key: string, fallback: number): nu
   return typeof v === "number" && Number.isFinite(v) ? v : fallback;
 }
 
+/** Only an explicit `outline_confident: false` is a shape failure. Port of card_like_shape_failed. */
+export function cardLikeShapeFailed(m: Record<string, unknown>): boolean {
+  return m.outline_confident === false;
+}
+
 export function cardLikeFails(m: Record<string, unknown>, check: CvPrecheckCheck): boolean {
   const t = isRecord(check.threshold) ? check.threshold : {};
+  if (cardLikeShapeFailed(m)) return true;
   if (!m.quad_detected) return true;
   if (numField(m, "aspect_error_pct", 999) > Number(t.aspect_error_pct_max ?? 20)) return true;
   if (numField(m, "print_energy", 0) < Number(t.print_energy_min ?? 1.5) && numField(m, "colorfulness", 0) < Number(t.colorfulness_min ?? 3.0)) {
@@ -243,7 +255,11 @@ export function firstFailingReason(precheck: unknown, rules: { cv_prechecks: CvP
     const block = precheck[cid];
     if (!isRecord(block)) return check.reason_id;
     const tester = TESTERS[cid];
-    if (tester?.(block, check)) return check.reason_id;
+    if (tester?.(block, check)) {
+      const shapeId = typeof check.shape_reason_id === "string" ? check.shape_reason_id : null;
+      if (cid === "card_like" && shapeId && cardLikeShapeFailed(block)) return shapeId;
+      return check.reason_id;
+    }
   }
   return null;
 }
@@ -258,6 +274,9 @@ export function cvPrecheckUserMessage(
       const msg = config.missing_block.user_message?.trim();
       if (msg) return msg;
     }
+    const shape = config.checks.find((c) => c.shape_reason_id === id);
+    const shapeMsg = typeof shape?.shape_user_message === "string" ? shape.shape_user_message.trim() : "";
+    if (shapeMsg) return shapeMsg;
     const check = config.checks.find((c) => c.reason_id === id || c.id === id);
     const msg = check?.user_message?.trim();
     if (msg) return msg;
@@ -286,8 +305,14 @@ export function combinePrechecks(blocks: FindingsPrecheck[]): FindingsPrecheck {
   };
   if (sources.length) {
     // Conservative: only "frame" when every face used the image rectangle.
-    card_like.quad_source = sources.every((s) => s === "frame") ? "frame" : "fitted";
+    card_like.quad_source = sources.every((s) => s === "frame")
+      ? "frame"
+      : sources.some((s) => s === "located")
+        ? "located"
+        : "fitted";
   }
+  const confidences = cards.map((c) => c.outline_confident).filter((v): v is boolean => typeof v === "boolean");
+  if (confidences.length) card_like.outline_confident = confidences.every(Boolean);
   return {
     card_like,
     screen_moire: { grid_score: Math.max(...screens.map((s) => s.grid_score)) },
