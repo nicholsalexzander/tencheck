@@ -23,15 +23,15 @@ import {
 } from "./image-downscale";
 
 describe("image downscale planning", () => {
-  it("shrinks a 12MP iPhone photo to 1600px long edge", () => {
+  it("shrinks a 12MP iPhone photo to the 2400px upload long edge", () => {
     const size = downscaleSize(4032, 3024);
-    expect(size).toEqual({ width: 1600, height: 1200, didScale: true });
+    expect(size).toEqual({ width: 2400, height: 1800, didScale: true });
     expect(Math.max(size.width, size.height)).toBe(SCAN_MAX_LONG_EDGE_PX);
   });
 
   it("shrinks a portrait capture by the long edge", () => {
     const size = downscaleSize(3024, 4032);
-    expect(size).toEqual({ width: 1200, height: 1600, didScale: true });
+    expect(size).toEqual({ width: 1800, height: 2400, didScale: true });
   });
 
   it("leaves an already-small photo alone", () => {
@@ -68,7 +68,7 @@ describe("payload-size guard", () => {
     expect(isUploadOverLimit(combined)).toBe(true);
   });
 
-  it("keeps two 1600px JPEG sides under the 3 MB multipart budget", () => {
+  it("keeps two 2400px JPEG sides under the 3 MB multipart budget", () => {
     const scaled = downscaleSize(4032, 3024);
     expect(scaled.width).toBe(SCAN_MAX_LONG_EDGE_PX);
     const each = estimateJpegBytes(scaled.width, scaled.height, SCAN_JPEG_QUALITY);

@@ -9,7 +9,7 @@ describe("on-device downscale", () => {
     expect(actions).toEqual([{ resize: { width: size.width } }]);
     expect(size.width).toBe(SCAN_MAX_LONG_EDGE_PX);
     expect(manipulatorActionsFor(1200, 900)).toEqual([]);
-    expect(manipulatorActionsFor(3024, 4032)).toEqual([{ resize: { height: 1600 } }]);
+    expect(manipulatorActionsFor(3024, 4032)).toEqual([{ resize: { height: SCAN_MAX_LONG_EDGE_PX } }]);
   });
 
   it("runs the manipulator with jpeg quality 0.72 and returns the compressed URI", async () => {
@@ -26,7 +26,7 @@ describe("on-device downscale", () => {
     expect(out.uri).toBe("file://camera-front-small.jpg");
     expect(calls[0]).toEqual({
       uri: "file://camera-front.jpg",
-      actions: [{ resize: { width: 1600 } }],
+      actions: [{ resize: { width: SCAN_MAX_LONG_EDGE_PX } }],
       opts: { compress: SCAN_JPEG_QUALITY, format: "jpeg", maxLongEdge: SCAN_MAX_LONG_EDGE_PX },
     });
   });
@@ -49,8 +49,8 @@ describe("on-device downscale", () => {
       format: "jpeg",
       maxLongEdge: SCAN_MAX_LONG_EDGE_PX,
     });
-    expect(manipulatorActionsFor(8064, 6048)).toEqual([{ resize: { width: 1600 } }]);
-    expect(manipulatorActionsFor(undefined, undefined)).toEqual([{ resize: { width: 1600 } }]);
+    expect(manipulatorActionsFor(8064, 6048)).toEqual([{ resize: { width: SCAN_MAX_LONG_EDGE_PX } }]);
+    expect(manipulatorActionsFor(undefined, undefined)).toEqual([{ resize: { width: SCAN_MAX_LONG_EDGE_PX } }]);
   });
 
   it("resolves SaveFormat from a default-export Metro interop module", () => {
@@ -98,5 +98,28 @@ describe("on-device downscale", () => {
       frontUri: "file://front.jpg.out",
       backUri: "file://back.jpg.out",
     });
+  });
+
+  it("when over the byte budget, lowers quality before shrinking, each step from the original", async () => {
+    const calls: { uri: string; opts: { compress: number; maxLongEdge?: number } }[] = [];
+    const sizes = [1_500_000, 1_300_000, 900_000];
+    let n = 0;
+    const out = await prepareScanPhoto("file://cam.jpg", {
+      width: 4032,
+      height: 3024,
+      sizeOf: async () => sizes[Math.min(n++, sizes.length - 1)] ?? null,
+      manipulate: async (uri, _actions, opts) => {
+        calls.push({ uri, opts });
+        return { uri: `file://step${calls.length}.jpg`, width: opts.maxLongEdge, height: 1 };
+      },
+    });
+    expect(calls.map((c) => [c.opts.maxLongEdge, c.opts.compress])).toEqual([
+      [SCAN_MAX_LONG_EDGE_PX, SCAN_JPEG_QUALITY],
+      [2400, 0.6],
+      [2000, 0.6],
+    ]);
+    expect(calls.slice(1).every((c) => c.uri === "file://cam.jpg")).toBe(true);
+    expect(out.uri).toBe("file://step3.jpg");
+    expect(out.bytes).toBe(900_000);
   });
 });

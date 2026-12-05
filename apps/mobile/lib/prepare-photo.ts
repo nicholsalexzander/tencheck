@@ -2,6 +2,7 @@ import {
   SCAN_JPEG_QUALITY,
   SCAN_MAX_BYTES_PER_IMAGE,
   SCAN_MAX_LONG_EDGE_PX,
+  SCAN_OVERSIZE_LADDER,
   downscaleSize,
 } from "@tencheck/shared";
 
@@ -153,16 +154,21 @@ export async function prepareScanPhoto(
   }
   let bytes = await sizeOf(result.uri);
   if (bytes != null && bytes > SCAN_MAX_BYTES_PER_IMAGE) {
-    const tighter = downscaleSize(result.width ?? 1280, result.height ?? 1280, 1280);
-    const again = await manipulate(
-      result.uri,
-      tighter.width >= tighter.height
-        ? [{ resize: { width: tighter.width } }]
-        : [{ resize: { height: tighter.height } }],
-      { compress: 0.55, format: "jpeg", maxLongEdge: 1280 },
-    );
-    bytes = await sizeOf(again.uri);
-    return { uri: again.uri, width: again.width, height: again.height, bytes };
+    // Lower quality before shrinking; each step starts from the original capture.
+    let last: { uri: string; width?: number; height?: number } = result;
+    for (const step of SCAN_OVERSIZE_LADDER) {
+      const tighter = downscaleSize(opts?.width ?? result.width ?? step.maxLongEdge, opts?.height ?? result.height ?? step.maxLongEdge, step.maxLongEdge);
+      last = await manipulate(
+        uri,
+        tighter.width >= tighter.height
+          ? [{ resize: { width: tighter.width } }]
+          : [{ resize: { height: tighter.height } }],
+        { compress: step.compress, format: "jpeg", maxLongEdge: step.maxLongEdge },
+      );
+      bytes = await sizeOf(last.uri);
+      if (bytes == null || bytes <= SCAN_MAX_BYTES_PER_IMAGE) break;
+    }
+    return { uri: last.uri, width: last.width, height: last.height, bytes };
   }
   return { uri: result.uri, width: result.width, height: result.height, bytes };
 }
