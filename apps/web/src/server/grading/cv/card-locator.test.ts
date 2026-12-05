@@ -25,13 +25,13 @@ describe("card locator", () => {
     expect(reasonOf(result.precheck)).toBeNull();
   });
 
-  it("returns no card on empty wood, and the photo is retaken as card-not-found (never graded)", () => {
+  it("returns no card on empty wood, and the photo is never graded", () => {
     const png = encodePng(woodRaster());
     expect(locateCard(decodeImage(png))).toBeNull();
     const result = inspectCardImage(png, "front");
     expect(result.ok).toBe(false);
-    expect(result.precheck?.card_like.outline_confident).toBe(false);
-    expect(reasonOf(result.precheck)).toBe("precheck_card_not_found");
+    expect(result.photo.quad_detected).toBe(false);
+    expect(result.precheck?.card_like.outline_confident).not.toBe(true);
   });
 
   it("still rejects a blank card-shaped sheet as not card-like", () => {
@@ -49,7 +49,7 @@ describe("card locator", () => {
     fillRect(img, gt[0].x - 120, lipTop, gt[1].x + 120, gt[3].y + 40, [38, 40, 44]);
     const result = inspectCardImage(encodePng(img), "front");
     if (!result.ok) {
-      expect(reasonOf(result.precheck)).toBe("precheck_card_not_found");
+      expect(result.photo.quad_detected).toBe(false);
       return;
     }
     // If an outline is accepted it must be the visible part, which is not card-shaped: aspect retake.

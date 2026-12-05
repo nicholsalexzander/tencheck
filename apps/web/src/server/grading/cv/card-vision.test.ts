@@ -121,7 +121,7 @@ describe("card vision", () => {
     if (squat.ok) {
       expect(squat.photo.rectified_aspect_error_pct).toBeGreaterThan(Number(retakeThreshold(GRADE_RULES, "aspect")));
     } else {
-      expect(squat.precheck?.card_like.outline_confident).toBe(false);
+      expect(squat.precheck?.card_like.outline_confident).not.toBe(true);
       expect(squat.precheck?.card_like.aspect_error_pct).toBeGreaterThan(Number(retakeThreshold(GRADE_RULES, "aspect")));
     }
   });

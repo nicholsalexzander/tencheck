@@ -2,7 +2,6 @@ import { z } from "zod";
 import rawRules from "./grade-rules.json";
 import {
   cvPrecheckUserMessage,
-  isCvPrecheckReason,
   parseCvPrechecks,
   type CvPrechecks,
 } from "./cv-prechecks";
@@ -321,7 +320,7 @@ export function cvPrechecks(rules: GradeRulesFile = GRADE_RULES): CvPrechecks {
   return parseCvPrechecks(rules.cv_prechecks);
 }
 
-/** Copy for a retake: CV pre-check and not_a_card use JSON user_message; other retakes keep the fallback. */
+/** Copy for a retake: CV pre-check, not_a_card, then the first retake rule with a JSON user_message; else the fallback. */
 export function retakeUserMessage(
   reasons: readonly string[] | undefined,
   rules: GradeRulesFile = GRADE_RULES,
@@ -333,12 +332,10 @@ export function retakeUserMessage(
     const msg = notACardUserMessage(rules);
     if (msg) return msg;
   }
-  if (reasons?.some((id) => isCvPrecheckReason(id))) {
-    const fromRules = reasons
-      .map((id) => retakeRule(rules, id)?.user_message)
-      .find((m) => m && m.trim());
-    if (fromRules) return fromRules;
-  }
+  // First reason (engine order) whose rule carries plain-language copy, e.g. resolution:
+  // "Move closer so the card fills most of the frame".
+  const fromRules = reasons?.map((id) => retakeRule(rules, id)?.user_message).find((m) => m && m.trim());
+  if (fromRules) return fromRules;
   return fallback;
 }
 
