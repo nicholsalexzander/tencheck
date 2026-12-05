@@ -255,25 +255,27 @@
     },
     {
       "id": "resolution",
-      "condition": "card_long_side_px < threshold",
+      "condition": "round(card_long_side_px) < threshold (rounded half up to whole pixels; sub-pixel measurement noise)",
       "threshold": 1200,
       "reason": "About 13.5 px/mm on an 88.9 mm card (was 1600 / 18 px/mm). Lowered so a card filling about half the frame still passes; the app now uploads 2400 px and the server measures the card from the full upload. Below this corner fraying is not reliably resolvable (rubric v0 section 6).",
       "status": "assumption",
       "interpretation": true,
       "source_url": "tencheck:design-assumption",
-      "checked_date": "2026-12-01",
-      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."
+      "checked_date": "2026-12-05",
+      "notes": "TenCheck engineer assumption, pending Grading Lead calibration on real photos. Derivation: 1200 px is a card at about 50% of a 2400 px upload (the new upload size), i.e. 13.5 px/mm; native_density = 1200 / 88.9 = 13.498, floored to 13.49 so the two rules agree at exactly 1200 px. Eval sample: PR #27 eval-results.md, 66 items (39 gradeable cards; synthetic composites of real card scans on wood, cloth and plain surfaces, at 1600 and 2400 px). Not fitted to that set: the six small-card items (card 35-50% of the frame) still retake under 1200 px.",
+      "user_message": "The card is too small in the photo. Move closer so the card fills most of the frame, with a little space around all four edges."
     },
     {
       "id": "native_density",
       "condition": "native_px_per_mm < threshold in any corner/edge crop (no upscaling)",
-      "threshold": 13.5,
-      "reason": "Zoomed crops must be native pixels (was 18; 1200 px / 88.9 mm = 13.5).",
+      "threshold": 13.49,
+      "reason": "Zoomed crops must be native pixels (was 18). 1200 px / 88.9 mm = 13.498 px/mm, so the floor is 13.49: 13.5 would reject a card of exactly 1200 px that passes resolution.",
       "status": "assumption",
       "interpretation": true,
       "source_url": "tencheck:design-assumption",
-      "checked_date": "2026-12-01",
-      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."
+      "checked_date": "2026-12-05",
+      "notes": "TenCheck engineer assumption, pending Grading Lead calibration on real photos. Derivation: 1200 px is a card at about 50% of a 2400 px upload (the new upload size), i.e. 13.5 px/mm; native_density = 1200 / 88.9 = 13.498, floored to 13.49 so the two rules agree at exactly 1200 px. Eval sample: PR #27 eval-results.md, 66 items (39 gradeable cards; synthetic composites of real card scans on wood, cloth and plain surfaces, at 1600 and 2400 px). Not fitted to that set: the six small-card items (card 35-50% of the frame) still retake under 1200 px.",
+      "user_message": "The card is too small in the photo. Move closer so the card fills most of the frame, with a little space around all four edges."
     },
     {
       "id": "blur_global",
@@ -328,7 +330,8 @@
       "interpretation": true,
       "source_url": "tencheck:design-assumption",
       "checked_date": "2026-12-01",
-      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."
+      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold).",
+      "user_message": "We couldn't find all four edges of the card. Lay it flat on a plain surface that contrasts with its border, with a little space around all four edges."
     },
     {
       "id": "skew",
@@ -361,7 +364,8 @@
       "interpretation": true,
       "source_url": "tencheck:design-assumption",
       "checked_date": "2026-12-01",
-      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."
+      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold).",
+      "user_message": "Part of the card's edge is at the edge of the photo. Leave a little space around all four edges."
     },
     {
       "id": "occlusion",

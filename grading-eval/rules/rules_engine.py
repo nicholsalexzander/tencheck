@@ -2,7 +2,7 @@
 """Reference rules engine. Reads ONLY grade-rules.json + a findings dict and returns a grade.
 The language model never chooses a grade; this function does, deterministically.
 TenCheck Engineer may port this to TypeScript; test_grade_rules.py pins its behaviour."""
-import copy, json, os
+import copy, json, math, os
 from rules_precheck import first_failing_reason
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -227,7 +227,8 @@ class Engine:
         if fl.get("holder_present"): out.append("holder")
         if fl.get("multiple_cards_or_slab"): out.append("multi")
         for p in imgs.values():
-            if p["card_long_side_px"] < R["resolution"]: out.append("resolution")
+            # Round half up to whole pixels first (same as JS Math.round): a true 1200 px card measures 1199.6-1199.99.
+            if math.floor(p["card_long_side_px"] + 0.5) < R["resolution"]: out.append("resolution")
             if p["native_px_per_mm"] < R["native_density"]: out.append("native_density")
             if p["blur_laplacian_var"] < R["blur_global"]: out.append("blur_global")
             if p["corner_blur_laplacian_var_min"] < R["blur_corner"]: out.append("blur_corner")

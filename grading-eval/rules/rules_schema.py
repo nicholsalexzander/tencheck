@@ -88,8 +88,8 @@ _R = [
     ("missing_face", "front or back image missing", None, "Back centering and reverse stains are graded by all three companies."),
     ("holder", "flags.holder_present == true", True, "Sleeve/toploader hides edge wear and adds false scratches."),
     ("multi", "flags.multiple_cards_or_slab == true", True, "One raw card per photo; slabs are out of domain."),
-    ("resolution", "card_long_side_px < threshold", 1200, "About 13.5 px/mm on an 88.9 mm card (was 1600 / 18 px/mm). Lowered so a card filling about half the frame still passes; the app now uploads 2400 px and the server measures the card from the full upload. Below this corner fraying is not reliably resolvable (rubric v0 section 6)."),
-    ("native_density", "native_px_per_mm < threshold in any corner/edge crop (no upscaling)", 13.5, "Zoomed crops must be native pixels (was 18; 1200 px / 88.9 mm = 13.5)."),
+    ("resolution", "round(card_long_side_px) < threshold (rounded half up to whole pixels; sub-pixel measurement noise)", 1200, "About 13.5 px/mm on an 88.9 mm card (was 1600 / 18 px/mm). Lowered so a card filling about half the frame still passes; the app now uploads 2400 px and the server measures the card from the full upload. Below this corner fraying is not reliably resolvable (rubric v0 section 6)."),
+    ("native_density", "native_px_per_mm < threshold in any corner/edge crop (no upscaling)", 13.49, "Zoomed crops must be native pixels (was 18). 1200 px / 88.9 mm = 13.498 px/mm, so the floor is 13.49: 13.5 would reject a card of exactly 1200 px that passes resolution."),
     ("blur_global", "blur_laplacian_var < threshold (gray, rectified card resized to 1600 px long side)", 100, "Common OpenCV sharpness cutoff; tune on labeled photos."),
     ("blur_corner", "corner_blur_laplacian_var_min < threshold", 60, "Every corner crop must be sharp."),
     ("glare_global", "glare_fraction > threshold (pixels with HSV V>=250 and S<=25 inside the card quad)", 0.01, "Glare hides scratches and print lines."),
@@ -106,6 +106,28 @@ _R = [
     ("missing_finding", "fewer than 4 corners or 4 edges, any centering axis null (unless design_borderless is true at confidence >= 0.90), surface_scan_confidence missing, or flags.alteration_suspected missing; for a grader whose steps limit diamond cut (CGC and SGC), cut missing", None, "Never fill a gap with a guess. Borderless/full-art cards with a confirmed design_borderless flag skip the centering-axis requirement instead of retaking."),
     ("range_too_wide", "for the chosen grader, high - low > threshold", 1.0, "If uncertainty still spans more than one whole grade, ask for a better photo instead of reporting a guess."),
 ]
+# Plain-language retake copy for photo-quality reasons the user can fix in one step.
+_PHOTO_USER_MESSAGES = {
+    "resolution": "The card is too small in the photo. Move closer so the card fills most of the frame, "
+                  "with a little space around all four edges.",
+    "native_density": "The card is too small in the photo. Move closer so the card fills most of the frame, "
+                      "with a little space around all four edges.",
+    "quad": "We couldn't find all four edges of the card. Lay it flat on a plain surface that contrasts "
+            "with its border, with a little space around all four edges.",
+    "framing": "Part of the card's edge is at the edge of the photo. Leave a little space around all four edges.",
+}
+
+# 2026-12-05 (PR #27, Grading Lead review of 0f264a4e): resolution and native_density lowered.
+_RESOLUTION_DATE = "2026-12-05"
+_RESOLUTION_NOTE = (
+    "TenCheck engineer assumption, pending Grading Lead calibration on real photos. Derivation: "
+    "1200 px is a card at about 50% of a 2400 px upload (the new upload size), i.e. 13.5 px/mm; "
+    "native_density = 1200 / 88.9 = 13.498, floored to 13.49 so the two rules agree at exactly 1200 px. "
+    "Eval sample: PR #27 eval-results.md, 66 items (39 gradeable cards; synthetic composites of real "
+    "card scans on wood, cloth and plain surfaces, at 1600 and 2400 px). Not fitted to that set: the "
+    "six small-card items (card 35-50% of the frame) still retake under 1200 px."
+)
+
 RETAKE = []
 for rid, cond, thr, reason in _R:
     if rid == "not_a_card":
@@ -115,6 +137,9 @@ for rid, cond, thr, reason in _R:
             "value true and confidence >= 0.80 may grade. Calibrate on labeled photos "
             "(loose cards vs screens, printouts, proxies, other objects, and cards in holders)."
         )
+    elif rid in ("resolution", "native_density"):
+        date = _RESOLUTION_DATE
+        note = _RESOLUTION_NOTE
     else:
         date = D1
         note = "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."
@@ -122,6 +147,8 @@ for rid, cond, thr, reason in _R:
     r.update(prov("assumption", TENCHECK, date, None, note))
     if rid == "not_a_card":
         r["user_message"] = _NOT_A_CARD_USER_MESSAGE
+    elif rid in _PHOTO_USER_MESSAGES:
+        r["user_message"] = _PHOTO_USER_MESSAGES[rid]
     RETAKE.append(r)
 
 ALGORITHM = {
