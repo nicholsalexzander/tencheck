@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_GEMINI_FALLBACK_MODEL,
   DEFAULT_GEMINI_MODEL,
@@ -24,6 +24,7 @@ import {
 import { inspectCardImage } from "./cv/card-vision";
 import { physicalCardPng, syntheticCardPng } from "./cv/synthetic";
 import { EXPECTED_CROP_IDS, type GeminiTransport } from "./gemini";
+import { logScanRequest, withScanLogContext } from "../scan-request-log";
 
 const CARD_MM = { w: 63.5, h: 88.9 };
 const CARD_H = 1760;
@@ -393,6 +394,36 @@ describe("HybridGradingProvider", () => {
     expect(out.estimate.photo_quality.summary).toMatch(/four edges/);
     expect(out.modelVersion).toBe(hybridModelVersion(HYBRID_PRECHECK_MODEL));
     expect(out.modelVersion).not.toContain(DEFAULT_GEMINI_MODEL);
+  });
+
+  it("logs the CV pre-check numbers and that Gemini was skipped", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    try {
+      await withScanLogContext(async () => {
+        const provider = new HybridGradingProvider({
+          apiKey: "test-key",
+          transport: async () => {
+            throw new Error("Gemini must not be called when CV rejects the photo");
+          },
+        });
+        await provider.grade({
+          front: syntheticCardPng({ empty: true }),
+          back: null,
+          cardCategory: "sports",
+          cardName: "Empty frame log",
+          grader: "PSA",
+        });
+        logScanRequest(new Request("http://localhost/api/scans"), 200, Date.now());
+      });
+      const logged = JSON.parse(String(info.mock.calls.at(-1)?.[0]));
+      expect(logged.precheck.reason).toBe("precheck_card_not_found");
+      expect(logged.precheck.skipped_vision).toBe(true);
+      expect(logged.precheck.faces).toHaveLength(1);
+      expect(logged.precheck.faces[0]).toMatchObject({ face: "front", ok: false, outline_confident: false });
+      expect(typeof logged.precheck.faces[0].image_w).toBe("number");
+    } finally {
+      info.mockRestore();
+    }
   });
 
   it("retakes when the back photo is missing without inventing a grade", async () => {

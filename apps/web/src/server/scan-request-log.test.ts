@@ -6,6 +6,8 @@ import {
   GEMINI_LOG_MESSAGE_MAX,
   geminiUsageFromResponse,
   logScanRequest,
+  recordPrecheckLog,
+  type PrecheckScanLog,
   requestIdFrom,
   sanitizeGeminiLogText,
   scanRequestLogLine,
@@ -574,5 +576,57 @@ describe("gemini usageMetadata on scans log", () => {
     });
     expectPrivateScanLog(line);
     info.mockRestore();
+  });
+});
+
+describe("precheck numbers on scans log", () => {
+  const sample: PrecheckScanLog = {
+    reason: "precheck_card_not_found",
+    skipped_vision: true,
+    faces: [
+      {
+        face: "front",
+        ok: false,
+        quad_source: "fitted",
+        outline_confident: false,
+        edge_support_min: 0.31,
+        aspect_error_pct: 21.25,
+        print_energy: 9.8,
+        colorfulness: 22.1,
+        grid_score: 0.02,
+        holder_plastic: { rigid_outer_edge: false },
+        image_w: 1600,
+        image_h: 1200,
+        card_long_side_px: 1600,
+        frame_margin_pct: 0,
+      },
+    ],
+  };
+
+  it("adds the precheck block to the JSON line only when recorded", () => {
+    const without = JSON.parse(scanRequestLogLine({ requestId: "r", status: 200, durationMs: 1, appVersion: null }));
+    expect(without.precheck).toBeUndefined();
+    const line = scanRequestLogLine({ requestId: "r", status: 200, durationMs: 1, appVersion: null, precheck: sample });
+    expect(JSON.parse(line).precheck).toEqual(sample);
+    expect(line).not.toMatch(/AIza|png|base64/i);
+  });
+
+  it("logScanRequest prints the precheck recorded inside the request context", () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    try {
+      withScanLogContext(() => {
+        recordPrecheckLog(sample);
+        logScanRequest(new Request("http://localhost/api/scans"), 200, Date.now());
+      });
+      const logged = JSON.parse(String(info.mock.calls.at(-1)?.[0]));
+      expect(logged.precheck.reason).toBe("precheck_card_not_found");
+      expect(logged.precheck.faces[0].outline_confident).toBe(false);
+    } finally {
+      info.mockRestore();
+    }
+  });
+
+  it("recordPrecheckLog is a no-op outside a request context", () => {
+    expect(() => recordPrecheckLog(sample)).not.toThrow();
   });
 });
