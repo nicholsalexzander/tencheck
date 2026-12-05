@@ -915,6 +915,32 @@ def monotonic_warnings():
     return w
 
 
+
+class ResolutionFloor(unittest.TestCase):
+    """Grading Lead probe: a true 1200 px card measures 1199.6-1199.99 px / 13.494-13.498 px/mm."""
+
+    def reasons(self, long_px, density):
+        f = clean()
+        for p in f["photo_quality"]:
+            p["card_long_side_px"] = long_px
+            p["native_px_per_mm"] = density
+        return [r for r in E.retake_reasons(f) if r in ("resolution", "native_density")]
+
+    def test_true_1200_px_card_passes(self):
+        self.assertEqual(self.reasons(1199.6, 13.494), [])
+        self.assertEqual(self.reasons(1199.99, 13.498), [])
+
+    def test_clearly_under_still_retakes(self):
+        self.assertEqual(self.reasons(1199.4, 13.4916), ["resolution"])
+        self.assertCountEqual(self.reasons(1100, 1100 / 88.9), ["resolution", "native_density"])
+
+    def test_thresholds_and_copy(self):
+        r = {x["id"]: x for x in RULES["retake_rules"]}
+        self.assertEqual(r["resolution"]["threshold"], 1200)
+        self.assertEqual(r["native_density"]["threshold"], 13.49)
+        self.assertEqual(r["resolution"]["checked_date"], "2026-12-05")
+        self.assertIn("Move closer so the card fills most of the frame", r["resolution"]["user_message"])
+
 if __name__ == "__main__":
     for line in monotonic_warnings():
         print("WARN monotonic:", line)

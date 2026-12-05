@@ -1321,8 +1321,37 @@ describe("passingPhoto helper", () => {
     expect(p.max_corner_angle_dev_deg).toBeLessThanOrEqual(8);
     expect(p.rectified_aspect_error_pct).toBeLessThanOrEqual(1.5);
     expect(p.frame_margin_pct).toBeGreaterThanOrEqual(2);
-    expect(p.native_px_per_mm).toBeGreaterThanOrEqual(13.5);
+    expect(p.native_px_per_mm).toBeGreaterThanOrEqual(13.49);
     expect(p.quad_fit_residual_px).toBeLessThanOrEqual(2);
     expect(p.occlusion).toBe(false);
+  });
+});
+
+describe("resolution floor at a 2400 px upload (Grading Lead probe: a true 1200 px card measures 1199.6-1199.99)", () => {
+  const withCard = (long: number, density: number): GradeFindings => {
+    const photo = (face: "front" | "back") => ({ ...passingPhoto(face), card_long_side_px: long, native_px_per_mm: density });
+    return defaultFindings({ photo_quality: [photo("front"), photo("back")] });
+  };
+  const resReasons = (f: GradeFindings) =>
+    RULES_ENGINE.retakeReasons(f).filter((r) => r === "resolution" || r === "native_density");
+
+  it("passes a card measured at 1199.6 px / 13.494 px/mm", () => {
+    expect(resReasons(withCard(1199.6, 13.494))).toEqual([]);
+    expect(resReasons(withCard(1199.99, 13.498))).toEqual([]);
+  });
+
+  it("still retakes a card clearly under 1200 px, with the move-closer copy", () => {
+    expect(resReasons(withCard(1199.4, 13.4916))).toEqual(["resolution"]);
+    const f = withCard(1100, 1100 / 88.9);
+    const result = evaluateFindings(f, GRADE_RULES, [], "PSA");
+    const est = estimateFromEngine({ findings: f, result, grader: "PSA", cardName: "Small", cardCategory: "sports" });
+    expect(est.retake_reasons).toEqual(expect.arrayContaining(["resolution", "native_density"]));
+    expect(est.photo_quality.summary).toMatch(/Move closer so the card fills most of the frame/);
+  });
+
+  it("keeps the real thresholds (1200 px, 13.49 px/mm)", () => {
+    const r = (id: string) => GRADE_RULES.retake_rules.find((x) => x.id === id)?.threshold;
+    expect(r("resolution")).toBe(1200);
+    expect(r("native_density")).toBe(13.49);
   });
 });
