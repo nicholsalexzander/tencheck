@@ -39,6 +39,8 @@ export const SIDE_SUPPORT_MIN = 0.5;
 /** A side whose samples stray more than this far from its line over >= OCCLUDED_FRAC of its span is occluded. */
 export const OCCLUDED_DEV_PX = 3;
 export const OCCLUDED_FRAC = 0.2;
+/** Second refinement pass: search this far either side of the first-pass line. */
+const REFINE_NEAR_PX = 2;
 export const MEAN_SUPPORT_MIN = 0.65;
 /** An edge that keeps going past both corners means the side is something else's edge (a stand lip). */
 const CONTINUATION_SUPPORT = 0.6;
@@ -52,6 +54,17 @@ const STEADY_MIN_STEP = 6;
 const STEADY_SEG_RATIO = 0.3;
 /** Nested quads: an inner quad this large relative to the outer one is the card's own print window. */
 const NESTED_WINDOW_RATIO = 0.78;
+/**
+ * An inner box down to this linear size of an enclosing card-shaped quad (a Pokémon text box is
+ * about 0.5 of the card) may be walked out of, when the enclosing quad is a better card shape.
+ */
+const ENCLOSING_WINDOW_MIN_RATIO = 0.45;
+/** ...with edges along at least this much of every side (holo foil breaks a border edge up)... */
+const ENCLOSING_FULL_SUPPORT = 0.6;
+/** ...and an aspect error at least this many points better than the inner box. */
+const ENCLOSING_ASPECT_GAIN_PCT = 0.5;
+/** The inner box may poke out of the enclosing quad by a few percent (they share a side). */
+const ENCLOSING_CONTAIN_SCALE = 0.96;
 /** Walking out to an enclosing quad needs edges along 90% of every side (t 0.05-0.95). */
 const WALK_FULL_SUPPORT = 0.9;
 const FULL_T0 = 0.05;
@@ -267,13 +280,13 @@ function stepAcross(em: EdgeMap, a: Pt, b: Pt, t0: number, t1: number, c: Pt, ch
  * card. Coincidental texture (a wood-grain line lining up with the card's top) has edges there
  * but not the card's step, so it is not a continuation.
  */
-function continuesPastCorners(em: EdgeMap, a: Pt, b: Pt, c: Pt): boolean {
+function continuesPastCorners(em: EdgeMap, a: Pt, b: Pt, c: Pt, chan = em.luma): boolean {
   if (supportAlong(em, a, b, -0.22, -0.05) < CONTINUATION_SUPPORT) return false;
   if (supportAlong(em, a, b, 1.05, 1.22) < CONTINUATION_SUPPORT) return false;
-  const side = stepAcross(em, a, b, SIDE_TRIM, 1 - SIDE_TRIM, c);
+  const side = stepAcross(em, a, b, SIDE_TRIM, 1 - SIDE_TRIM, c, chan);
   if (side == null || Math.abs(side) < 1) return true;
   for (const [t0, t1] of [[-0.22, -0.05], [1.05, 1.22]] as const) {
-    const ext = stepAcross(em, a, b, t0, t1, c);
+    const ext = stepAcross(em, a, b, t0, t1, c, chan);
     if (ext == null || Math.sign(ext) !== Math.sign(side) || Math.abs(ext) < CONTINUATION_STEP_RATIO * Math.abs(side)) {
       return false;
     }
@@ -283,36 +296,43 @@ function continuesPastCorners(em: EdgeMap, a: Pt, b: Pt, c: Pt): boolean {
 
 /**
  * A real card side separates card from background along its whole length, so the step across it
- * keeps one sign everywhere (on the channel where it is strongest). A line that only lines up with
- * texture (wood grain, cloth weave) flips sign or fades along its length.
+ * keeps one sign everywhere on at least one channel. A line that only lines up with texture (wood
+ * grain, cloth weave) flips sign or fades along its length on every channel.
+ *
+ * Each channel is tested on its own: a two-tone card edge (a white border that turns black near a
+ * corner, on brown wood) flips sign on luma but not on the colour channels, because the card is
+ * neutral and the wood is not. Returns the steady channel with the largest step, or null.
  */
-function sideSteady(em: EdgeMap, a: Pt, b: Pt, c: Pt): number | null {
-  let best: { mean: number; segs: number[] } | null = null;
+function sideSteadyChannel(em: EdgeMap, a: Pt, b: Pt, c: Pt): { step: number; chan: Float32Array } | null {
+  let best: { step: number; chan: Float32Array } | null = null;
   for (const chan of em.chans) {
     const mean = stepAcross(em, a, b, SIDE_TRIM, 1 - SIDE_TRIM, c, chan);
     if (mean == null) return null;
-    if (best && Math.abs(mean) <= Math.abs(best.mean)) continue;
-    const segs: number[] = [];
+    if (Math.abs(mean) < STEADY_MIN_STEP) continue;
+    if (best && Math.abs(mean) <= best.step) continue;
+    let bad = 0;
     for (let k = 0; k < STEADY_SEGMENTS; k++) {
       const t0 = SIDE_TRIM + ((1 - 2 * SIDE_TRIM) * k) / STEADY_SEGMENTS;
       const t1 = SIDE_TRIM + ((1 - 2 * SIDE_TRIM) * (k + 1)) / STEADY_SEGMENTS;
-      segs.push(stepAcross(em, a, b, t0, t1, c, chan) ?? 0);
+      const v = stepAcross(em, a, b, t0, t1, c, chan) ?? 0;
+      if (Math.sign(v) !== Math.sign(mean) || Math.abs(v) < STEADY_SEG_RATIO * Math.abs(mean)) bad++;
     }
-    best = { mean, segs };
+    // Allow one weak or flipped segment (glare, a shadow, a thumb) per side.
+    if (bad <= 1) best = { step: Math.abs(mean), chan };
   }
-  if (!best || Math.abs(best.mean) < STEADY_MIN_STEP) return null;
-  const m = best.mean;
-  // Allow one weak or flipped segment (glare, a shadow, a thumb) per side.
-  const bad = best.segs.filter((v) => Math.sign(v) !== Math.sign(m) || Math.abs(v) < STEADY_SEG_RATIO * Math.abs(m)).length;
-  return bad <= 1 ? Math.abs(m) : null;
+  return best;
+}
+
+function sideSteady(em: EdgeMap, a: Pt, b: Pt, c: Pt): number | null {
+  return sideSteadyChannel(em, a, b, c)?.step ?? null;
 }
 
 /** Does the side a→b keep going past this end (t range) with the side's own light/dark step? */
-function endContinues(em: EdgeMap, a: Pt, b: Pt, c: Pt, t0: number, t1: number): boolean {
+function endContinues(em: EdgeMap, a: Pt, b: Pt, c: Pt, t0: number, t1: number, chan = em.luma): boolean {
   if (supportAlong(em, a, b, t0, t1) < CONTINUATION_SUPPORT) return false;
-  const side = stepAcross(em, a, b, SIDE_TRIM, 1 - SIDE_TRIM, c);
+  const side = stepAcross(em, a, b, SIDE_TRIM, 1 - SIDE_TRIM, c, chan);
   if (side == null || Math.abs(side) < 1) return true;
-  const ext = stepAcross(em, a, b, t0, t1, c);
+  const ext = stepAcross(em, a, b, t0, t1, c, chan);
   return ext != null && Math.sign(ext) === Math.sign(side) && Math.abs(ext) >= CONTINUATION_STEP_RATIO * Math.abs(side);
 }
 
@@ -327,8 +347,9 @@ export function extendedEnds(em: EdgeMap, q: Quad): number {
   let n = 0;
   for (let i = 0; i < 4; i++) {
     const a = q[i]!, b = q[(i + 1) % 4]!;
-    if (endContinues(em, a, b, c, -0.22, -0.05)) n++;
-    if (endContinues(em, a, b, c, 1.05, 1.22)) n++;
+    const chan = sideSteadyChannel(em, a, b, c)?.chan ?? em.luma;
+    if (endContinues(em, a, b, c, -0.22, -0.05, chan)) n++;
+    if (endContinues(em, a, b, c, 1.05, 1.22, chan)) n++;
   }
   return n;
 }
@@ -343,10 +364,10 @@ export function quadSupport(em: EdgeMap, q: Quad): SideSupport {
     const a = q[i]!;
     const b = q[(i + 1) % 4]!;
     sides.push(supportAlong(em, a, b, SIDE_TRIM, 1 - SIDE_TRIM));
-    if (continuesPastCorners(em, a, b, c)) continued = true;
-    const step = sideSteady(em, a, b, c);
-    if (step == null) steady = false;
-    else minStep = Math.min(minStep, step);
+    const st = sideSteadyChannel(em, a, b, c);
+    if (continuesPastCorners(em, a, b, c, st?.chan ?? em.luma)) continued = true;
+    if (st == null) steady = false;
+    else minStep = Math.min(minStep, st.step);
   }
   const min = Math.min(...sides);
   const mean = sides.reduce((s, v) => s + v, 0) / 4;
@@ -494,6 +515,12 @@ function pointInQuad(p: Pt, q: Quad): boolean {
   return true;
 }
 
+function scaleQuad(q: Quad, k: number): Quad {
+  const cx = (q[0].x + q[1].x + q[2].x + q[3].x) / 4;
+  const cy = (q[0].y + q[1].y + q[2].y + q[3].y) / 4;
+  return q.map((p) => ({ x: cx + (p.x - cx) * k, y: cy + (p.y - cy) * k })) as Quad;
+}
+
 /** Containment with a 2 px allowance, so quads that share a side (same Hough line) still nest. */
 function containsQuad(outer: Quad, inner: Quad): boolean {
   const cx = (inner[0].x + inner[1].x + inner[2].x + inner[3].x) / 4;
@@ -613,15 +640,33 @@ function pick(em: EdgeMap, cands: Candidate[], maxAspectPct = ASPECT_SEARCH_MAX_
   let best = sorted[0]!;
   // A bordered card's print window is a card-shaped quad inside the card: walk out to the card edge.
   for (let guard = 0; guard < 8; guard++) {
-    const outer = sorted
-      .filter((c) => c !== best && c.area > best.area * 1.02 && containsQuad(c.quad, best.quad))
-      .filter((c) => Math.sqrt(best.area / c.area) >= NESTED_WINDOW_RATIO)
-      // Step out one ring at a time, and only onto a quad whose sides are edges end to end:
-      // a texture line that happens to frame the card has gaps where it crosses the background.
+    const inner = best;
+    // Step out one ring at a time, and only onto a quad whose sides are edges end to end:
+    // a texture line that happens to frame the card has gaps where it crosses the background.
+    const ring = sorted
+      .filter((c) => c !== inner && c.area > inner.area * 1.02 && containsQuad(c.quad, inner.quad))
+      .filter((c) => Math.sqrt(inner.area / c.area) >= NESTED_WINDOW_RATIO)
       .filter((c) => fullLengthSupport(em, c.quad) >= WALK_FULL_SUPPORT)
       .sort((a, b) => a.area - b.area)[0];
-    if (!outer) break;
-    best = outer;
+    if (ring) {
+      best = ring;
+      continue;
+    }
+    // A smaller box inside the card that is a poor card shape (a text box sharing the card's
+    // bottom edge, or the print window inside a holo border whose edge breaks up in the foil):
+    // take the outermost card-shaped quad around it that is a clearly better card shape and whose
+    // sides are edges over most of their length. A well-shaped inner quad (the card itself) is
+    // never walked off, because nothing can beat its aspect by ENCLOSING_ASPECT_GAIN_PCT.
+    const innerAspect = aspectErr(inner.quad);
+    const loose = scaleQuad(inner.quad, ENCLOSING_CONTAIN_SCALE);
+    const enclosing = sorted
+      .filter((c) => c !== inner && c.area > inner.area * 1.02 && containsQuad(c.quad, loose))
+      .filter((c) => Math.sqrt(inner.area / c.area) >= ENCLOSING_WINDOW_MIN_RATIO)
+      .filter((c) => aspectErr(c.quad) + ENCLOSING_ASPECT_GAIN_PCT <= innerAspect)
+      .filter((c) => fullLengthSupport(em, c.quad) >= ENCLOSING_FULL_SUPPORT)
+      .sort((a, b) => b.area - a.area)[0];
+    if (!enclosing) break;
+    best = enclosing;
   }
   return expandSides(em, best, maxAspectPct);
 }
@@ -639,6 +684,16 @@ function refine(work: Raster, q: Quad): { quad: Quad; residualPx: number } {
   const residuals: number[] = [];
   const allDev: number[] = [];
   let maxGap = 0;
+  const strongestAlong = (px: number, py: number, nx: number, ny: number, o0: number, o1: number) => {
+    let bestO = o0, bestG = -1;
+    for (let o = o0; o <= o1; o++) {
+      const p1 = lum(px + nx * (o - 1), py + ny * (o - 1));
+      const p2 = lum(px + nx * (o + 1), py + ny * (o + 1));
+      const g = Math.abs(p1[0] - p2[0]) + Math.abs(p1[1] - p2[1]) + Math.abs(p1[2] - p2[2]);
+      if (g > bestG) { bestG = g; bestO = o; }
+    }
+    return bestO;
+  };
   for (let s = 0; s < 4; s++) {
     const a = q[s]!, b = q[(s + 1) % 4]!;
     const vx = b.x - a.x, vy = b.y - a.y;
@@ -649,25 +704,37 @@ function refine(work: Raster, q: Quad): { quad: Quad; residualPx: number } {
     for (let k = 0; k <= n; k++) {
       const t = SIDE_TRIM + ((1 - 2 * SIDE_TRIM) * k) / n;
       const px = a.x + vx * t, py = a.y + vy * t;
-      let bestO = 0, bestG = -1;
-      for (let o = -search; o <= search; o++) {
-        const p1 = lum(px + nx * (o - 1), py + ny * (o - 1));
-        const p2 = lum(px + nx * (o + 1), py + ny * (o + 1));
-        const g = Math.abs(p1[0] - p2[0]) + Math.abs(p1[1] - p2[1]) + Math.abs(p1[2] - p2[2]);
-        if (g > bestG) { bestG = g; bestO = o; }
-      }
-      pts.push({ x: px + nx * bestO, y: py + ny * bestO });
+      const o = strongestAlong(px, py, nx, ny, -search, search);
+      pts.push({ x: px + nx * o, y: py + ny * o });
     }
     let line = fitLine(pts);
     // one robust pass: drop the worst 25% and refit
     const dist = (p: Pt) => Math.abs(line.dx * (p.y - line.y) - line.dy * (p.x - line.x));
-    const keep = [...pts].sort((p1, p2) => dist(p1) - dist(p2)).slice(0, Math.max(8, Math.round(pts.length * 0.75)));
-    line = fitLine(keep);
-    for (const p of keep) residuals.push(dist(p));
+    line = fitLine([...pts].sort((p1, p2) => dist(p1) - dist(p2)).slice(0, Math.max(8, Math.round(pts.length * 0.75))));
     const devs = pts.map((p) => Math.min(search, dist(p)));
     allDev.push(...devs);
-    maxGap = Math.max(maxGap, devs.filter((d) => d > OCCLUDED_DEV_PX).length / devs.length);
-    lines.push(line);
+    // A bite (a thumb, a stand clip) pulls the strongest edge off the line over one stretch of the
+    // side. Busy print or holo foil next to the edge pulls single samples off here and there.
+    maxGap = Math.max(maxGap, longestRun(devs.map((d) => d > OCCLUDED_DEV_PX)) / devs.length);
+    // Second pass: the card edge itself, searched only close to the first line, so a stronger
+    // print or foil edge a few pixels inside the card does not count against a straight side.
+    const near: Pt[] = [];
+    for (let k = 0; k <= n; k++) {
+      const t = SIDE_TRIM + ((1 - 2 * SIDE_TRIM) * k) / n;
+      const px = a.x + vx * t, py = a.y + vy * t;
+      // Offset along the side normal at which this sample crosses the first-pass line.
+      const mx = -line.dy, my = line.dx;
+      const nm = nx * mx + ny * my;
+      const c = Math.abs(nm) < 1e-6 ? 0 : Math.round(-((px - line.x) * mx + (py - line.y) * my) / nm);
+      const o = strongestAlong(px, py, nx, ny, c - REFINE_NEAR_PX, c + REFINE_NEAR_PX);
+      near.push({ x: px + nx * o, y: py + ny * o });
+    }
+    let line2 = fitLine(near);
+    const dist2 = (p: Pt) => Math.abs(line2.dx * (p.y - line2.y) - line2.dy * (p.x - line2.x));
+    const keep2 = [...near].sort((p1, p2) => dist2(p1) - dist2(p2)).slice(0, Math.max(8, Math.round(near.length * 0.75)));
+    line2 = fitLine(keep2);
+    for (const p of keep2) residuals.push(dist2(p));
+    lines.push(line2);
   }
   const corners: Pt[] = [];
   for (let i = 0; i < 4; i++) {
@@ -681,6 +748,18 @@ function refine(work: Raster, q: Quad): { quad: Quad; residualPx: number } {
   // Straight sides report the robust fit; a side with a bite reports the full residual so occlusion fires.
   const rms = maxGap >= OCCLUDED_FRAC ? rmsOf(allDev) : rmsOf(residuals);
   return { quad: orderQuad(corners), residualPx: Math.round(rms * 100) / 100 };
+}
+
+/** Longest run of true values, bridging single false samples inside a run. */
+function longestRun(flags: boolean[]): number {
+  let best = 0, run = 0, miss = 0;
+  for (const f of flags) {
+    if (f) { run += 1 + miss; miss = 0; }
+    else if (run > 0 && miss === 0) miss = 1;
+    else { run = 0; miss = 0; }
+    best = Math.max(best, run);
+  }
+  return best;
 }
 
 function fitLine(pts: Pt[]): { x: number; y: number; dx: number; dy: number } {
