@@ -68,11 +68,23 @@ CARD_LIKE = {
     },
     "direction": "fail_if",
     "fail_if": (
-        "quad_detected is false OR aspect_error_pct > 20.0 OR "
+        "outline_confident is false (reason shape_reason_id) OR quad_detected is false OR aspect_error_pct > 20.0 OR "
         "(print_energy < 1.5 AND colorfulness < 3.0). Comparisons are strict on the maxima "
         "(equal to 20.0 still passes) so the boundary leans toward letting the photo through."
     ),
     "user_message": "This doesn't look like a trading card. Please photograph one real card on a plain background.",
+    "shape_reason_id": "precheck_card_not_found",
+    "shape_user_message": (
+        "We couldn't find all four edges of the card. Take it out of any stand, sleeve or holder, "
+        "lay it flat on a plain background, and keep the whole card in the frame."
+    ),
+    "shape_fail_if": (
+        "outline_confident is false: card-vision could not confirm a card outline with image edges on "
+        "all four sides (or an edge runs on past the card's corners, e.g. the lip of a stand covering "
+        "part of the card). The photo is retaken with shape_user_message, never reported as 'not a "
+        "trading card' and never graded, because every measurement would come from a wrong outline. "
+        "A missing outline_confident field counts as true so stored findings and goldens are unchanged."
+    ),
     "overlap": (
         "The card size 63.5 x 88.9 mm is shared with retake_rules.aspect. The tight photo-quality "
         "thresholds retake_rules.aspect (1.5% after the fitted quad) and retake_rules.quad "
@@ -310,7 +322,7 @@ CV_PRECHECKS = {
         "producer": "opencv / card-vision only; the language model never fills this block",
         "required_for_grade": True,
         "fields": {
-            "card_like": ["quad_detected", "aspect_error_pct", "print_energy", "colorfulness"],
+            "card_like": ["quad_detected", "aspect_error_pct", "print_energy", "colorfulness", "outline_confident"],
             "screen_moire": ["grid_score"],
             "holder_plastic": [
                 "rigid_outer_edge",
@@ -347,8 +359,15 @@ def _checks_by_id(section):
     return {c["id"]: c for c in section["checks"]}
 
 
+def card_like_shape_failed(m):
+    """outline_confident is optional; only an explicit False is a shape failure."""
+    return m.get("outline_confident") is False
+
+
 def card_like_fails(m, check):
     t = check["threshold"]
+    if card_like_shape_failed(m):
+        return True
     if not m.get("quad_detected"):
         return True
     if float(m.get("aspect_error_pct", 999)) > t["aspect_error_pct_max"]:
@@ -397,5 +416,7 @@ def first_failing_reason(precheck, rules):
         if not isinstance(block, dict):
             return check["reason_id"]
         if _TESTERS[cid](block, check):
+            if cid == "card_like" and card_like_shape_failed(block) and check.get("shape_reason_id"):
+                return check["shape_reason_id"]
             return check["reason_id"]
     return None

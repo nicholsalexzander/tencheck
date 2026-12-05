@@ -2,7 +2,7 @@
 """Validator + golden tests for grade-rules.json.  Run: python3 test_grade_rules.py -v"""
 import copy, json, os, re, unittest
 from rules_engine import Engine, load
-from rules_precheck import PASSING_PRECHECK
+from rules_precheck import PASSING_PRECHECK, first_failing_reason
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RULES = load()
@@ -501,6 +501,30 @@ class CvPrecheck(unittest.TestCase):
         for k in ("front_lr", "front_tb", "back_lr", "back_tb"):
             f["centering"][k] = {"value": None, "confidence": 0, "uncertainty_points": 99}
         self._assert_only(f, "precheck_not_card_like")
+
+    def test_card_not_found_when_outline_not_confident(self):
+        f = clean()
+        # Numbers would pass card_like, but the outline is not confirmed: shape retake, never graded.
+        f["precheck"]["card_like"] = {
+            "quad_detected": True, "aspect_error_pct": 3.0, "print_energy": 9.0, "colorfulness": 20.0,
+            "outline_confident": False,
+        }
+        f["is_trading_card"] = {"value": False, "confidence": 0.99}
+        self._assert_only(f, "precheck_card_not_found")
+
+    def test_outline_confident_true_or_missing_keeps_old_result(self):
+        f = clean()
+        f["precheck"]["card_like"]["outline_confident"] = True
+        self.assertIsNone(first_failing_reason(f["precheck"], RULES))
+        self.assertNotEqual(G("psa", copy.deepcopy(f))["status"], "retake")
+        del f["precheck"]["card_like"]["outline_confident"]
+        self.assertIsNone(first_failing_reason(f["precheck"], RULES))
+
+    def test_shape_message_is_specific(self):
+        card_like = [c for c in RULES["cv_prechecks"]["checks"] if c["id"] == "card_like"][0]
+        self.assertEqual(card_like["shape_reason_id"], "precheck_card_not_found")
+        self.assertIn("stand", card_like["shape_user_message"])
+        self.assertNotIn("doesn't look like a trading card", card_like["shape_user_message"])
 
     def test_screen_moire_fail_is_only_reason(self):
         f = clean()
