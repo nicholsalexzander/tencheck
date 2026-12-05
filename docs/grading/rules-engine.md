@@ -27,7 +27,7 @@ The engine loads the JSON through a Zod schema (`packages/shared/src/grading/gra
 - Only **centering** limits are `status: published`. Every corner, edge, and surface limit is `status: assumption` with `interpretation: true` and the grader's own wording kept as `basis_quote`. The engine surfaces that in `limiting_factors`.
 - Below 9, SGC uses PSA defect limits as stand-ins (`proxy_of`). The known quirk where SGC 9 is stricter than 9.5 on corners is preserved, with the warning in the rules file.
 - The **0.80** confidence floor per finding is confirmed (`retake_rules.finding_confidence`). Findings between 0.80 and 0.89 are accepted but widen the predicted range by one severity each way (`algorithm.range.certain_confidence` = 0.90). If the range then spans more than one grade (`range_too_wide` threshold 1.0), the engine returns **retake**.
-- Photo checks in `retake_rules` apply. OpenCV reads the thresholds from the file: card long side ≥ 1600 px, blur Laplacian ≥ 100 overall and ≥ 60 per corner, glare fraction &lt; 1% with none on a corner or border, plus quad / skew / aspect / framing / native density.
+- Photo checks in `retake_rules` apply. OpenCV reads the thresholds from the file: card long side ≥ 1200 px, blur Laplacian ≥ 100 overall and ≥ 60 per corner, glare fraction &lt; 1% with none on a corner or border, plus quad / skew / aspect / framing / native density.
 - A suspected alteration returns **`cannot_grade`**, not a grade.
 - The engine never fills a missing finding. Missing front or back is `missing_face` → retake. The product envelope still never predicts a 10 without a back photo.
 
@@ -39,8 +39,8 @@ Centering axes are `front_lr`, `front_tb`, `back_lr`, `back_tb`. Each value is t
 
 | id | Threshold | Status | Reason (short) |
 | --- | --- | --- | --- |
-| `resolution` | 1600 px long side | assumption | Corner fraying not resolvable below ~18 px/mm |
-| `native_density` | 18 px/mm | assumption | No upscaling a soft original |
+| `resolution` | 1200 px long side | assumption | About 13.5 px/mm (was 1600 / 18 px/mm); the app uploads 2400 px and the card is measured from the full upload. Pending Grading Lead calibration on real photos |
+| `native_density` | 13.49 px/mm | assumption | No upscaling a soft original; 1200 / 88.9 = 13.498, floored so both rules agree at exactly 1200 px |
 | `blur_global` | 100 Laplacian variance | assumption | Photo too blurry |
 | `blur_corner` | 60 | assumption | Every corner crop must be sharp |
 | `glare_global` | 0.01 | assumption | Glare hides scratches |
@@ -112,7 +112,7 @@ Actual `prompt_tokens`, `completion_tokens`, and `cost_usd` are stored on the sc
 
 OpenCV algorithms (variance of Laplacian, AABB + covariance skew, homography warp, border walk for centering, saturated-blob glare with HSV V≥250 and S≤25) are implemented in TypeScript under `apps/web/src/server/grading/cv/`. `@techstark/opencv-js` was not used: the wasm build is ~8MB, needs a DOM/canvas shim in Node, and fights the Next.js bundler. Names and pipeline match OpenCV so a later swap is localized to that folder.
 
-**Every photo threshold is read from `retake_rules` by id.** Canonical warp long side is `resolution` (1600). CV does not early-return a retake for blur/glare/skew; it records `photo_quality` metrics and the engine decides.
+**Every photo threshold is read from `retake_rules` by id.** The canonical warp long side is a fixed 1600 px (`CANONICAL_LONG_PX`), not the `resolution` threshold (1200). CV does not early-return a retake for blur/glare/skew; it records `photo_quality` metrics and the engine decides.
 
 Quad residual is measured against the detected card's **straight edge segments**, excluding a standard 1/8" (3.175 mm) rounded-corner arc at each corner. Fitting to the axis-aligned bounding box would score a clean rounded card at ~5.7 px RMS at 1600 px long side and trip the 2 px `quad` / occlusion retake on every real photo.
 
@@ -127,7 +127,7 @@ Every `status: "assumption"` row in the JSON still needs a source or a labeled-s
 3. SGC back centering (`back_max` is null except 10 PRI).
 4. CGC TCG centering (sports/non-sports sentences applied to TCG).
 5. The 0.80 finding-confidence floor and 0.80–0.89 range-widen behaviour.
-6. Photo floors: 1600 px, blur 100 / 60, glare 1% + none on corner/border, skew 8°, aspect 1.5%, framing 2%, native 18 px/mm.
+6. Photo floors: 1200 px, blur 100 / 60, glare 1% + none on corner/border, skew 8°, aspect 1.5%, framing 2%, native 13.49 px/mm.
 7. `range_too_wide` of one whole grade.
 8. Missing-face retake (both faces required) vs the older “cap high at 8” stub behaviour.
 9. Half-grade defect bars (PSA/SGC rule mode vs CGC explicit steps).
