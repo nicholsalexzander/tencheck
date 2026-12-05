@@ -296,7 +296,7 @@ export function combinePrechecks(blocks: FindingsPrecheck[]): FindingsPrecheck {
   const screens = blocks.map((b) => b.screen_moire);
   const holders = blocks.map((b) => b.holder_plastic);
   const worstHolder = holders.reduce((a, b) => (b.signal_count > a.signal_count ? b : a));
-  const sources = cards.map((c) => c.quad_source).filter((s): s is QuadSource => s === "frame" || s === "fitted");
+  const sources = cards.map((c) => c.quad_source).filter((s): s is QuadSource => quadSourceSchema.safeParse(s).success);
   const card_like: PrecheckCardLike = {
     quad_detected: cards.every((c) => c.quad_detected),
     aspect_error_pct: Math.max(...cards.map((c) => c.aspect_error_pct)),

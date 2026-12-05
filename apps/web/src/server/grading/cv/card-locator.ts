@@ -21,8 +21,10 @@ const DET_LONG_PX = 640;
 /** Edge pixel: NMS max with Sobel magnitude at least this (0-255 scale, ×4 kernel weight). */
 const EDGE_MAG_MIN = 28;
 const EDGE_PERCENTILE = 0.8;
-const HOUGH_THETA_SLACK_DEG = 2;
-const HOUGH_PEAKS = 36;
+/** Wide enough that a card edge on strongly grained wood (gradient tilted by the grain) still votes. */
+const HOUGH_THETA_SLACK_DEG = 8;
+const HOUGH_BUCKETS = 6;
+const HOUGH_PEAKS_PER_BUCKET = 32;
 const PAIR_PARALLEL_DEG = 10;
 const PERP_TOLERANCE_DEG = 22;
 const AREA_MIN_FRAC = 0.02;
@@ -40,8 +42,21 @@ export const OCCLUDED_FRAC = 0.2;
 export const MEAN_SUPPORT_MIN = 0.65;
 /** An edge that keeps going past both corners means the side is something else's edge (a stand lip). */
 const CONTINUATION_SUPPORT = 0.6;
+/** ...and the step across it there is at least half the step along the card (same sign). */
+const CONTINUATION_STEP_RATIO = 0.5;
+const STEP_OFFSET_PX = 3;
+const STEADY_SEGMENTS = 6;
+/** Weakest side step (0-255 scale) that earns the full contrast score: card vs. background beats texture. */
+const STEP_FULL_SCORE = 80;
+const STEADY_MIN_STEP = 6;
+const STEADY_SEG_RATIO = 0.3;
 /** Nested quads: an inner quad this large relative to the outer one is the card's own print window. */
 const NESTED_WINDOW_RATIO = 0.78;
+/** Walking out to an enclosing quad needs edges along 90% of every side (t 0.05-0.95). */
+const WALK_FULL_SUPPORT = 0.9;
+const FULL_T0 = 0.05;
+/** How far a side may be pushed out to the card edge, as a fraction of the card across that side. */
+const EXPAND_MAX_FRAC = 0.1;
 const CARD_ASPECT = 63.5 / 88.9;
 
 type EdgeMap = {
@@ -52,9 +67,13 @@ type EdgeMap = {
   /** Gradient direction in radians, [0, π). */
   dir: Float32Array;
   mag: Float32Array;
+  /** Blurred luma, for the step across a line (stand-lip test). */
+  luma: Float32Array;
+  /** Blurred luma, R-G and (R+G)/2-B: the side-step consistency test uses the strongest. */
+  chans: Float32Array[];
 };
 
-export type SideSupport = { sides: number[]; min: number; mean: number; continued: boolean };
+export type SideSupport = { sides: number[]; min: number; mean: number; continued: boolean; steady: boolean; minStep: number };
 
 export type LocatedCard = {
   quad: Quad;
@@ -173,7 +192,7 @@ export function edgeMap(r: Raster): EdgeMap {
       if (m >= mag[i + dy * w + dx]! && m >= mag[i - dy * w - dx]!) edge[i] = 1;
     }
   }
-  return { w, h, edge, dir, mag };
+  return { w, h, edge, dir, mag, luma: blurred[0]!, chans: blurred };
 }
 
 function angDiff(a: number, b: number): number {
@@ -215,24 +234,101 @@ function supportAlong(em: EdgeMap, a: Pt, b: Pt, t0: number, t1: number): number
   return total >= Math.max(6, steps * 0.5) ? hits / total : 0;
 }
 
+/** Mean luma step across a→b (t in [t0,t1]): the side toward (cx,cy) minus the far side. */
+function stepAcross(em: EdgeMap, a: Pt, b: Pt, t0: number, t1: number, c: Pt, chan = em.luma): number | null {
+  const vx = b.x - a.x;
+  const vy = b.y - a.y;
+  const len = Math.hypot(vx, vy);
+  if (len < 4) return null;
+  let nx = -vy / len;
+  let ny = vx / len;
+  if (nx * (c.x - a.x) + ny * (c.y - a.y) < 0) { nx = -nx; ny = -ny; }
+  const at = (x: number, y: number) => {
+    const xi = Math.round(x), yi = Math.round(y);
+    if (xi < 0 || yi < 0 || xi >= em.w || yi >= em.h) return null;
+    return chan[yi * em.w + xi]!;
+  };
+  const steps = Math.max(12, Math.round((len * Math.abs(t1 - t0)) / 1.5));
+  let sum = 0, n = 0;
+  for (let k = 0; k <= steps; k++) {
+    const t = t0 + ((t1 - t0) * k) / steps;
+    const px = a.x + vx * t, py = a.y + vy * t;
+    const inner = at(px + nx * STEP_OFFSET_PX, py + ny * STEP_OFFSET_PX);
+    const outer = at(px - nx * STEP_OFFSET_PX, py - ny * STEP_OFFSET_PX);
+    if (inner == null || outer == null) continue;
+    sum += inner - outer;
+    n++;
+  }
+  return n >= 6 ? sum / n : null;
+}
+
+/**
+ * A stand lip's edge keeps going past both corners with the same light/dark step as along the
+ * card. Coincidental texture (a wood-grain line lining up with the card's top) has edges there
+ * but not the card's step, so it is not a continuation.
+ */
+function continuesPastCorners(em: EdgeMap, a: Pt, b: Pt, c: Pt): boolean {
+  if (supportAlong(em, a, b, -0.22, -0.05) < CONTINUATION_SUPPORT) return false;
+  if (supportAlong(em, a, b, 1.05, 1.22) < CONTINUATION_SUPPORT) return false;
+  const side = stepAcross(em, a, b, SIDE_TRIM, 1 - SIDE_TRIM, c);
+  if (side == null || Math.abs(side) < 1) return true;
+  for (const [t0, t1] of [[-0.22, -0.05], [1.05, 1.22]] as const) {
+    const ext = stepAcross(em, a, b, t0, t1, c);
+    if (ext == null || Math.sign(ext) !== Math.sign(side) || Math.abs(ext) < CONTINUATION_STEP_RATIO * Math.abs(side)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * A real card side separates card from background along its whole length, so the step across it
+ * keeps one sign everywhere (on the channel where it is strongest). A line that only lines up with
+ * texture (wood grain, cloth weave) flips sign or fades along its length.
+ */
+function sideSteady(em: EdgeMap, a: Pt, b: Pt, c: Pt): number | null {
+  let best: { mean: number; segs: number[] } | null = null;
+  for (const chan of em.chans) {
+    const mean = stepAcross(em, a, b, SIDE_TRIM, 1 - SIDE_TRIM, c, chan);
+    if (mean == null) return null;
+    if (best && Math.abs(mean) <= Math.abs(best.mean)) continue;
+    const segs: number[] = [];
+    for (let k = 0; k < STEADY_SEGMENTS; k++) {
+      const t0 = SIDE_TRIM + ((1 - 2 * SIDE_TRIM) * k) / STEADY_SEGMENTS;
+      const t1 = SIDE_TRIM + ((1 - 2 * SIDE_TRIM) * (k + 1)) / STEADY_SEGMENTS;
+      segs.push(stepAcross(em, a, b, t0, t1, c, chan) ?? 0);
+    }
+    best = { mean, segs };
+  }
+  if (!best || Math.abs(best.mean) < STEADY_MIN_STEP) return null;
+  const m = best.mean;
+  // Allow one weak or flipped segment (glare, a shadow, a thumb) per side.
+  const bad = best.segs.filter((v) => Math.sign(v) !== Math.sign(m) || Math.abs(v) < STEADY_SEG_RATIO * Math.abs(m)).length;
+  return bad <= 1 ? Math.abs(m) : null;
+}
+
 export function quadSupport(em: EdgeMap, q: Quad): SideSupport {
   const sides: number[] = [];
   let continued = false;
+  let steady = true;
+  let minStep = Infinity;
+  const c = { x: (q[0].x + q[1].x + q[2].x + q[3].x) / 4, y: (q[0].y + q[1].y + q[2].y + q[3].y) / 4 };
   for (let i = 0; i < 4; i++) {
     const a = q[i]!;
     const b = q[(i + 1) % 4]!;
     sides.push(supportAlong(em, a, b, SIDE_TRIM, 1 - SIDE_TRIM));
-    const before = supportAlong(em, a, b, -0.22, -0.05);
-    const after = supportAlong(em, a, b, 1.05, 1.22);
-    if (before >= CONTINUATION_SUPPORT && after >= CONTINUATION_SUPPORT) continued = true;
+    if (continuesPastCorners(em, a, b, c)) continued = true;
+    const step = sideSteady(em, a, b, c);
+    if (step == null) steady = false;
+    else minStep = Math.min(minStep, step);
   }
   const min = Math.min(...sides);
   const mean = sides.reduce((s, v) => s + v, 0) / 4;
-  return { sides, min, mean, continued };
+  return { sides, min, mean, continued, steady, minStep: steady ? minStep : 0 };
 }
 
 export function supportOk(s: SideSupport): boolean {
-  return s.min >= SIDE_SUPPORT_MIN && s.mean >= MEAN_SUPPORT_MIN && !s.continued;
+  return s.min >= SIDE_SUPPORT_MIN && s.mean >= MEAN_SUPPORT_MIN && !s.continued && s.steady;
 }
 
 type Line = { rho: number; theta: number; votes: number };
@@ -282,11 +378,16 @@ function houghLines(em: EdgeMap): Line[] {
     }
   }
   peaks.sort((a, b) => b.votes - a.votes);
+  // Keep the strongest lines per 30° orientation bucket so a busy texture running one way
+  // (wood grain, cloth weave) cannot crowd out the card's sides running the other way.
   const kept: Line[] = [];
+  const perBucket = new Array<number>(HOUGH_BUCKETS).fill(0);
   for (const p of peaks) {
+    const bucket = Math.min(HOUGH_BUCKETS - 1, Math.floor((p.theta / Math.PI) * HOUGH_BUCKETS));
+    if (perBucket[bucket]! >= HOUGH_PEAKS_PER_BUCKET) continue;
     if (kept.some((k) => angDiff(k.theta, p.theta) < (4 * Math.PI) / 180 && lineDistance(k, p) < 6)) continue;
     kept.push(p);
-    if (kept.length >= HOUGH_PEAKS) break;
+    perBucket[bucket]! += 1;
   }
   return kept;
 }
@@ -367,8 +468,15 @@ function pointInQuad(p: Pt, q: Quad): boolean {
   return true;
 }
 
+/** Containment with a 2 px allowance, so quads that share a side (same Hough line) still nest. */
 function containsQuad(outer: Quad, inner: Quad): boolean {
-  return inner.every((p) => pointInQuad(p, outer));
+  const cx = (inner[0].x + inner[1].x + inner[2].x + inner[3].x) / 4;
+  const cy = (inner[0].y + inner[1].y + inner[2].y + inner[3].y) / 4;
+  return inner.every((p) => {
+    const d = Math.hypot(p.x - cx, p.y - cy) || 1;
+    const k = Math.max(0, d - 2) / d;
+    return pointInQuad({ x: cx + (p.x - cx) * k, y: cy + (p.y - cy) * k }, outer);
+  });
 }
 
 /** Intersection-over-union of two convex quads, sampled on a 96x96 grid over their joint box. */
@@ -424,13 +532,56 @@ function candidates(em: EdgeMap): Candidate[] {
       if (!convexWithRightishAngles(q)) continue;
       const support = quadSupport(em, q);
       if (!supportOk(support)) continue;
-      out.push({ quad: q, support, area, score: 0.5 * support.min + 0.5 * support.mean });
+      out.push({ quad: q, support, area, score: 0.5 * support.min + 0.5 * support.mean + Math.min(1, support.minStep / STEP_FULL_SCORE) });
     }
   }
   return out;
 }
 
-function pick(cands: Candidate[]): Candidate | null {
+/** Weakest side's edge support over nearly its full length (corner arcs excluded). */
+function fullLengthSupport(em: EdgeMap, q: Quad): number {
+  let min = 1;
+  for (let i = 0; i < 4; i++) min = Math.min(min, supportAlong(em, q[i]!, q[(i + 1) % 4]!, FULL_T0, 1 - FULL_T0));
+  return min;
+}
+
+/**
+ * Push each side outward to the outermost parallel edge within EXPAND_MAX_FRAC of the card's
+ * width/height that is an edge end to end with a steady step. Recovers the card edge when the
+ * strongest lines found were the print window (busy textures can crowd the card's own sides out
+ * of the Hough peaks). The result must still pass the full support test.
+ */
+function expandSides(em: EdgeMap, cand: Candidate): Candidate {
+  let q = cand.quad.map((p) => ({ ...p })) as Quad;
+  const c = { x: (q[0].x + q[1].x + q[2].x + q[3].x) / 4, y: (q[0].y + q[1].y + q[2].y + q[3].y) / 4 };
+  for (let i = 0; i < 4; i++) {
+    const a = q[i]!, b = q[(i + 1) % 4]!;
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    let nx = -(b.y - a.y) / len, ny = (b.x - a.x) / len;
+    if (nx * (c.x - a.x) + ny * (c.y - a.y) > 0) { nx = -nx; ny = -ny; } // outward
+    const across = Math.hypot(q[(i + 2) % 4]!.x - b.x, q[(i + 2) % 4]!.y - b.y);
+    const maxOff = Math.max(3, Math.round(across * EXPAND_MAX_FRAC));
+    let bestOff = 0;
+    for (let o = 2; o <= maxOff; o++) {
+      const a2 = { x: a.x + nx * o, y: a.y + ny * o }, b2 = { x: b.x + nx * o, y: b.y + ny * o };
+      if (supportAlong(em, a2, b2, FULL_T0, 1 - FULL_T0) < WALK_FULL_SUPPORT) continue;
+      if (sideSteady(em, a2, b2, c) == null) continue;
+      bestOff = o;
+    }
+    if (bestOff) {
+      const next = q.map((p) => ({ ...p })) as Quad;
+      next[i] = { x: a.x + nx * bestOff, y: a.y + ny * bestOff };
+      next[(i + 1) % 4] = { x: b.x + nx * bestOff, y: b.y + ny * bestOff };
+      q = next;
+    }
+  }
+  if (q.every((p, k) => p.x === cand.quad[k]!.x && p.y === cand.quad[k]!.y)) return cand;
+  const support = quadSupport(em, q);
+  if (!supportOk(support) || aspectErr(q) > ASPECT_SEARCH_MAX_PCT) return cand;
+  return { quad: q, support, area: quadArea(q), score: cand.score };
+}
+
+function pick(em: EdgeMap, cands: Candidate[]): Candidate | null {
   if (!cands.length) return null;
   const sorted = [...cands].sort((a, b) => b.score - a.score);
   let best = sorted[0]!;
@@ -439,11 +590,14 @@ function pick(cands: Candidate[]): Candidate | null {
     const outer = sorted
       .filter((c) => c !== best && c.area > best.area * 1.02 && containsQuad(c.quad, best.quad))
       .filter((c) => Math.sqrt(best.area / c.area) >= NESTED_WINDOW_RATIO)
-      .sort((a, b) => b.area - a.area)[0];
+      // Step out one ring at a time, and only onto a quad whose sides are edges end to end:
+      // a texture line that happens to frame the card has gaps where it crosses the background.
+      .filter((c) => fullLengthSupport(em, c.quad) >= WALK_FULL_SUPPORT)
+      .sort((a, b) => a.area - b.area)[0];
     if (!outer) break;
     best = outer;
   }
-  return best;
+  return expandSides(em, best);
 }
 
 /** Refine each side on the working raster: strongest gradient along the normal, least-squares line. */
@@ -533,7 +687,7 @@ export function validateOutline(det: { em: EdgeMap; s: number }, quad: Quad): Ou
 
 /** Best confirmed card quad in working-raster coordinates, or null (caller must retake). */
 export function locateCard(work: Raster, det = detectionEdges(work)): LocatedCard | null {
-  const best = pick(candidates(det.em));
+  const best = pick(det.em, candidates(det.em));
   if (!best) return null;
   const coarse = best.quad.map((p) => ({ x: p.x / det.s, y: p.y / det.s })) as Quad;
   const refined = refine(work, coarse);

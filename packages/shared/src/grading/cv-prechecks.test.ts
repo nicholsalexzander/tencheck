@@ -19,7 +19,7 @@ describe("cv_prechecks from grade-rules.json", () => {
     expect(cfg.normalization.luma_weights).toEqual([0.299, 0.587, 0.114]);
     expect(cfg.normalization.card_mm).toEqual({ width: 63.5, height: 88.9 });
     expect(cfg.input.path).toBe("findings.precheck");
-    expect(cfg.input.fields?.card_like).toEqual(["quad_detected", "aspect_error_pct", "print_energy", "colorfulness"]);
+    expect(cfg.input.fields?.card_like).toEqual(["quad_detected", "aspect_error_pct", "print_energy", "colorfulness", "outline_confident"]);
     expect(cfg.missing_block.reason_id).toBe("precheck_missing");
     expect(cfg.missing_block.user_message).toBeTruthy();
     expect(cfg.policy.toLowerCase()).toMatch(/false reject of a real card is worse/);
@@ -53,6 +53,7 @@ describe("cv_prechecks from grade-rules.json", () => {
     expect(cfg.must_not_reject.map((x) => x.case)).toEqual([...CV_PRECHECK_MUST_NOT_REJECT]);
     expect(CV_PRECHECK_REASON_IDS).toEqual([
       "precheck_not_card_like",
+      "precheck_card_not_found",
       "precheck_screen",
       "precheck_holder",
       "precheck_missing",
@@ -131,5 +132,27 @@ describe("cv_prechecks from grade-rules.json", () => {
     expect(combinePrechecks([frame, fitted]).card_like.quad_source).toBe("fitted");
     expect(combinePrechecks([fitted]).card_like.quad_source).toBe("fitted");
     expect(combinePrechecks([PASSING_PRECHECK]).card_like.quad_source).toBeUndefined();
+  });
+
+  it("an explicit outline_confident=false is the specific card-not-found retake, not 'not a trading card'", () => {
+    const rules = { cv_prechecks: cvPrechecks() };
+    const unsure = { ...PASSING_PRECHECK, card_like: { ...PASSING_PRECHECK.card_like, outline_confident: false } };
+    expect(firstFailingReason(unsure, rules)).toBe("precheck_card_not_found");
+    expect(CV_PRECHECK_REASON_IDS).toContain("precheck_card_not_found");
+    expect(cvPrecheckUserMessage(["precheck_card_not_found"], cvPrechecks())).toMatch(/four edges/);
+    expect(cvPrecheckUserMessage(["precheck_card_not_found"], cvPrechecks())).not.toMatch(/doesn't look like a trading card/);
+    // Missing or true keeps the old behaviour (stored findings and goldens unchanged).
+    expect(firstFailingReason(PASSING_PRECHECK, rules)).toBeNull();
+    const sure = { ...PASSING_PRECHECK, card_like: { ...PASSING_PRECHECK.card_like, outline_confident: true } };
+    expect(firstFailingReason(sure, rules)).toBeNull();
+  });
+
+  it("combines outline_confident conservatively and reports a located source", () => {
+    const located = { ...PASSING_PRECHECK, card_like: { ...PASSING_PRECHECK.card_like, quad_source: "located" as const, outline_confident: true } };
+    const unsure = { ...PASSING_PRECHECK, card_like: { ...PASSING_PRECHECK.card_like, quad_source: "fitted" as const, outline_confident: false } };
+    expect(combinePrechecks([located, located]).card_like.outline_confident).toBe(true);
+    expect(combinePrechecks([located, unsure]).card_like.outline_confident).toBe(false);
+    expect(combinePrechecks([located, unsure]).card_like.quad_source).toBe("located");
+    expect(combinePrechecks([PASSING_PRECHECK]).card_like.outline_confident).toBeUndefined();
   });
 });

@@ -115,12 +115,15 @@ describe("card vision", () => {
     expect(standard.photo.quad_fit_residual_px).not.toBe(0.8);
     expect(standard.centering.lr.confidence).not.toBe(0.9);
 
+    // A squat 16:9 "card" is over the 20% card_like cap: not a confident card outline, so it is
+    // retaken (card not found) and never measured. Under the cap it would be an aspect retake.
     const squat = inspectCardImage(syntheticCardPng({ width: 1600, height: 900, margin: 40 }), "front");
-    expect(squat.ok).toBe(true);
-    if (!squat.ok) return;
-    expect(squat.photo.rectified_aspect_error_pct).toBeGreaterThan(
-      Number(retakeThreshold(GRADE_RULES, "aspect")),
-    );
+    if (squat.ok) {
+      expect(squat.photo.rectified_aspect_error_pct).toBeGreaterThan(Number(retakeThreshold(GRADE_RULES, "aspect")));
+    } else {
+      expect(squat.precheck?.card_like.outline_confident).toBe(false);
+      expect(squat.precheck?.card_like.aspect_error_pct).toBeGreaterThan(Number(retakeThreshold(GRADE_RULES, "aspect")));
+    }
   });
 
   it("fits residual to straight edges so a clean rounded card passes and an occluded edge fails", () => {
