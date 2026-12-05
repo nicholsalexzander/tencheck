@@ -196,19 +196,19 @@ describe("card-stock background fallback (T206 / cream desk)", () => {
     expect(cardLikeFails(ok.precheck.card_like, CARD_LIKE)).toBe(false);
   });
 
-  it("a 16:9 screen-sized frame still fails on the unchanged 20% aspect cap", () => {
+  it("a 16:9 screen-sized frame is not a card outline: retake with the card-not-found message, never graded", () => {
     expect(aspectErrorPct(9, 16)).toBeCloseTo(21.25, 2);
     expect(aspectErrorPct(9, 16)).toBeGreaterThan(20);
 
     const buf = syntheticCardPng({ width: 1600, height: 900, margin: 0 });
     const raster = decodeImage(buf);
     expect(raster.width / raster.height).toBeCloseTo(16 / 9, 5);
-    const ok = inspectFront(buf);
-    expectQuadSource(ok, "frame");
-    expect(ok.precheck.card_like.aspect_error_pct).toBeCloseTo(21.25, 2);
-    expect(ok.precheck.card_like.aspect_error_pct).toBeGreaterThan(20);
-    expect(cardLikeFails(ok.precheck.card_like, CARD_LIKE)).toBe(true);
-    expect(precheckReason(ok)).toBe("precheck_not_card_like");
+    const result = inspectCardImage(buf, "front");
+    // A frame that is not card-shaped is not a confident outline, so nothing is measured from it.
+    expect(result.ok).toBe(false);
+    expect(result.precheck?.card_like.outline_confident).toBe(false);
+    expect(cardLikeFails(result.precheck!.card_like, CARD_LIKE)).toBe(true);
+    expect(firstFailingReason(result.precheck, { cv_prechecks: cvPrechecks() })).toBe("precheck_card_not_found");
   });
 
   it("does not take the frame fallback on a busy/high-texture surround", () => {
@@ -219,7 +219,9 @@ describe("card-stock background fallback (T206 / cream desk)", () => {
 
     const ok = inspectFront(buf);
     expect(usesFrameQuad(ok, raster)).toBe(false);
-    expectQuadSource(ok, "fitted");
+    // The flood-fill blob swallows the busy surround; the edge locator finds the card instead.
+    expectQuadSource(ok, "located");
+    expect(ok.precheck.card_like.outline_confident).toBe(true);
     expect(ok.precheck.card_like.aspect_error_pct).toBeLessThanOrEqual(20);
     expect(precheckReason(ok)).toBeNull();
   });
@@ -306,13 +308,14 @@ describe("card-stock background fallback (T206 / cream desk)", () => {
     expect(looksLikeCardStockBackground(raster)).toBe(true);
     expect(aspectErrorPct(w, h)).toBeCloseTo(0.2273, 3);
 
-    const ok = inspectFront(buf);
-    expect(usesFrameQuad(ok, raster)).toBe(false);
-    expectQuadSource(ok, "fitted");
-    expect(ok.precheck.card_like.aspect_error_pct).toBeGreaterThan(22);
-    expect(ok.precheck.card_like.aspect_error_pct).not.toBeCloseTo(0.2273, 1);
-    expect(cardLikeFails(ok.precheck.card_like, CARD_LIKE)).toBe(true);
-    expect(precheckReason(ok)).toBe("precheck_not_card_like");
+    const result = inspectCardImage(buf, "front");
+    // The flood-fill outline is well over the cap and no card edges exist: never graded or measured.
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.precheck?.card_like.outline_confident).toBe(false);
+    expect(result.precheck?.card_like.aspect_error_pct).toBeGreaterThan(22);
+    expect(cardLikeFails(result.precheck!.card_like, CARD_LIKE)).toBe(true);
+    expect(firstFailingReason(result.precheck, { cv_prechecks: cvPrechecks() })).toBe("precheck_card_not_found");
   });
 
   it("does not rescue a 2.5x3.5 screenshot crop (fitted well over the cap)", () => {
@@ -342,12 +345,13 @@ describe("card-stock background fallback (T206 / cream desk)", () => {
     expect(looksLikeCardStockBackground(raster)).toBe(true);
     expect(aspectErrorPct(w, h)).toBeCloseTo(0.2273, 3);
 
-    const ok = inspectFront(buf);
-    expect(usesFrameQuad(ok, raster)).toBe(false);
-    expectQuadSource(ok, "fitted");
-    expect(ok.precheck.card_like.aspect_error_pct).toBeGreaterThan(22);
-    expect(ok.precheck.card_like.aspect_error_pct).not.toBeCloseTo(0.2273, 1);
-    expect(cardLikeFails(ok.precheck.card_like, CARD_LIKE)).toBe(true);
-    expect(precheckReason(ok)).toBe("precheck_not_card_like");
+    const result = inspectCardImage(buf, "front");
+    // The flood-fill outline is well over the cap and no card edges exist: never graded or measured.
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.precheck?.card_like.outline_confident).toBe(false);
+    expect(result.precheck?.card_like.aspect_error_pct).toBeGreaterThan(22);
+    expect(cardLikeFails(result.precheck!.card_like, CARD_LIKE)).toBe(true);
+    expect(firstFailingReason(result.precheck, { cv_prechecks: cvPrechecks() })).toBe("precheck_card_not_found");
   });
 });

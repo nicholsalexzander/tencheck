@@ -11,7 +11,8 @@ import {
   type GradeFindings,
   type PhotoQualityImage,
 } from "@tencheck/shared";
-import { inspectCardImageSafe, visionPrecheckBlock, type RegionCrop } from "./cv/card-vision";
+import { inspectCardImageSafe, precheckFaceLog, visionPrecheckBlock, type RegionCrop } from "./cv/card-vision";
+import { recordPrecheckLog } from "../scan-request-log";
 import {
   applyGeminiToFindings,
   estimateGeminiCostUsd,
@@ -60,9 +61,13 @@ export class HybridGradingProvider implements GradingProvider {
       ? { ...findingsFromVision(front, back?.ok ? back : null, input.cardCategory, precheck), photo_quality: photos }
       : { ...emptyVisionFindings(photos, input.cardCategory, precheck) };
 
-    const skipVision =
-      cvPrechecks().skip_vision_call_on_fail &&
-      firstFailingReason(precheck, { cv_prechecks: cvPrechecks() }) != null;
+    const precheckReason = firstFailingReason(precheck, { cv_prechecks: cvPrechecks() });
+    const skipVision = cvPrechecks().skip_vision_call_on_fail && precheckReason != null;
+    recordPrecheckLog({
+      reason: precheckReason,
+      skipped_vision: skipVision,
+      faces: back ? [precheckFaceLog(front), precheckFaceLog(back)] : [precheckFaceLog(front)],
+    });
     if (skipVision) return this.finish(input, cvFindings, 0, 0);
 
     const key = this.opts.apiKey ?? process.env.GEMINI_API_KEY?.trim();

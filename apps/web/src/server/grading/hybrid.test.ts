@@ -385,10 +385,12 @@ describe("HybridGradingProvider", () => {
       grader: "PSA",
     });
     expect(out.estimate.reshoot_required).toBe(true);
-    expect(out.estimate.retake_reasons).toEqual(["precheck_not_card_like"]);
+    // No card edges anywhere: the specific "couldn't find all four edges" retake.
+    expect(out.estimate.retake_reasons).toEqual(["precheck_card_not_found"]);
     expect(out.estimate.grade_range).toBeUndefined();
     expect(out.estimate.most_likely).toBeUndefined();
-    expect(out.estimate.photo_quality.summary).toBe(retakeUserMessage(["precheck_not_card_like"]));
+    expect(out.estimate.photo_quality.summary).toBe(retakeUserMessage(["precheck_card_not_found"]));
+    expect(out.estimate.photo_quality.summary).toMatch(/four edges/);
     expect(out.modelVersion).toBe(hybridModelVersion(HYBRID_PRECHECK_MODEL));
     expect(out.modelVersion).not.toContain(DEFAULT_GEMINI_MODEL);
   });
@@ -751,10 +753,10 @@ describe("HybridGradingProvider", () => {
       for (const out of [fromHybrid, fromStub]) {
         expect(out.sampleGrade).toBe(false);
         expect(out.estimate.reshoot_required).toBe(true);
-        expect(out.estimate.retake_reasons).toEqual(["precheck_not_card_like"]);
+        expect(out.estimate.retake_reasons).toEqual(["precheck_card_not_found"]);
         expect(out.estimate.grade_range).toBeUndefined();
         expect(out.estimate.subgrades).toBeUndefined();
-        expect(out.estimate.photo_quality.summary).toBe(retakeUserMessage(["precheck_not_card_like"]));
+        expect(out.estimate.photo_quality.summary).toBe(retakeUserMessage(["precheck_card_not_found"]));
         expect(out.estimate.photo_quality.summary).not.toMatch(/PSA/i);
       }
     } finally {
