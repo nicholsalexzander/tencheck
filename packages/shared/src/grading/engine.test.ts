@@ -1314,14 +1314,14 @@ describe("CV pre-checks first", () => {
 describe("passingPhoto helper", () => {
   it("meets the published retake floors", () => {
     const p = passingPhoto("front");
-    expect(p.card_long_side_px).toBeGreaterThanOrEqual(1600);
+    expect(p.card_long_side_px).toBeGreaterThanOrEqual(1200);
     expect(p.blur_laplacian_var).toBeGreaterThanOrEqual(100);
     expect(p.corner_blur_laplacian_var_min).toBeGreaterThanOrEqual(60);
     expect(p.glare_fraction).toBeLessThanOrEqual(0.01);
     expect(p.max_corner_angle_dev_deg).toBeLessThanOrEqual(8);
     expect(p.rectified_aspect_error_pct).toBeLessThanOrEqual(1.5);
     expect(p.frame_margin_pct).toBeGreaterThanOrEqual(2);
-    expect(p.native_px_per_mm).toBeGreaterThanOrEqual(18);
+    expect(p.native_px_per_mm).toBeGreaterThanOrEqual(13.5);
     expect(p.quad_fit_residual_px).toBeLessThanOrEqual(2);
     expect(p.occlusion).toBe(false);
   });

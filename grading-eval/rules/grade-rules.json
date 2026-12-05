@@ -256,8 +256,8 @@
     {
       "id": "resolution",
       "condition": "card_long_side_px < threshold",
-      "threshold": 1600,
-      "reason": "About 18 px/mm on an 88.9 mm card; below this corner fraying is not resolvable (rubric v0 section 6).",
+      "threshold": 1200,
+      "reason": "About 13.5 px/mm on an 88.9 mm card (was 1600 / 18 px/mm). Lowered so a card filling about half the frame still passes; the app now uploads 2400 px and the server measures the card from the full upload. Below this corner fraying is not reliably resolvable (rubric v0 section 6).",
       "status": "assumption",
       "interpretation": true,
       "source_url": "tencheck:design-assumption",
@@ -267,8 +267,8 @@
     {
       "id": "native_density",
       "condition": "native_px_per_mm < threshold in any corner/edge crop (no upscaling)",
-      "threshold": 18,
-      "reason": "Zoomed crops must be native pixels.",
+      "threshold": 13.5,
+      "reason": "Zoomed crops must be native pixels (was 18; 1200 px / 88.9 mm = 13.5).",
       "status": "assumption",
       "interpretation": true,
       "source_url": "tencheck:design-assumption",
