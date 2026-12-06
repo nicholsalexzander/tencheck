@@ -55,14 +55,15 @@ const STEADY_SEG_RATIO = 0.3;
 /** Nested quads: an inner quad this large relative to the outer one is the card's own print window. */
 const NESTED_WINDOW_RATIO = 0.78;
 /**
- * Held-card test (round 4, Engineer assumption, checked 2026-12-06 on the GL break set, the 6 real
- * photos and E2): a printed card's own nested card-shaped frames (print window, inner frame) sit at
- * 1.01-1.15x of the card in every image measured (the cream synthetic's at 1.145x is the closest),
- * so a clean card-shaped quad 1.15x or more inside the chosen quad means the chosen quad is a holder
- * or box (GL box 1.25/1.6, toploader 1.12 + the card's 1.04 frame). A ~1.03x cap, as first asked,
- * is not possible: real print windows are card-shaped at 1.04-1.13x (Growlithe, Zorua, Kyogre).
+ * Held-card test (round 4, recalibrated round 5 on 2026-12-06 with the GL plain-card sets): a
+ * printed card's own nested card-shaped frames (print window, inner frame) sit at 1.01-1.157x of the
+ * card in every image measured (real photos 1.04-1.13x, GL dark-border windows 1.151-1.157x), so a
+ * clean card-shaped quad 1.16x or more inside the chosen quad means the chosen quad is a holder or
+ * box (GL box 1.25/1.6). Not separable by scale: a GL 1.15x opaque sleeve (inner card at 1.151x)
+ * and the GL 1.20/1.25x print-window cards (windows at 1.20/1.25x, same as box 1.25). See
+ * grading-eval/rules/CALIBRATION-TODO.md.
  */
-const HELD_CARD_SCALE_MIN = 1.15;
+const HELD_CARD_SCALE_MIN = 1.16;
 const HELD_CARD_ASPECT_PCT = 1.0;
 const HELD_CARD_FULL_SUPPORT = 0.95;
 /** Inset of the second, inside-only search (fraction of the chosen quad's box per side). */
@@ -71,6 +72,10 @@ const HELD_CROP_INSET = 0.02;
 const HELD_OFFSHAPE_ASPECT_PCT = 2.0;
 /** Gaps up to this are the same edge seen twice (shadow, bevel), never a holder (assumption). */
 const RING_SAME_EDGE_SCALE_MAX = 1.03;
+/** An off-shape pick at most this much bigger than a clean card-shaped quad inside it is that card plus shadow. */
+const OFFSHAPE_ADOPT_SCALE_MAX = 1.045;
+/** ...and may poke out of the skewed pick by up to this linear scale (assumption, GL ratio set). */
+const OFFSHAPE_ADOPT_SLACK = 1.02;
 /**
  * An inner box down to this linear size of an enclosing card-shaped quad (a Pokémon text box is
  * about 0.5 of the card) may be walked out of, when the enclosing quad is a better card shape.
@@ -739,6 +744,20 @@ function holdsCardShapedQuad(em: EdgeMap, all: Candidate[], outer: Candidate, sc
   );
 }
 
+/** Largest clean card-shaped quad inside `outer` and at most OFFSHAPE_ADOPT_SCALE_MAX smaller. */
+function tightCleanInner(em: EdgeMap, all: Candidate[], outer: Candidate): Candidate | null {
+  let found: Candidate | null = null;
+  for (const c of all) {
+    if (c === outer || Math.sqrt(outer.area / c.area) > OFFSHAPE_ADOPT_SCALE_MAX) continue;
+    // The off-shape pick is skewed by the shadow, so a card corner may sit a few px outside it.
+    if (!containsQuad(scaleQuad(outer.quad, OFFSHAPE_ADOPT_SLACK), c.quad) || aspectErr(c.quad) > HELD_CARD_ASPECT_PCT) continue;
+    if (!supportOk(c.support) || extendedEnds(em, c.quad) !== 0) continue;
+    if (fullLengthSupport(em, c.quad) < HELD_CARD_FULL_SUPPORT) continue;
+    if (!found || c.area > found.area) found = c;
+  }
+  return found;
+}
+
 /**
  * Same held-card test, looking again inside `outer` only: crop the working raster to the box
  * inside `outer` (inset HELD_CROP_INSET) and search it on its own, so a plain card whose edges
@@ -918,15 +937,20 @@ export function locateCard(work: Raster, det = detectionEdges(work), opts: Locat
   let cands = maxAspectPct < ASPECT_SEARCH_MAX_PCT ? all.filter((c) => aspectErr(c.quad) <= maxAspectPct) : all;
   if (opts.cleanCorners) cands = cands.filter((c) => extendedEnds(det.em, c.quad) === 0);
   let best = pick(det.em, cands, maxAspectPct);
+  // An off-shape pick that sits right around a clean card-shaped quad (at most
+  // OFFSHAPE_ADOPT_SCALE_MAX bigger) is the card plus its shadow or a tight holder lip: take the
+  // card itself (round 5, GL plain cards on wood: the pick ran along the shadow, 2.5-3.3% off-shape)
+  // and test it for a holder like any other pick.
+  if (best && aspectErr(best.quad) > HELD_OFFSHAPE_ASPECT_PCT) best = tightCleanInner(det.em, all, best) ?? best;
   if (best && opts.cleanCorners && extendedEnds(det.em, best.quad) > 0) best = null;
   if (!best) return null;
   // A window inside a bigger object with real edges (a text box or art box inside a card of
   // another size, a print inside a printout) is never the card, even when it is card-shaped.
   if (enclosedByObject(det.em, all, best)) return null;
   // ...and a quad that holds a clean card-shaped quad clearly smaller than itself is a toploader,
-  // sleeve or printed box around the card: never trust the bigger quad (round 4). An off-shape
-  // chosen quad (a toploader is a little wider than a card) holding any clean card-shaped quad
-  // more than RING_SAME_EDGE_SCALE_MAX smaller is the holder too.
+  // sleeve or printed box around the card: never trust the bigger quad (round 4).
+  // An off-shape chosen quad (the card plus its shadow, or a toploader a little wider than a card)
+  // holding any clean card-shaped quad more than RING_SAME_EDGE_SCALE_MAX smaller is the holder.
   const heldScaleMin = aspectErr(best.quad) > HELD_OFFSHAPE_ASPECT_PCT ? RING_SAME_EDGE_SCALE_MAX : HELD_CARD_SCALE_MIN;
   if (holdsCardShapedQuad(det.em, all, best, heldScaleMin)) return null;
   if (holdsCardInside(work, det.s, best, heldScaleMin)) return null;
