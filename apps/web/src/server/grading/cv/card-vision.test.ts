@@ -4,6 +4,11 @@ import { inspectCardImage, laplacianVariance, measureCentering } from "./card-vi
 import { decodeImage, toGray } from "./image";
 import { syntheticCardPng } from "./synthetic";
 
+// These tests measure the card (aspect, skew, centering). The standard synthetic card has a flat
+// white border, which the sleeve-band rule flags like a sleeve (CALIBRATION-TODO.md item 3), so the
+// rule is turned off here; card-locator-sleeve*.test.ts cover the rule itself.
+process.env.TENCHECK_SLEEVE_BAND = "0";
+
 describe("card vision", () => {
   it("detects a sharp synthetic card and measures ~58/42 left/right centering", () => {
     const png = syntheticCardPng({ left: 58, right: 42, top: 52, bottom: 48 });
