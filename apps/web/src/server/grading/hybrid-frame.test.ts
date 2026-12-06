@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { STUB_MODEL_VERSION } from "@tencheck/shared";
+import { STUB_MODEL_VERSION, retakeUserMessage } from "@tencheck/shared";
 import { HybridGradingProvider } from "./hybrid";
 import { inspectCardImage } from "./cv/card-vision";
 import { syntheticCardPng } from "./cv/synthetic";
@@ -36,8 +36,10 @@ describe("HybridGradingProvider frame outlines", () => {
     expect(out.estimate.reshoot_required).toBe(true);
     expect(out.estimate.grade_range).toBeUndefined();
     expect(out.estimate.most_likely).toBeUndefined();
-    // Retake from CV findings only (no Gemini, so no identity confirmation either).
-    expect(out.estimate.retake_reasons?.length ?? 0).toBeGreaterThan(0);
+    // Retake from CV findings only: "couldn't find the card edges", never framing or not_a_card.
+    expect(out.estimate.retake_reasons).toEqual(["precheck_card_not_found"]);
+    expect(out.estimate.photo_quality.summary).toBe(retakeUserMessage(["precheck_card_not_found"]));
+    expect(out.estimate.photo_quality.summary).toMatch(/couldn't find all four edges/);
     expect(out.estimate.subgrades).toBeUndefined();
 
     // Without a key the demo stub must not grade it either.
@@ -54,6 +56,7 @@ describe("HybridGradingProvider frame outlines", () => {
       expect(noKey.modelVersion).not.toBe(STUB_MODEL_VERSION);
       expect(noKey.estimate.reshoot_required).toBe(true);
       expect(noKey.estimate.grade_range).toBeUndefined();
+      expect(noKey.estimate.retake_reasons).toEqual(["precheck_card_not_found"]);
     } finally {
       if (prev) process.env.GEMINI_API_KEY = prev;
     }
