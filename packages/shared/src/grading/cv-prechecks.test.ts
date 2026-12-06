@@ -147,6 +147,22 @@ describe("cv_prechecks from grade-rules.json", () => {
     expect(firstFailingReason(sure, rules)).toBeNull();
   });
 
+  it("reports an unconfirmed outline only after the other checks (exact reasons)", () => {
+    const rules = { cv_prechecks: cvPrechecks() };
+    const unsure = { ...PASSING_PRECHECK.card_like, outline_confident: false };
+    // Not card-shaped as well: not card-like wins.
+    expect(firstFailingReason({ ...PASSING_PRECHECK, card_like: { ...unsure, aspect_error_pct: 30 } }, rules)).toBe(
+      "precheck_not_card_like",
+    );
+    // A screen with an unconfirmed outline is still a screen.
+    expect(
+      firstFailingReason({ ...PASSING_PRECHECK, card_like: unsure, screen_moire: { grid_score: 0.5 } }, rules),
+    ).toBe("precheck_screen");
+    // Otherwise card-like: couldn't find the card edges, with its own copy.
+    expect(firstFailingReason({ ...PASSING_PRECHECK, card_like: unsure }, rules)).toBe("precheck_card_not_found");
+    expect(retakeUserMessage(["precheck_card_not_found"])).toMatch(/couldn't find all four edges/);
+  });
+
   it("combines outline_confident conservatively and reports a located source", () => {
     const located = { ...PASSING_PRECHECK, card_like: { ...PASSING_PRECHECK.card_like, quad_source: "located" as const, outline_confident: true } };
     const unsure = { ...PASSING_PRECHECK, card_like: { ...PASSING_PRECHECK.card_like, quad_source: "fitted" as const, outline_confident: false } };

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { cardLikeFails, cvPrechecks, firstFailingReason } from "@tencheck/shared";
+import { cardLikeFails, cardLikeMeasureFails, cvPrechecks, firstFailingReason } from "@tencheck/shared";
 import {
   aspectErrorPct,
   inspectCardImage,
@@ -152,8 +152,9 @@ describe("card-stock background fallback (T206 / cream desk)", () => {
     const ok = inspectFrameOnly(BILLY);
     expect(ok.precheck.card_like.aspect_error_pct).toBeCloseTo(19.6094, 3);
     expect(ok.precheck.card_like.aspect_error_pct).toBeLessThanOrEqual(20);
-    expect(cardLikeFails(ok.precheck.card_like, CARD_LIKE)).toBe(false);
-    expect(precheckReason(ok)).toBeNull();
+    expect(cardLikeMeasureFails(ok.precheck.card_like, CARD_LIKE)).toBe(false);
+    // Card-like on its numbers, but the frame is never a confirmed outline: "couldn't find the card edges".
+    expect(precheckReason(ok)).toBe("precheck_card_not_found");
   });
 
   it("a T206 on a cream/light desk passes card_like via the frame fallback, but is not graded from the frame", () => {
@@ -165,8 +166,9 @@ describe("card-stock background fallback (T206 / cream desk)", () => {
     const ok = inspectFrameOnly(buf);
     expect(ok.precheck.card_like.aspect_error_pct).toBeCloseTo(12.3499, 3);
     expect(ok.precheck.card_like.aspect_error_pct).toBeLessThanOrEqual(20);
-    expect(cardLikeFails(ok.precheck.card_like, CARD_LIKE)).toBe(false);
-    expect(precheckReason(ok)).toBeNull();
+    expect(cardLikeMeasureFails(ok.precheck.card_like, CARD_LIKE)).toBe(false);
+    // Card-like on its numbers, but the frame is never a confirmed outline: "couldn't find the card edges".
+    expect(precheckReason(ok)).toBe("precheck_card_not_found");
   });
 
   it("a card on a dark desk still passes with the quad tight to the card, not the frame", () => {
@@ -280,8 +282,9 @@ describe("card-stock background fallback (T206 / cream desk)", () => {
     const ok = inspectFrameOnly(buf);
     expect(ok.precheck.card_like.aspect_error_pct).toBeCloseTo(0.2273, 3);
     expect(ok.precheck.card_like.aspect_error_pct).toBeLessThanOrEqual(20);
-    expect(cardLikeFails(ok.precheck.card_like, CARD_LIKE)).toBe(false);
-    expect(precheckReason(ok)).toBeNull();
+    expect(cardLikeMeasureFails(ok.precheck.card_like, CARD_LIKE)).toBe(false);
+    // Card-like on its numbers, but the frame is never a confirmed outline: "couldn't find the card edges".
+    expect(precheckReason(ok)).toBe("precheck_card_not_found");
   });
 
   it("does not rescue a cream sheet with an off-center darker print (fitted well over the cap)", () => {

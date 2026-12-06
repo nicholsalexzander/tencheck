@@ -1326,7 +1326,9 @@ function inspectCardImageUncached(buf: Buffer, face: "front" | "back"): CardVisi
   // The precheck still answers "is this a card-shaped printed object?" from the best outline we
   // have (a 16:9 screen or a 12%-off printout stays not_card_like). A non-confident outline never
   // grades: ok:false below stops findings and the Gemini call.
-  if (confident) precheck.card_like.outline_confident = true;
+  // A card-like photo whose outline is not confirmed retakes as precheck_card_not_found ("we
+  // couldn't find all four edges"), never as framing or not_a_card.
+  precheck.card_like.outline_confident = confident;
   const diagnostics = {
     image_w: source.width,
     image_h: source.height,

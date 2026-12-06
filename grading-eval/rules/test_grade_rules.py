@@ -512,6 +512,26 @@ class CvPrecheck(unittest.TestCase):
         f["is_trading_card"] = {"value": False, "confidence": 0.99}
         self._assert_only(f, "precheck_card_not_found")
 
+    def test_unconfirmed_outline_is_reported_after_the_other_checks(self):
+        # Unconfirmed outline AND not card-shaped: not_card_like, not card_not_found.
+        f = clean()
+        f["precheck"]["card_like"] = {
+            "quad_detected": True, "aspect_error_pct": 30.0, "print_energy": 9.0, "colorfulness": 20.0,
+            "outline_confident": False,
+        }
+        self.assertEqual(first_failing_reason(f["precheck"], RULES), "precheck_not_card_like")
+        # Unconfirmed outline on a screen: the screen reason wins.
+        f = clean()
+        f["precheck"]["card_like"]["outline_confident"] = False
+        f["precheck"]["screen_moire"]["grid_score"] = 0.5
+        self.assertEqual(first_failing_reason(f["precheck"], RULES), "precheck_screen")
+        # Unconfirmed outline on an otherwise clean card-like photo: card_not_found, before not_a_card.
+        f = clean()
+        f["precheck"]["card_like"]["outline_confident"] = False
+        f["is_trading_card"] = None
+        self.assertEqual(first_failing_reason(f["precheck"], RULES), "precheck_card_not_found")
+        self._assert_only(f, "precheck_card_not_found")
+
     def test_outline_confident_true_or_missing_keeps_old_result(self):
         f = clean()
         f["precheck"]["card_like"]["outline_confident"] = True
