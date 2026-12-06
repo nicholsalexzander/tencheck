@@ -1,4 +1,4 @@
-# Calibration TODO (PR #27 round 4, 2026-12-06)
+# Calibration TODO (PR #27 rounds 4-5, 2026-12-06)
 
 Open gaps and engineer assumptions that need labeled photos or a Grading Lead decision. Each entry
 says what is known, the evidence, and the proposed follow-up. Nothing here is built yet.
@@ -23,26 +23,46 @@ says what is known, the evidence, and the proposed follow-up. Nothing here is bu
 - Accepted as a known limitation pending Grading Lead sign-off and Alex's OK. Follow-up: a
   contrast-adaptive edge threshold for cream stock on light surfaces, checked on real photos.
 
-## 3. Card in a sleeve 1.06x is still trusted
-- GL break set: the opaque synthetic sleeve 1.06x the card comes back as a confident outline of the
-  sleeve (IoU 0.892 vs the card) on the `sample` and `crisp` variants. Pixel for pixel it looks like
-  the card's own border around a card-shaped print window, so the locator cannot tell them apart.
-- The synthetic toploader/sleeve also gives precheck_holder signal_count 0 (all 9 images), so the
-  holder check does not back this up.
-- Follow-up: real sleeved-card photos (clear plastic shows the table through the gap and a specular
+## 3. Card in an opaque sleeve 1.03-1.15x is still trusted (round 5: measured, not separable)
+- GL sweep (36 opaque synthetics, 1.03-1.18x) on acb9960d: 8 of 18 sleeve images come back confident
+  and wrong (sample 1.03/1.06/1.09, crisp 1.03/1.06/1.09/1.12/1.15; IoU 0.946-0.758). Also in the GL
+  break set: sample and crisp sleeve1.06 (IoU 0.892). The modern-card sleeves are all not found.
+- Tried (offline, round4/r5band.py, r5band2.txt): "uniform light band on all four sides between the
+  outline and a clean card-shaped quad 1.02-1.16x inside it". Band = fraction of pixels within 12 of
+  each side's median >=0.75, sides agree within 5, mean luma >=200.
+  - Sleeves: flags 12 of 12 at 1.06-1.15x and 0 of 3 at 1.03x (the band is too thin to measure). It
+    also flags every toploader at 1.12-1.15x.
+  - Plain cards: it also flags 6 of 18 GL dark-set plain cards (white_ctrl x4, 50_50, 58_42). Their
+    flat white border measures the same as the sleeve band: fraction 0.89-1.00, luma 238 against the
+    sleeve's 228. The 4 white ratio cards are at risk too (white border, luma 238).
+  - Not shipped: it would turn confident plain cards non-confident. Scale can't separate them either
+    (sleeve inner card 1.03-1.15x; real print windows 1.04-1.13x; GL dark windows 1.151-1.157x).
+- The synthetic sleeve/toploader gives precheck_holder signal_count 0, so the holder check doesn't
+  back this up.
+- Follow-up: real sleeved-card photos (clear plastic shows the table through the gap, plus a specular
   stripe), then a band-transparency test; or a camera-guide prompt to remove sleeves.
 
-## 4. Held-card cutoff is 1.15x, not the proposed 1.03x cap
-- The Grading Lead proposed capping a trusted encloser at about 1.03x the card. That is not possible:
-  real cards have their own card-shaped nested frames (print window, inner frame) at 1.04-1.13x of the
-  card edge (Growlithe 1.04-1.10, Zorua 1.04-1.11, Kyogre 1.05-1.13; candidates within 1% of card shape, measured
-  on the 1600 px real photos, round4/dbg.log),
-  and the cream synthetic card's frame sits at 1.145x. A 1.03x cap made ordinary cards non-confident.
-- Implemented instead (card-locator.ts, engineer assumption): a chosen outline is never trusted when it
-  holds a clean card-shaped quad (aspect <=1.0%, edges along >=95% of every side, clean corners) 1.15x
-  or more smaller; 1.03x when the chosen outline is itself >2% off card shape (a toploader).
-- Result on the GL break set: confident-and-wrong 16 -> 2 (only the 1.06x sleeves, entry 3).
-  Margin to watch: the cream synthetic frame at 1.145x is close to 1.15x.
+## 4. Held-card cutoff is 1.16x, not the proposed 1.03x cap (round 5 recalibration)
+- A ~1.03x cap is not possible: real cards have their own card-shaped nested frames at 1.04-1.13x
+  (Growlithe 1.04-1.10, Zorua 1.04-1.11, Kyogre 1.05-1.13, 1600 px real photos, round4/dbg.log). The
+  GL dark-border plain cards' windows sit at 1.151-1.157x (round4/r5an.txt).
+- Round 5 cause of the plain-card rejections (GL ratio + dark sets, 0a07ffdd):
+  1. The pick ran along the card's shadow, 2.5-3.3% off card shape. That switched to the 1.03x
+     off-shape cutoff, which then fired on the card itself (1.03x inside) and on its print window.
+  2. For the dark set, the 1.15x cutoff sat just under the window at 1.151-1.157x.
+- Implemented (card-locator.ts):
+  - An off-shape pick (>2%) holding a clean card-shaped quad at most 1.045x smaller (2% slack) adopts
+    that quad as the card.
+  - The held cutoff is 1.16x. The 1.03x off-shape cutoff stays only when nothing is adopted.
+- Results on acb9960d vs 0a07ffdd:
+  - GL ratio: 0 -> 12 of 18 confident, IoU 0.997-0.998.
+  - GL dark: 11 -> 18 of 18.
+  - E2: 4 of 4. Real: 6 of 6, IoU 0.987-0.997.
+- Cost:
+  - GL ratio 1.20x/1.25x print-window cards (6) are not found. Their windows sit at 1.20/1.25x, which
+    is exactly the GL box 1.25 (inner card at 1.255x).
+  - crisp sleeve1.15 went from not found to confident-wrong (IoU 0.758): its inner card sits at
+    1.151x, the same as the dark windows.
 
 ## 5. adv_light_screenshot_2p5x3p5 is not rejected as not_card_like
 - Strict harness adv set: expected `precheck_not_card_like`; base passed it (wrong), now it gets

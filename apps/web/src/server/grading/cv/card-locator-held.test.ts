@@ -29,7 +29,8 @@ describe("card in a holder or box on wood", () => {
       expect(quadIoU(r.quad.points as unknown as Quad, truth)).toBeGreaterThanOrEqual(0.95);
     }, 60000);
   }
-  // Known gap (documented in CALIBRATION-TODO): an opaque sleeve only 1.06x the card looks exactly
-  // like the card's own border around a card-shaped print window, so it can still come back confident.
-  it.todo("card in a sleeve 1.06x on wood (held-*-sleeve1p06): not separable from a bordered card yet");
+  // Known gap (CALIBRATION-TODO entry 3, measured round 5): an opaque sleeve 1.03-1.15x looks exactly
+  // like a flat light card border around a card-shaped print window (GL sweep: 8 of 18 sleeves still
+  // confident). A uniform-band check would also make 6 of 18 GL plain light-bordered cards non-confident.
+  it.todo("card in an opaque sleeve 1.03x / 1.06x / 1.09x / 1.12x on wood: never a confident sleeve outline");
 });
