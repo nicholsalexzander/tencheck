@@ -280,6 +280,21 @@ export const gradeRulesFileSchema = z
       })
       .passthrough()
       .optional(),
+    sleeve_band: z
+      .object({
+        enabled: z.boolean(),
+        threshold: z.object({
+          scale_min: z.number().positive(),
+          scale_max: z.number().positive(),
+          uniform_fraction_min: z.number(),
+          tone_tolerance: z.number(),
+          side_spread_max: z.number(),
+          luma_min: z.number(),
+          band_trim: z.number(),
+        }),
+      })
+      .passthrough()
+      .optional(),
   })
   .passthrough();
 
@@ -342,6 +357,17 @@ export function cvPrechecks(rules: GradeRulesFile = GRADE_RULES): CvPrechecks {
 export function glareOpeningRuleMm(rules: GradeRulesFile = GRADE_RULES): number | null {
   const g = rules.glare_opening;
   return g?.enabled ? g.radius_mm : null;
+}
+
+/** JSON `sleeve_band`: the band-rule numbers, or null when the section is missing or disabled (the default). */
+export function sleeveBandRule(rules: GradeRulesFile = GRADE_RULES) {
+  const g = rules.sleeve_band;
+  return g?.enabled ? g.threshold : null;
+}
+
+/** The band-rule numbers whether or not the rule is enabled (for the env override and tests). */
+export function sleeveBandThreshold(rules: GradeRulesFile = GRADE_RULES) {
+  return rules.sleeve_band?.threshold ?? null;
 }
 
 /** JSON `retake_copy.fallback_user_message`: plain copy when no reason has its own message. */

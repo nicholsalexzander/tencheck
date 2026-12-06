@@ -10,6 +10,7 @@ import { z } from "zod";
 export const CV_PRECHECK_REASON_IDS = [
   "precheck_not_card_like",
   "precheck_card_not_found",
+  "precheck_sleeve_band",
   "precheck_screen",
   "precheck_holder",
   "precheck_missing",
@@ -45,6 +46,11 @@ export const precheckCardLikeSchema = z
      * all four sides. Missing counts as true (stored findings / goldens).
      */
     outline_confident: z.boolean().optional(),
+    /**
+     * True when the sleeve-band rule (grade-rules.json `sleeve_band`, on by default) is why the
+     * outline is not confident. Missing counts as false.
+     */
+    sleeve_band: z.boolean().optional(),
   })
   .passthrough();
 export type PrecheckCardLike = z.infer<typeof precheckCardLikeSchema>;
@@ -207,6 +213,11 @@ export function cardLikeShapeFailed(m: Record<string, unknown>): boolean {
   return m.outline_confident === false;
 }
 
+/** An unconfirmed outline that the sleeve-band rule rejected. Port of card_like_sleeve_band. */
+export function cardLikeSleeveBand(m: Record<string, unknown>): boolean {
+  return m.sleeve_band === true;
+}
+
 export function cardLikeFails(m: Record<string, unknown>, check: CvPrecheckCheck): boolean {
   return cardLikeShapeFailed(m) || cardLikeMeasureFails(m, check);
 }
@@ -268,6 +279,8 @@ export function firstFailingReason(precheck: unknown, rules: { cv_prechecks: CvP
       if (cardLikeShapeFailed(block)) {
         if (!shapeId) return check.reason_id;
         deferred = shapeId;
+        const sleeveId = typeof check.sleeve_reason_id === "string" ? check.sleeve_reason_id : null;
+        if (sleeveId && cardLikeSleeveBand(block)) deferred = sleeveId;
       }
       continue;
     }
@@ -290,6 +303,9 @@ export function cvPrecheckUserMessage(
     const shape = config.checks.find((c) => c.shape_reason_id === id);
     const shapeMsg = typeof shape?.shape_user_message === "string" ? shape.shape_user_message.trim() : "";
     if (shapeMsg) return shapeMsg;
+    const sleeve = config.checks.find((c) => c.sleeve_reason_id === id);
+    const sleeveMsg = typeof sleeve?.sleeve_user_message === "string" ? sleeve.sleeve_user_message.trim() : "";
+    if (sleeveMsg) return sleeveMsg;
     const check = config.checks.find((c) => c.reason_id === id || c.id === id);
     const msg = check?.user_message?.trim();
     if (msg) return msg;
@@ -326,6 +342,7 @@ export function combinePrechecks(blocks: FindingsPrecheck[]): FindingsPrecheck {
   }
   const confidences = cards.map((c) => c.outline_confident).filter((v): v is boolean => typeof v === "boolean");
   if (confidences.length) card_like.outline_confident = confidences.every(Boolean);
+  if (cards.some((c) => c.sleeve_band === true)) card_like.sleeve_band = true;
   return {
     card_like,
     screen_moire: { grid_score: Math.max(...screens.map((s) => s.grid_score)) },

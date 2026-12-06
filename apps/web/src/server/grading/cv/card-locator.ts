@@ -920,6 +920,95 @@ function cachedCandidates(em: EdgeMap): Candidate[] {
   return c;
 }
 
+export type SleeveBandParams = {
+  scale_min: number;
+  scale_max: number;
+  uniform_fraction_min: number;
+  tone_tolerance: number;
+  side_spread_max: number;
+  luma_min: number;
+  band_trim: number;
+};
+
+/**
+ * Sleeve-band rule (round 5, ON by default; numbers come from grade-rules.json `sleeve_band`, an
+ * assumption measured on synthetic images only). Given a trusted outline `quad` (working-raster
+ * coordinates), is there a clean card-shaped quad inside it at scale_min..scale_max linear, with a
+ * uniform light band between the two on all four sides? A sleeve, a toploader or a very light flat
+ * border all look like that, so the caller makes the outline non-confident.
+ */
+export function sleeveBandHit(
+  work: Raster,
+  det: { em: EdgeMap; s: number },
+  quad: Quad,
+  params: SleeveBandParams,
+): boolean {
+  const outerEm = quad.map((p) => ({ x: p.x * det.s, y: p.y * det.s })) as Quad;
+  const outerArea = quadArea(outerEm);
+  for (const c of cachedCandidates(det.em)) {
+    const k = Math.sqrt(outerArea / c.area);
+    if (k < params.scale_min || k > params.scale_max) continue;
+    if (!containsQuad(outerEm, c.quad) || aspectErr(c.quad) > HELD_CARD_ASPECT_PCT) continue;
+    if (!supportOk(c.support) || extendedEnds(det.em, c.quad) !== 0) continue;
+    if (fullLengthSupport(det.em, c.quad) < HELD_CARD_FULL_SUPPORT) continue;
+    const inner = c.quad.map((p) => ({ x: p.x / det.s, y: p.y / det.s })) as Quad;
+    if (uniformLightBand(work, quad, inner, k, params)) return true;
+  }
+  return false;
+}
+
+function uniformLightBand(work: Raster, outer: Quad, inner: Quad, k: number, p: SleeveBandParams): boolean {
+  const bw = k - 1;
+  const o = scaleQuad(outer, 1 - (p.band_trim * bw) / k);
+  const i = scaleQuad(inner, 1 + p.band_trim * bw);
+  const cx = (o[0].x + o[1].x + o[2].x + o[3].x) / 4;
+  const cy = (o[0].y + o[1].y + o[2].y + o[3].y) / 4;
+  const hist = [0, 1, 2, 3].map(() => new Uint32Array(256));
+  const xs = o.map((q) => q.x), ys = o.map((q) => q.y);
+  const x0 = Math.max(0, Math.floor(Math.min(...xs))), x1 = Math.min(work.width - 1, Math.ceil(Math.max(...xs)));
+  const y0 = Math.max(0, Math.floor(Math.min(...ys))), y1 = Math.min(work.height - 1, Math.ceil(Math.max(...ys)));
+  for (let y = y0; y <= y1; y += 2) {
+    for (let x = x0; x <= x1; x += 2) {
+      const pt = { x, y };
+      if (!pointInQuad(pt, o) || pointInQuad(pt, i)) continue;
+      // Side = the outer edge whose triangle with the centre holds the pixel.
+      let side = -1;
+      for (let e = 0; e < 4; e++) {
+        const a = o[e]!, b = o[(e + 1) % 4]!;
+        const tri = (a.x - cx) * (b.y - cy) - (a.y - cy) * (b.x - cx);
+        const u = (a.x - cx) * (y - cy) - (a.y - cy) * (x - cx);
+        const v = (x - cx) * (b.y - cy) - (y - cy) * (b.x - cx);
+        if (u * tri >= 0 && v * tri >= 0) {
+          side = e;
+          break;
+        }
+      }
+      if (side < 0) continue;
+      const j = (y * work.width + x) * 4;
+      const l = Math.round(0.299 * work.data[j]! + 0.587 * work.data[j + 1]! + 0.114 * work.data[j + 2]!);
+      hist[side]![l]!++;
+    }
+  }
+  const medians: number[] = [];
+  for (const h of hist) {
+    let n = 0;
+    for (const v of h) n += v;
+    if (n < 20) return false;
+    let acc = 0, med = 0;
+    for (let v = 0; v < 256; v++) {
+      acc += h[v]!;
+      if (acc * 2 >= n) { med = v; break; }
+    }
+    let within = 0;
+    for (let v = Math.max(0, med - p.tone_tolerance); v <= Math.min(255, med + p.tone_tolerance); v++) within += h[v]!;
+    if (within / n < p.uniform_fraction_min) return false;
+    medians.push(med);
+  }
+  const spread = Math.max(...medians) - Math.min(...medians);
+  const mean = medians.reduce((a, b) => a + b, 0) / 4;
+  return spread <= p.side_spread_max && mean >= p.luma_min;
+}
+
 export type LocateOptions = {
   /**
    * Only consider quads within this aspect error of 63.5x88.9 mm. Filtering before the pick lets

@@ -19,6 +19,7 @@ import {
   glareOpeningRuleMm,
   ratioFromLargerPercent,
   retakeRule,
+  sleeveBandThreshold,
   type AxisMeasurement,
   type FindingsPrecheck,
   type GradeRulesFile,
@@ -28,7 +29,8 @@ import {
 import { decodeImage, encodePng, lumaAt, toGray, type Raster } from "./image";
 import { failClosedPrecheck, measureFindingsPrecheck } from "./prechecks";
 import type { PrecheckFaceLog } from "../../scan-request-log";
-import { detectionEdges, locateCard, quadArea, quadIoU, SAME_OBJECT_IOU, validateOutline } from "./card-locator";
+import type { Quad } from "./card-locator";
+import { detectionEdges, locateCard, quadArea, quadIoU, SAME_OBJECT_IOU, sleeveBandHit, validateOutline } from "./card-locator";
 
 export type { QuadSource };
 
@@ -1106,6 +1108,23 @@ export function glareOpeningRadiusMm(
   return glareOpeningRuleMm(rules);
 }
 
+/**
+ * Sleeve-band rule (PR #27 round 5). ON by default: grade-rules.json `sleeve_band.enabled` (enabled
+ * per Alex 2026-12-06). Testing override: TENCHECK_SLEEVE_BAND = "1", "on", "true" or "yes" turns it
+ * on; "0", "off", "false" or "no" turns it off; unset or anything else uses the rules value.
+ */
+export const SLEEVE_BAND_ENV = "TENCHECK_SLEEVE_BAND";
+
+export function sleeveBandActive(
+  env: Record<string, string | undefined> = process.env,
+  rules: GradeRulesFile = GRADE_RULES,
+): boolean {
+  const raw = env[SLEEVE_BAND_ENV]?.trim().toLowerCase();
+  if (raw === "1" || raw === "on" || raw === "true" || raw === "yes") return sleeveBandThreshold(rules) != null;
+  if (raw === "0" || raw === "off" || raw === "false" || raw === "no") return false;
+  return rules.sleeve_band?.enabled === true && sleeveBandThreshold(rules) != null;
+}
+
 /** Exact squared Euclidean distance (Felzenszwalb) from each pixel to the nearest pixel where `seed` is 1. */
 function squaredDistanceTo(seed: Uint8Array, w: number, h: number): Float64Array {
   const INF = 1e20;
@@ -1249,7 +1268,7 @@ const inspectCache = new Map<string, CardVisionResult>();
 
 function inspectCacheKey(buf: Buffer, face: string): string {
   // The glare-peak flag changes the result, so it is part of the key.
-  return `${face}:${glareOpeningRadiusMm() ?? "-"}:${createHash("sha256").update(buf).digest("hex")}`;
+  return `${face}:${glareOpeningRadiusMm() ?? "-"}:${sleeveBandActive() ? "sb" : "-"}:${createHash("sha256").update(buf).digest("hex")}`;
 }
 
 export function inspectCardImage(buf: Buffer, face: "front" | "back" = "front"): CardVisionResult {
@@ -1373,6 +1392,16 @@ function inspectCardImageUncached(buf: Buffer, face: "front" | "back"): CardVisi
       edgeSupportMin = located.support.min;
     }
   }
+  // Sleeve-band rule (on by default): a trusted outline with a uniform light band to a clean
+  // card-shaped quad inside it is a sleeve, toploader or very light border, never graded.
+  let sleeveBand = false;
+  if (confident && chosen && sleeveBandActive()) {
+    const params = sleeveBandThreshold();
+    if (params && sleeveBandHit(raster, det, chosen.outline.fittedQuad as unknown as Quad, params)) {
+      sleeveBand = true;
+      confident = false;
+    }
+  }
   if (!chosen) {
     // Nothing card-shaped and no edges: same fail-closed precheck as before (not card-like).
     return {
@@ -1444,6 +1473,7 @@ function inspectCardImageUncached(buf: Buffer, face: "front" | "back"): CardVisi
   // A card-like photo whose outline is not confirmed retakes as precheck_card_not_found ("we
   // couldn't find all four edges"), never as framing or not_a_card.
   precheck.card_like.outline_confident = confident;
+  if (sleeveBand) precheck.card_like.sleeve_band = true;
   const diagnostics = {
     image_w: source.width,
     image_h: source.height,
