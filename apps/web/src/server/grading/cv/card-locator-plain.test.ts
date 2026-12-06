@@ -11,6 +11,9 @@ import { quadIoU, type Quad } from "./card-locator";
 // come back located and confident on the card's own outline. Fixtures: GL ratio and dark sets
 // (synthetic card on synthetic wood, review27-r4/gen_ratio.py and gen_dark.py; no third-party
 // image), downscaled to a 1200x1600 upload. Truth in working-raster coordinates.
+// These test the locator only. A flat white or yellow border can look like a sleeve band to the
+// sleeve-band rule (CALIBRATION-TODO.md), so the rule is turned off here.
+process.env.TENCHECK_SLEEVE_BAND = "0";
 const FX = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
 const RATIO_CARD: number[][] = [[335.6, 385.6], [906.3, 415.5], [864.4, 1214.4], [293.7, 1184.5]];
 const DARK_CARD: number[][] = [[379.7, 454.7], [855.2, 479.6], [820.3, 1145.3], [344.8, 1120.4]];

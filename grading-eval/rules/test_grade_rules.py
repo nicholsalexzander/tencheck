@@ -461,6 +461,8 @@ class RetakeCopy(unittest.TestCase):
             all_ids.add(c["reason_id"])
             if c.get("shape_reason_id"):
                 all_ids.add(c["shape_reason_id"])
+            if c.get("sleeve_reason_id"):
+                all_ids.add(c["sleeve_reason_id"])
         pat = raw_id_pattern(all_ids)
         # The pattern itself: an id with an underscore anywhere, and a one-word id anywhere in a
         # sentence; "holder" only as plain English ("sleeve or holder", "a holder").
@@ -510,6 +512,65 @@ class GlareOpening(unittest.TestCase):
         self.assertIn("enabled per Alex 2026-12-06", g["notes"])
         self.assertTrue(g["derivation"].strip())
         self.assertEqual(sorted(g["applies_to"]), ["glare_critical", "glare_global"])
+
+
+SLEEVE_COPY = "If the card is in a sleeve or holder, take it out. Otherwise, try a darker background."
+
+
+class SleeveBand(unittest.TestCase):
+    """PR #27 round 5: the sleeve-band rule is a rules value, ON by default (Alex, 2026-12-06)."""
+
+    def _card_like(self):
+        return [c for c in RULES["cv_prechecks"]["checks"] if c["id"] == "card_like"][0]
+
+    def test_on_by_default_as_a_dated_assumption(self):
+        g = RULES["sleeve_band"]
+        self.assertIs(g["enabled"], True)
+        self.assertIn("enabled per Alex 2026-12-06", g["notes"])
+        self.assertEqual(g["status"], "assumption")
+        self.assertIs(g["interpretation"], True)
+        self.assertRegex(g["checked_date"], DATE)
+        self.assertEqual(g["checked_date"], "2026-12-06")
+        self.assertTrue(g["derivation"].strip())
+        self.assertIn("6 of 18", g["derivation"])
+        self.assertEqual(
+            sorted(g["threshold"]),
+            ["band_trim", "luma_min", "scale_max", "scale_min", "side_spread_max", "tone_tolerance",
+             "uniform_fraction_min"],
+        )
+
+    def test_copy_does_not_assume_a_holder(self):
+        c = self._card_like()
+        self.assertEqual(c["sleeve_reason_id"], "precheck_sleeve_band")
+        self.assertEqual(c["sleeve_user_message"], SLEEVE_COPY)
+
+    def test_band_hit_is_its_own_retake_after_the_other_checks(self):
+        f = clean()
+        f["precheck"]["card_like"]["outline_confident"] = False
+        f["precheck"]["card_like"]["sleeve_band"] = True
+        self.assertEqual(first_failing_reason(f["precheck"], RULES), "precheck_sleeve_band")
+        self._assert_only_reason(f, "precheck_sleeve_band")
+        # A screen keeps its own reason; a non-card shape keeps not_card_like.
+        f2 = copy.deepcopy(f)
+        f2["precheck"]["screen_moire"]["grid_score"] = 0.5
+        self.assertEqual(first_failing_reason(f2["precheck"], RULES), "precheck_screen")
+        f3 = copy.deepcopy(f)
+        f3["precheck"]["card_like"]["aspect_error_pct"] = 30.0
+        self.assertEqual(first_failing_reason(f3["precheck"], RULES), "precheck_not_card_like")
+
+    def test_band_flag_without_unconfirmed_outline_changes_nothing(self):
+        f = clean()
+        f["precheck"]["card_like"]["sleeve_band"] = True
+        self.assertIsNone(first_failing_reason(f["precheck"], RULES))
+        f["precheck"]["card_like"]["outline_confident"] = False
+        f["precheck"]["card_like"]["sleeve_band"] = False
+        self.assertEqual(first_failing_reason(f["precheck"], RULES), "precheck_card_not_found")
+
+    def _assert_only_reason(self, f, reason):
+        for grader in ("psa", "cgc", "sgc"):
+            out = G(grader, copy.deepcopy(f))
+            self.assertEqual(out["status"], "retake", grader)
+            self.assertEqual(out["reasons"], [reason], grader)
 
 
 class CvPrecheck(unittest.TestCase):

@@ -1359,7 +1359,7 @@ describe("resolution floor at a 2400 px upload (Grading Lead probe: a true 1200 
 describe("retake copy (PR #27 round 3): plain words, fixed priority, never a raw rule id", () => {
   const ruleIds = GRADE_RULES.retake_rules.map((r) => r.id);
   const cv = cvPrechecks();
-  const cvIds = [cv.missing_block.reason_id, ...cv.checks.map((c) => c.reason_id), ...cv.checks.map((c) => c.shape_reason_id)].filter(
+  const cvIds = [cv.missing_block.reason_id, ...cv.checks.map((c) => c.reason_id), ...cv.checks.map((c) => c.shape_reason_id), ...cv.checks.map((c) => c.sleeve_reason_id)].filter(
     (x): x is string => typeof x === "string" && x.length > 0,
   );
   const allIds = [...new Set([...ruleIds, ...cvIds, "model_output_invalid"])];

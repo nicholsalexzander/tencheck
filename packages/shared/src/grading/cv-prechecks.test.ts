@@ -54,6 +54,7 @@ describe("cv_prechecks from grade-rules.json", () => {
     expect(CV_PRECHECK_REASON_IDS).toEqual([
       "precheck_not_card_like",
       "precheck_card_not_found",
+      "precheck_sleeve_band",
       "precheck_screen",
       "precheck_holder",
       "precheck_missing",
@@ -172,5 +173,31 @@ describe("cv_prechecks from grade-rules.json", () => {
     expect(combinePrechecks([located, unsure]).card_like.outline_confident).toBe(false);
     expect(combinePrechecks([located, unsure]).card_like.quad_source).toBe("located");
     expect(combinePrechecks([PASSING_PRECHECK]).card_like.outline_confident).toBeUndefined();
+  });
+
+  it("sleeve band (on by default): its own retake and exact copy, only on an unconfirmed outline", () => {
+    const rules = { cv_prechecks: cvPrechecks() };
+    const copy = "If the card is in a sleeve or holder, take it out. Otherwise, try a darker background.";
+    expect(GRADE_RULES.sleeve_band?.enabled).toBe(true);
+    expect(GRADE_RULES.sleeve_band?.notes).toContain("enabled per Alex 2026-12-06");
+    expect(GRADE_RULES.sleeve_band?.checked_date).toBe("2026-12-06");
+    expect(GRADE_RULES.sleeve_band?.status).toBe("assumption");
+    expect(CV_PRECHECK_REASON_IDS).toContain("precheck_sleeve_band");
+    const band = (extra: Record<string, unknown>) => ({
+      ...PASSING_PRECHECK,
+      card_like: { ...PASSING_PRECHECK.card_like, ...extra },
+    });
+    expect(firstFailingReason(band({ outline_confident: false, sleeve_band: true }), rules)).toBe("precheck_sleeve_band");
+    expect(cvPrecheckUserMessage(["precheck_sleeve_band"], cvPrechecks())).toBe(copy);
+    expect(retakeUserMessage(["precheck_sleeve_band"], GRADE_RULES)).toBe(copy);
+    expect(firstFailingReason(band({ outline_confident: false, sleeve_band: false }), rules)).toBe("precheck_card_not_found");
+    expect(firstFailingReason(band({ outline_confident: true, sleeve_band: true }), rules)).toBeNull();
+    // A screen keeps its own reason.
+    const screen = band({ outline_confident: false, sleeve_band: true });
+    screen.screen_moire = { grid_score: 0.5 };
+    expect(firstFailingReason(screen, rules)).toBe("precheck_screen");
+    const merged = combinePrechecks([PASSING_PRECHECK, band({ outline_confident: false, sleeve_band: true })]);
+    expect(merged.card_like.sleeve_band).toBe(true);
+    expect(combinePrechecks([PASSING_PRECHECK, PASSING_PRECHECK]).card_like.sleeve_band).toBeUndefined();
   });
 });
