@@ -496,6 +496,22 @@ class RetakeCopy(unittest.TestCase):
         self.assertIn("model_output_invalid", copy_["priority"])
 
 
+class GlareOpening(unittest.TestCase):
+    """PR #27 round 4: the 1.5 mm glare opening is a rules value, ON by default (Alex, 2026-12-06)."""
+
+    def test_on_by_default_as_a_dated_assumption(self):
+        g = RULES["glare_opening"]
+        self.assertIs(g["enabled"], True)
+        self.assertEqual(g["radius_mm"], 1.5)
+        self.assertEqual(g["status"], "assumption")
+        self.assertIs(g["interpretation"], True)
+        self.assertRegex(g["checked_date"], DATE)
+        self.assertEqual(g["checked_date"], "2026-12-06")
+        self.assertIn("enabled per Alex 2026-12-06", g["notes"])
+        self.assertTrue(g["derivation"].strip())
+        self.assertEqual(sorted(g["applies_to"]), ["glare_critical", "glare_global"])
+
+
 class CvPrecheck(unittest.TestCase):
     """Deterministic CV pre-checks run before is_trading_card and before grading."""
 

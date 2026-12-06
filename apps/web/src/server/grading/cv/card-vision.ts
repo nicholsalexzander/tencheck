@@ -16,10 +16,12 @@ import {
   combinePrechecks,
   cvPrechecks,
   firstFailingReason,
+  glareOpeningRuleMm,
   ratioFromLargerPercent,
   retakeRule,
   type AxisMeasurement,
   type FindingsPrecheck,
+  type GradeRulesFile,
   type PhotoQualityImage,
   type QuadSource,
 } from "@tencheck/shared";
@@ -1081,20 +1083,27 @@ function isGlarePixel(raster: Raster, x: number, y: number): boolean {
 }
 
 /**
- * Glare-peak flag (PR #27 round 3, OFF by default; Grading Lead proposal, not yet approved).
- * When TENCHECK_GLARE_OPENING_MM is a positive number, a clipped pixel (V>=250, S<=25) counts as
- * glare only if it survives a morphological opening with a disk of that radius in mm, i.e. it is part
- * of a solid bright patch about 2r mm wide. Printed white text, chrome and holo sparkle are thinner
- * and drop out. Unset (default): every clipped pixel counts, exactly as before.
+ * Glare-peak opening (PR #27 round 4; ON by default, enabled per Alex 2026-12-06). The radius comes
+ * from grade-rules.json `glare_opening` (1.5 mm, a dated assumption). A clipped pixel (V>=250, S<=25)
+ * counts as glare only if it survives a morphological opening with a disk of that radius in mm, i.e.
+ * it is part of a solid bright patch about 2r mm wide. Printed white text, chrome and holo sparkle
+ * are thinner and drop out.
+ * Testing override: TENCHECK_GLARE_OPENING_MM = a positive mm value uses that radius; "0", "off",
+ * "false" or "none" turns the opening off (every clipped pixel counts, the old rule). Unset, empty or
+ * unparseable: the rules value.
  */
 export const GLARE_OPENING_ENV = "TENCHECK_GLARE_OPENING_MM";
 const CARD_LONG_MM = 88.9;
 
-export function glareOpeningRadiusMm(env: Record<string, string | undefined> = process.env): number | null {
-  const raw = env[GLARE_OPENING_ENV];
-  if (raw == null || raw.trim() === "") return null;
-  const mm = Number(raw);
-  return Number.isFinite(mm) && mm > 0 ? mm : null;
+export function glareOpeningRadiusMm(
+  env: Record<string, string | undefined> = process.env,
+  rules: GradeRulesFile = GRADE_RULES,
+): number | null {
+  const raw = env[GLARE_OPENING_ENV]?.trim().toLowerCase();
+  if (raw === "0" || raw === "off" || raw === "false" || raw === "none") return null;
+  const mm = raw ? Number(raw) : NaN;
+  if (Number.isFinite(mm) && mm > 0) return mm;
+  return glareOpeningRuleMm(rules);
 }
 
 /** Exact squared Euclidean distance (Felzenszwalb) from each pixel to the nearest pixel where `seed` is 1. */

@@ -273,6 +273,13 @@ export const gradeRulesFileSchema = z
       })
       .passthrough()
       .optional(),
+    glare_opening: z
+      .object({
+        enabled: z.boolean(),
+        radius_mm: z.number().positive(),
+      })
+      .passthrough()
+      .optional(),
   })
   .passthrough();
 
@@ -326,6 +333,15 @@ export function notACardUserMessage(rules: GradeRulesFile = GRADE_RULES): string
 /** Typed `grade-rules.json` `cv_prechecks`. Throws if the section is missing or malformed. */
 export function cvPrechecks(rules: GradeRulesFile = GRADE_RULES): CvPrechecks {
   return parseCvPrechecks(rules.cv_prechecks);
+}
+
+/**
+ * JSON `glare_opening`: radius in mm of the opening applied to the clipped-pixel glare mask, or null
+ * when the section is missing or disabled (every clipped pixel counts, the pre-round-4 rule).
+ */
+export function glareOpeningRuleMm(rules: GradeRulesFile = GRADE_RULES): number | null {
+  const g = rules.glare_opening;
+  return g?.enabled ? g.radius_mm : null;
 }
 
 /** JSON `retake_copy.fallback_user_message`: plain copy when no reason has its own message. */

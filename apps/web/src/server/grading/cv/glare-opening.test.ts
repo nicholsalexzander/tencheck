@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { GRADE_RULES } from "@tencheck/shared";
 import { GLARE_OPENING_ENV, glareOnCornersOrEdges, glareOpeningRadiusMm, openMask } from "./card-vision";
 
 // Canonical warped card: 1143 x 1600 px for 63.5 x 88.9 mm (18 px/mm).
@@ -26,13 +27,16 @@ const disk = (cx: number, cy: number, diameterMm: number) => (x: number, y: numb
 // Scattered 2-px bright specks and 1 mm-wide white text strokes (holo sparkle / printed white).
 const speckle = (x: number, y: number) => (x % 37 < 2 && y % 41 < 2) || (y > 60 && y < 78 && x > 100 && x < 900 && x % 30 < 4);
 
-describe("glare-peak flag (off by default)", () => {
-  it("is off unless the env var is a positive number", () => {
-    expect(glareOpeningRadiusMm({})).toBeNull();
-    expect(glareOpeningRadiusMm({ [GLARE_OPENING_ENV]: "" })).toBeNull();
+describe("glare-peak opening (on by default, enabled per Alex 2026-12-06)", () => {
+  it("defaults to the rules value (1.5 mm); the env var overrides it or turns it off", () => {
+    expect(glareOpeningRadiusMm({})).toBe(1.5);
+    expect(glareOpeningRadiusMm({ [GLARE_OPENING_ENV]: "" })).toBe(1.5);
+    expect(glareOpeningRadiusMm({ [GLARE_OPENING_ENV]: "abc" })).toBe(1.5);
     expect(glareOpeningRadiusMm({ [GLARE_OPENING_ENV]: "0" })).toBeNull();
-    expect(glareOpeningRadiusMm({ [GLARE_OPENING_ENV]: "abc" })).toBeNull();
-    expect(glareOpeningRadiusMm({ [GLARE_OPENING_ENV]: "1.5" })).toBe(1.5);
+    expect(glareOpeningRadiusMm({ [GLARE_OPENING_ENV]: "off" })).toBeNull();
+    expect(glareOpeningRadiusMm({ [GLARE_OPENING_ENV]: "2.5" })).toBe(2.5);
+    const disabled = { ...GRADE_RULES, glare_opening: { ...GRADE_RULES.glare_opening!, enabled: false } };
+    expect(glareOpeningRadiusMm({}, disabled)).toBeNull();
   });
 
   it("flag off keeps the old rule: scattered specks fire glare_critical", () => {
@@ -82,9 +86,9 @@ describe("glare-peak flag through inspectCardImage", () => {
     const buf = syntheticCardPng({ glare: { x: 40, y: 40, r: 6 } });
     const prev = process.env[GLARE_OPENING_ENV];
     try {
-      delete process.env[GLARE_OPENING_ENV];
+      process.env[GLARE_OPENING_ENV] = "off";
       const off = inspectCardImage(buf, "front");
-      process.env[GLARE_OPENING_ENV] = "1.5";
+      delete process.env[GLARE_OPENING_ENV];
       const on = inspectCardImage(buf, "front");
       expect(off.photo.glare_in_corner_or_border).toBe(true);
       expect(on.photo.glare_fraction).toBeLessThanOrEqual(off.photo.glare_fraction);
