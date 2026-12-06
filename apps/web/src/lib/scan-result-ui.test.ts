@@ -67,7 +67,11 @@ describe("not_a_card retake copy", () => {
     expect(retakeUserMessage(["not_a_card"])).toMatch(/screen/);
     expect(retakeUserMessage(["not_a_card"])).toMatch(/printout/);
     expect(retakeUserMessage(["not_a_card"])).not.toMatch(/PSA/);
+    // blur_global now has its own JSON copy; the caller's fallback is only for unknown reasons.
     expect(retakeUserMessage(["blur_global"], undefined, "Photo quality is not good enough for a grade.")).toMatch(
+      /blurry/,
+    );
+    expect(retakeUserMessage(["unknown_reason"], undefined, "Photo quality is not good enough for a grade.")).toMatch(
       /Photo quality/,
     );
     expect(retakeUserMessage(["precheck_screen"])).toMatch(/screen/i);
