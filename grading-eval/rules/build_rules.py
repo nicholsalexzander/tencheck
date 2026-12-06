@@ -12,7 +12,7 @@ from rules_common import D1, SEV
 from rules_psa import psa
 from rules_cgc import cgc
 from rules_sgc import sgc
-from rules_schema import FINDINGS, RETAKE, RETAKE_COPY, ALGORITHM
+from rules_schema import FINDINGS, RETAKE, RETAKE_COPY, ALGORITHM, GLARE_OPENING
 from rules_precheck import CV_PRECHECKS
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -29,6 +29,7 @@ def main():
       "findings_schema": FINDINGS,
       "retake_rules": RETAKE,
       "retake_copy": RETAKE_COPY,
+      "glare_opening": GLARE_OPENING,
       "cv_prechecks": CV_PRECHECKS,
       "graders": {"psa": psa(), "cgc": cgc(), "sgc": sgc()},
       "algorithm": ALGORITHM,

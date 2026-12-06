@@ -503,6 +503,21 @@
     "checked_date": "2026-12-06",
     "notes": "TenCheck product copy and display order (PR #27 round 3). No rule id is ever shown to the user."
   },
+  "glare_opening": {
+    "enabled": true,
+    "radius_mm": 1.5,
+    "applies_to": [
+      "glare_global",
+      "glare_critical"
+    ],
+    "definition": "Before glare_fraction and glare_in_corner_or_border are measured, the clipped-pixel mask (HSV V>=250 and S<=25 on the rectified card) is opened with a disk of radius_mm (exact Euclidean distance; radius in px = radius_mm * long side px / 88.9). A clipped pixel counts as glare only if it is part of a solid bright patch about 2 * radius_mm = 3 mm across.",
+    "derivation": "Engineer/Grading Lead choice, not fitted: a 1.5 mm radius keeps a solid bright patch 3 mm or more across and drops anything narrower (scattered specks, thin printed white strokes, holo sparkle). Unit tests on an 18 px/mm card: an 8 mm hot spot on the border still fires, a 2 mm one does not, a 20 mm central reflection stays above the 1% glare_global share. Effect on the 6 real photos at 1600/2400 (PR #27 round 3): glare_critical on 12 of 12 runs without the opening, 0 of 12 with it.",
+    "status": "assumption",
+    "interpretation": true,
+    "source_url": "tencheck:design-assumption",
+    "checked_date": "2026-12-06",
+    "notes": "enabled per Alex 2026-12-06. TenCheck Engineer / Grading Lead assumption, not calibrated on labeled slabs. Known gap: a soft, low-contrast sheen (Growlithe real photo, top edge) has few fully clipped pixels and no longer fires; see CALIBRATION-TODO.md. Testing override: env TENCHECK_GLARE_OPENING_MM (a positive mm value, or 0/off to use the old every-pixel rule). Python reference: rules_engine.py takes glare_fraction and glare_in_corner_or_border as measured inputs and has no glare measurement of its own, so there is nothing to port; the opening lives only in card-vision.ts (documented gap)."
+  },
   "cv_prechecks": {
     "skip_vision_call_on_fail": true,
     "policy": "A false reject of a real card is worse than a missed non-card, because Gemini's is_trading_card gate still backs this up after the pre-checks and before grading. Thresholds are uncalibrated TenCheck assumptions; calibrate on labeled photos.",
