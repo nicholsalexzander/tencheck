@@ -83,7 +83,10 @@ CARD_LIKE = {
         "all four sides (or an edge runs on past the card's corners, e.g. the lip of a stand covering "
         "part of the card). The photo is retaken with shape_user_message, never reported as 'not a "
         "trading card' and never graded, because every measurement would come from a wrong outline. "
-        "A missing outline_confident field counts as true so stored findings and goldens are unchanged."
+        "A missing outline_confident field counts as true so stored findings and goldens are unchanged. "
+        "Checked last (2026-12-05): if card_like also fails on quad_detected, aspect or print, the reason "
+        "is reason_id (not card-like); if screen_moire or holder_plastic fails, that check's reason is "
+        "returned. Only a photo that passes everything else gets shape_reason_id."
     ),
     "overlap": (
         "The card size 63.5 x 88.9 mm is shared with retake_rules.aspect. The tight photo-quality "
@@ -365,9 +368,12 @@ def card_like_shape_failed(m):
 
 
 def card_like_fails(m, check):
+    return card_like_shape_failed(m) or card_like_measure_fails(m, check)
+
+
+def card_like_measure_fails(m, check):
+    """card_like on the measurements alone (quad, aspect, print), ignoring outline_confident."""
     t = check["threshold"]
-    if card_like_shape_failed(m):
-        return True
     if not m.get("quad_detected"):
         return True
     if float(m.get("aspect_error_pct", 999)) > t["aspect_error_pct_max"]:
@@ -410,13 +416,23 @@ def first_failing_reason(precheck, rules):
         return section["missing_block"]["reason_id"]
     cmap = _checks_by_id(section)
     order = section.get("order") or [c["id"] for c in section["checks"]]
+    # An unconfirmed outline on an otherwise card-like photo is "couldn't find the card edges"
+    # (shape_reason_id), reported only after every other check passes: a screen or a card in a
+    # holder keeps its own reason, and a non-card shape keeps not_card_like.
+    deferred = None
     for cid in order:
         check = cmap[cid]
         block = precheck.get(cid)
         if not isinstance(block, dict):
             return check["reason_id"]
+        if cid == "card_like":
+            if card_like_measure_fails(block, check):
+                return check["reason_id"]
+            if card_like_shape_failed(block):
+                if not check.get("shape_reason_id"):
+                    return check["reason_id"]
+                deferred = check["shape_reason_id"]
+            continue
         if _TESTERS[cid](block, check):
-            if cid == "card_like" and card_like_shape_failed(block) and check.get("shape_reason_id"):
-                return check["shape_reason_id"]
             return check["reason_id"]
-    return None
+    return deferred

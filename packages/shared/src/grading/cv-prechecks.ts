@@ -208,8 +208,12 @@ export function cardLikeShapeFailed(m: Record<string, unknown>): boolean {
 }
 
 export function cardLikeFails(m: Record<string, unknown>, check: CvPrecheckCheck): boolean {
+  return cardLikeShapeFailed(m) || cardLikeMeasureFails(m, check);
+}
+
+/** card_like on the measurements alone (quad, aspect, print), ignoring outline_confident. */
+export function cardLikeMeasureFails(m: Record<string, unknown>, check: CvPrecheckCheck): boolean {
   const t = isRecord(check.threshold) ? check.threshold : {};
-  if (cardLikeShapeFailed(m)) return true;
   if (!m.quad_detected) return true;
   if (numField(m, "aspect_error_pct", 999) > Number(t.aspect_error_pct_max ?? 20)) return true;
   if (numField(m, "print_energy", 0) < Number(t.print_energy_min ?? 1.5) && numField(m, "colorfulness", 0) < Number(t.colorfulness_min ?? 3.0)) {
@@ -249,19 +253,28 @@ export function firstFailingReason(precheck: unknown, rules: { cv_prechecks: CvP
   if (!isRecord(precheck)) return section.missing_block.reason_id;
   const cmap = asCheckMap(section);
   const order = section.order?.length ? section.order : section.checks.map((c) => c.id);
+  // An unconfirmed outline on an otherwise card-like photo is "couldn't find the card edges"
+  // (shape_reason_id), reported only after every other check passes: a screen or a card in a
+  // holder keeps its own reason, and a non-card shape keeps not_card_like.
+  let deferred: string | null = null;
   for (const cid of order) {
     const check = cmap[cid];
     if (!check) continue;
     const block = precheck[cid];
     if (!isRecord(block)) return check.reason_id;
-    const tester = TESTERS[cid];
-    if (tester?.(block, check)) {
+    if (cid === "card_like") {
       const shapeId = typeof check.shape_reason_id === "string" ? check.shape_reason_id : null;
-      if (cid === "card_like" && shapeId && cardLikeShapeFailed(block)) return shapeId;
-      return check.reason_id;
+      if (cardLikeMeasureFails(block, check)) return check.reason_id;
+      if (cardLikeShapeFailed(block)) {
+        if (!shapeId) return check.reason_id;
+        deferred = shapeId;
+      }
+      continue;
     }
+    const tester = TESTERS[cid];
+    if (tester?.(block, check)) return check.reason_id;
   }
-  return null;
+  return deferred;
 }
 
 export function cvPrecheckUserMessage(
