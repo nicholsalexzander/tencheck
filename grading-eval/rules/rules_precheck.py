@@ -76,7 +76,8 @@ CARD_LIKE = {
     "shape_reason_id": "precheck_card_not_found",
     "shape_user_message": (
         "We couldn't find all four edges of the card. Take it out of any stand, sleeve or holder, "
-        "lay it flat on a plain background, and keep the whole card in the frame."
+        "lay it flat on a plain background, and keep the whole card in the frame with a little space "
+        "around all four edges."
     ),
     "shape_fail_if": (
         "outline_confident is false: card-vision could not confirm a card outline with image edges on "
