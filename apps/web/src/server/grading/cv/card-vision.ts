@@ -154,6 +154,12 @@ const OCCLUSION_RESIDUAL_PX = 3;
  * at 12.2% and a fitted-over-slack page at 17.6% were located as cards.
  */
 const LOCATED_ASPECT_MAX_PCT = 4;
+/**
+ * A legacy fitted outline is trusted directly only if it is this close to 63.5x88.9 mm (the
+ * retake_rules.aspect limit). A fitted blob further off (a print window inside a dark border, a
+ * T206) is trusted only if the locator finds the same object (IoU >= LOCATED_AGREE_IOU). Round 4.
+ */
+const FITTED_DIRECT_ASPECT_MAX_PCT = 1.5;
 /** A located quad agreeing with a card-shaped (<= card_like cap) blob may use the card_like cap (T206 is ~20%). */
 const LOCATED_AGREE_IOU = 0.9;
 /** A located quad replaces a whole-photo outline only when it is clearly smaller than the photo. */
@@ -1330,6 +1336,12 @@ function inspectCardImageUncached(buf: Buffer, face: "front" | "back"): CardVisi
       const touchesFrame =
         frameMarginPctFromQuad(chosen.outline.fittedQuad, raster.width, raster.height) < FRAME_TOUCH_MARGIN_PCT;
       confident = check.ok && legacyCardShaped && !touchesFrame;
+      if (confident && legacyAspect > FITTED_DIRECT_ASPECT_MAX_PCT) {
+        // Off-shape fitted blob (a print window, a T206): trust it only if the locator finds the same
+        // object; otherwise it is not confident and the locator gets its normal turn below.
+        const wide = locateCard(raster, det);
+        confident = wide != null && quadIoU(wide.quad, chosen.outline.fittedQuad) >= LOCATED_AGREE_IOU;
+      }
       if (!confident && legacyCardShaped && touchesFrame) frameLike = true;
       if (!confident && legacyCardShaped && chosen.outline.residualPx > OCCLUSION_RESIDUAL_PX) biteBlob = chosen.outline;
     }
