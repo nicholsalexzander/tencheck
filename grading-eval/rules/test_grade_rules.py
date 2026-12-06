@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Validator + golden tests for grade-rules.json.  Run: python3 test_grade_rules.py -v"""
 import copy, json, os, re, unittest
-from rules_engine import Engine, load
+from rules_engine import Engine, load, retake_user_message
 from rules_precheck import PASSING_PRECHECK, first_failing_reason
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -144,6 +144,31 @@ def clean(front=50.3, back=50.4, conf=0.95):
         "photo_quality": [photo("front"), photo("back")],
         "precheck": copy.deepcopy(PASSING_PRECHECK),
     }
+
+
+def raw_id_pattern(all_ids):
+    """Matches a rule id in user copy: any id with an underscore, or a one-word id as a word in a
+    sentence (case-insensitive). "holder" is also English, so it only counts when not after
+    or/a/the/any ("sleeve or holder" is fine copy; "Reason holder." is a leaked id)."""
+    under = sorted(i for i in all_ids if "_" in i)
+    words = sorted(i for i in all_ids if "_" not in i and i != "holder")
+    parts = [r"\b(?:" + "|".join(under) + r")\b", r"\b(?:" + "|".join(words) + r")\b"]
+    if "holder" in all_ids:
+        parts.append(r"(?<!\bor )(?<!\ba )(?<!\bthe )(?<!\bany )\bholder\b")
+    return re.compile("|".join(parts), re.IGNORECASE)
+
+
+def failing_findings():
+    """A few realistic failing photos, one per kind of retake, for the rendered-copy test."""
+    out = []
+    f = clean(); f["precheck"]["card_like"]["outline_confident"] = False; out.append(f)
+    f = clean(); f["photo_quality"][0]["glare_in_corner_or_border"] = True; f["photo_quality"][0]["frame_margin_pct"] = 0; out.append(f)
+    f = clean(); f["photo_quality"][1]["rectified_aspect_error_pct"] = 6.0; out.append(f)
+    f = clean(); f["photo_quality"][0]["card_long_side_px"] = 500; out.append(f)
+    f = clean(); f["photo_quality"][0]["blur_laplacian_var"] = 5; out.append(f)
+    f = clean(); f["precheck"]["screen_moire"] = {"grid_score": 0.2}; out.append(f)
+    f = clean(); f["is_trading_card"] = {"value": False, "confidence": 0.95}; out.append(f)
+    return out
 
 
 def G(grader, f):
@@ -436,15 +461,32 @@ class RetakeCopy(unittest.TestCase):
             all_ids.add(c["reason_id"])
             if c.get("shape_reason_id"):
                 all_ids.add(c["shape_reason_id"])
-        pat = re.compile(r"\b(" + "|".join(sorted(i for i in all_ids if "_" in i)) + r")\b|^(" + "|".join(sorted(all_ids)) + r")$")
+        pat = raw_id_pattern(all_ids)
+        # The pattern itself: an id with an underscore anywhere, and a one-word id anywhere in a
+        # sentence; "holder" only as plain English ("sleeve or holder", "a holder").
+        for bad in ("Retake: quad", "Please fix the skew.", "aspect", "Reason holder.", "precheck_holder", "x Framing x"):
+            self.assertIsNotNone(pat.search(bad), bad)
+        for ok in ("Take it out of any stand, sleeve or holder, and retake.", "Remove the card from a holder."):
+            self.assertIsNone(pat.search(ok), ok)
         copy_ = RULES["retake_copy"]
-        msgs = [r["user_message"] for r in RULES["retake_rules"]]
-        msgs += list(copy_["extra_user_messages"].values()) + [copy_["fallback_user_message"]]
         for r in RULES["retake_rules"]:
             self.assertGreater(len(r["user_message"].strip()), 10, r["id"])
             self.assertEqual(copy_["priority"].index(r["id"]), r["message_priority"], r["id"])
-        for m in msgs:
-            self.assertIsNone(pat.search(m), m)
+        # Check what the user is actually shown: the rendered message for no reason, an unknown
+        # reason, every single reason, every pair, and the reasons the engine returns for real
+        # failing findings.
+        sets = [[], ["something_unknown"]] + [[i] for i in sorted(all_ids)]
+        sets += [[a, b] for a in sorted(all_ids) for b in sorted(all_ids)]
+        for f in failing_findings():
+            for grader in ("psa", "cgc", "sgc"):
+                out = G(grader, f)
+                self.assertEqual(out["status"], "retake", out)
+                sets.append(out["reasons"])
+        for reasons in sets:
+            m = retake_user_message(reasons, RULES)
+            self.assertGreater(len(m), 10, reasons)
+            self.assertIsNone(pat.search(m), (reasons, m))
+            self.assertNotIn("Retake required.", m)
         by = {r["id"]: r for r in RULES["retake_rules"]}
         glare = "There's a reflection on the card. Tilt it or move away from the light and retake."
         self.assertEqual(by["glare_global"]["user_message"], glare)
@@ -575,6 +617,8 @@ class CvPrecheck(unittest.TestCase):
         self.assertEqual(card_like["shape_reason_id"], "precheck_card_not_found")
         self.assertIn("stand", card_like["shape_user_message"])
         self.assertNotIn("doesn't look like a trading card", card_like["shape_user_message"])
+        # Never invite a tight crop (round 4).
+        self.assertIn("with a little space around all four edges", card_like["shape_user_message"])
 
     def test_screen_moire_fail_is_only_reason(self):
         f = clean()

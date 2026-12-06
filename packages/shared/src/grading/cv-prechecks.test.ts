@@ -161,6 +161,8 @@ describe("cv_prechecks from grade-rules.json", () => {
     // Otherwise card-like: couldn't find the card edges, with its own copy.
     expect(firstFailingReason({ ...PASSING_PRECHECK, card_like: unsure }, rules)).toBe("precheck_card_not_found");
     expect(retakeUserMessage(["precheck_card_not_found"])).toMatch(/couldn't find all four edges/);
+    // Never invite a tight crop (round 4): the whole card with space around all four edges.
+    expect(retakeUserMessage(["precheck_card_not_found"])).toMatch(/keep the whole card in the frame with a little space around all four edges\.$/);
   });
 
   it("combines outline_confident conservatively and reports a located source", () => {

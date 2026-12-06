@@ -1363,8 +1363,14 @@ describe("retake copy (PR #27 round 3): plain words, fixed priority, never a raw
     (x): x is string => typeof x === "string" && x.length > 0,
   );
   const allIds = [...new Set([...ruleIds, ...cvIds, "model_output_invalid"])];
-  // Ids with an underscore are never English; one-word ids (holder, quad, aspect...) can't be the whole message.
-  const rawId = new RegExp(`\\b(${allIds.filter((id) => id.includes("_")).join("|")})\\b|^(${allIds.join("|")})$`);
+  // Any id with an underscore, or a one-word id (quad, skew, aspect...) as a word anywhere in the
+  // message. "holder" is also English: it only counts when not after or/a/the/any ("sleeve or holder").
+  const under = allIds.filter((id) => id.includes("_"));
+  const words = allIds.filter((id) => !id.includes("_") && id !== "holder");
+  const rawId = new RegExp(
+    [`\\b(?:${under.join("|")})\\b`, `\\b(?:${words.join("|")})\\b`, "(?<!\\bor )(?<!\\ba )(?<!\\bthe )(?<!\\bany )\\bholder\\b"].join("|"),
+    "i",
+  );
   const GLARE = "There's a reflection on the card. Tilt it or move away from the light and retake.";
 
   it("every retake rule has its own copy and a priority", () => {
@@ -1373,6 +1379,15 @@ describe("retake copy (PR #27 round 3): plain words, fixed priority, never a raw
       expect(GRADE_RULES.retake_copy?.priority, r.id).toContain(r.id);
     }
     expect(GRADE_RULES.retake_copy?.extra_user_messages.model_output_invalid).toMatch(/try again/);
+  });
+
+  it("the raw-id pattern catches one-word ids inside a sentence, not English 'holder'", () => {
+    for (const bad of ["Retake: quad", "Please fix the skew.", "aspect", "Reason holder.", "precheck_holder", "x Framing x"]) {
+      expect(bad).toMatch(rawId);
+    }
+    for (const ok of ["Take it out of any stand, sleeve or holder, and retake.", "Remove the card from a holder."]) {
+      expect(ok).not.toMatch(rawId);
+    }
   });
 
   it("no user message ever contains a raw rule id (single reasons, pairs, unknown ids)", () => {
