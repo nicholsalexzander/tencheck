@@ -55,6 +55,23 @@ const STEADY_SEG_RATIO = 0.3;
 /** Nested quads: an inner quad this large relative to the outer one is the card's own print window. */
 const NESTED_WINDOW_RATIO = 0.78;
 /**
+ * Held-card test (round 4, Engineer assumption, checked 2026-12-06 on the GL break set, the 6 real
+ * photos and E2): a printed card's own nested card-shaped frames (print window, inner frame) sit at
+ * 1.01-1.15x of the card in every image measured (the cream synthetic's at 1.145x is the closest),
+ * so a clean card-shaped quad 1.15x or more inside the chosen quad means the chosen quad is a holder
+ * or box (GL box 1.25/1.6, toploader 1.12 + the card's 1.04 frame). A ~1.03x cap, as first asked,
+ * is not possible: real print windows are card-shaped at 1.04-1.13x (Growlithe, Zorua, Kyogre).
+ */
+const HELD_CARD_SCALE_MIN = 1.15;
+const HELD_CARD_ASPECT_PCT = 1.0;
+const HELD_CARD_FULL_SUPPORT = 0.95;
+/** Inset of the second, inside-only search (fraction of the chosen quad's box per side). */
+const HELD_CROP_INSET = 0.02;
+/** Chosen quads further than this from 63.5x88.9 mm use the small gap below instead (assumption). */
+const HELD_OFFSHAPE_ASPECT_PCT = 2.0;
+/** Gaps up to this are the same edge seen twice (shadow, bevel), never a holder (assumption). */
+const RING_SAME_EDGE_SCALE_MAX = 1.03;
+/**
  * An inner box down to this linear size of an enclosing card-shaped quad (a Pokémon text box is
  * about 0.5 of the card) may be walked out of, when the enclosing quad is a better card shape.
  */
@@ -704,6 +721,55 @@ function enclosedByObject(em: EdgeMap, all: Candidate[], inner: Candidate): bool
   );
 }
 
+/**
+ * Does `outer` hold a clean card-shaped quad (within HELD_CARD_ASPECT_PCT, edges along
+ * HELD_CARD_FULL_SUPPORT of every side, corners that stop) at least HELD_CARD_SCALE_MIN smaller?
+ * Then `outer` is a box, toploader or sleeve around the card and is never trusted.
+ */
+function holdsCardShapedQuad(em: EdgeMap, all: Candidate[], outer: Candidate, scaleMin: number): boolean {
+  return all.some(
+    (c) =>
+      c !== outer &&
+      Math.sqrt(outer.area / c.area) >= scaleMin &&
+      containsQuad(outer.quad, c.quad) &&
+      aspectErr(c.quad) <= HELD_CARD_ASPECT_PCT &&
+      supportOk(c.support) &&
+      extendedEnds(em, c.quad) === 0 &&
+      fullLengthSupport(em, c.quad) >= HELD_CARD_FULL_SUPPORT,
+  );
+}
+
+/**
+ * Same held-card test, looking again inside `outer` only: crop the working raster to the box
+ * inside `outer` (inset HELD_CROP_INSET) and search it on its own, so a plain card whose edges
+ * were crowded out of the whole-photo line search by the box or holder edges still shows up.
+ */
+function holdsCardInside(work: Raster, s: number, outer: Candidate, scaleMin: number): boolean {
+  const xs = outer.quad.map((p) => p.x / s), ys = outer.quad.map((p) => p.y / s);
+  const w0 = Math.max(...xs) - Math.min(...xs), h0 = Math.max(...ys) - Math.min(...ys);
+  const x0 = Math.max(0, Math.round(Math.min(...xs) + w0 * HELD_CROP_INSET));
+  const y0 = Math.max(0, Math.round(Math.min(...ys) + h0 * HELD_CROP_INSET));
+  const x1 = Math.min(work.width, Math.round(Math.max(...xs) - w0 * HELD_CROP_INSET));
+  const y1 = Math.min(work.height, Math.round(Math.max(...ys) - h0 * HELD_CROP_INSET));
+  const cw = x1 - x0, ch = y1 - y0;
+  if (cw < 32 || ch < 32) return false;
+  const data = new Uint8ClampedArray(cw * ch * 4);
+  for (let y = 0; y < ch; y++) {
+    const from = ((y0 + y) * work.width + x0) * 4;
+    data.set(work.data.subarray(from, from + cw * 4), y * cw * 4);
+  }
+  const det = detectionEdges({ width: cw, height: ch, data });
+  const outerWorkArea = outer.area / (s * s);
+  return cachedCandidates(det.em).some(
+    (c) =>
+      Math.sqrt(outerWorkArea / (c.area / (det.s * det.s))) >= scaleMin &&
+      aspectErr(c.quad) <= HELD_CARD_ASPECT_PCT &&
+      supportOk(c.support) &&
+      extendedEnds(det.em, c.quad) === 0 &&
+      fullLengthSupport(det.em, c.quad) >= HELD_CARD_FULL_SUPPORT,
+  );
+}
+
 /** Refine each side on the working raster: strongest gradient along the normal, least-squares line. */
 function refine(work: Raster, q: Quad): { quad: Quad; residualPx: number } {
   const lum = (x: number, y: number) => {
@@ -857,6 +923,13 @@ export function locateCard(work: Raster, det = detectionEdges(work), opts: Locat
   // A window inside a bigger object with real edges (a text box or art box inside a card of
   // another size, a print inside a printout) is never the card, even when it is card-shaped.
   if (enclosedByObject(det.em, all, best)) return null;
+  // ...and a quad that holds a clean card-shaped quad clearly smaller than itself is a toploader,
+  // sleeve or printed box around the card: never trust the bigger quad (round 4). An off-shape
+  // chosen quad (a toploader is a little wider than a card) holding any clean card-shaped quad
+  // more than RING_SAME_EDGE_SCALE_MAX smaller is the holder too.
+  const heldScaleMin = aspectErr(best.quad) > HELD_OFFSHAPE_ASPECT_PCT ? RING_SAME_EDGE_SCALE_MAX : HELD_CARD_SCALE_MIN;
+  if (holdsCardShapedQuad(det.em, all, best, heldScaleMin)) return null;
+  if (holdsCardInside(work, det.s, best, heldScaleMin)) return null;
   const coarse = best.quad.map((p) => ({ x: p.x / det.s, y: p.y / det.s })) as Quad;
   const refined = refine(work, coarse);
   // Refinement must not walk off the confirmed edges.
