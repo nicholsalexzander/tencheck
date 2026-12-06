@@ -196,6 +196,54 @@ GLARE_OPENING = {
     ),
 }
 
+# Sleeve-band rule (PR #27 round 5). ON by default: enabled per Alex 2026-12-06.
+SLEEVE_BAND = {
+    "enabled": True,
+    "applies_to": ["precheck_sleeve_band"],
+    "definition": (
+        "After an outline is trusted, look for a clean card-shaped quad (aspect error <= 1.0%, edges "
+        "along >= 95% of every side, corners that stop) inside it at scale_min..scale_max (linear). "
+        "Split the ring between the two quads into four side bands (each trimmed 20% of the ring "
+        "width at both edges). On Rec.601 luma, per side: uniform_fraction = share of band pixels "
+        "within tone_tolerance of that side's median. The rule fires when every side has "
+        "uniform_fraction >= uniform_fraction_min, the four side medians agree within "
+        "side_spread_max, and their mean is >= luma_min. A hit makes the outline non-confident and "
+        "the photo retakes as precheck_sleeve_band with the card_like.sleeve_user_message."
+    ),
+    "threshold": {
+        "scale_min": 1.02,
+        "scale_max": 1.16,
+        "uniform_fraction_min": 0.75,
+        "tone_tolerance": 12,
+        "side_spread_max": 5,
+        "luma_min": 200,
+        "band_trim": 0.2,
+    },
+    "derivation": (
+        "Measured offline on synthetic images only (round4/r5band.py, r5band2.txt, 2026-12-06): flags "
+        "12 of 12 opaque sleeves at 1.06-1.15x, 0 of 3 at 1.03x (band too thin), and every toploader "
+        "at 1.12-1.15x. It also flags 6 of 18 plain synthetic cards with a flat white border (GL dark "
+        "set: white_ctrl x4, 50_50, 58_42): their border measures like the sleeve band (luma 238 vs "
+        "228). Not tuned on real photos; real clear penny sleeves are not covered."
+    ),
+    "status": "assumption",
+    "interpretation": True,
+    "source_url": "tencheck:design-assumption",
+    "checked_date": "2026-12-06",
+    "notes": (
+        "enabled per Alex 2026-12-06. TenCheck Engineer / Grading Lead assumption, measured on "
+        "synthetic images only, never on real sleeved photos. Known costs: it also flags plain "
+        "synthetic cards with a flat white or very light border (10 of 36 GL ratio/dark plain cards "
+        "in round 5), it misses 1.03x sleeves and some 1.06-1.15x opaque sleeves (see "
+        "CALIBRATION-TODO.md), and a real white- or yellow-bordered card could be flagged until "
+        "calibrated on real photos. Zero new retakes on the 6 real photos at 1600/2400, the 4 E2 "
+        "fixtures and the strict harness. Testing override: env TENCHECK_SLEEVE_BAND = 0/off/false "
+        "turns it off, 1/on/true turns it on. "
+        "Python reference: rules_precheck.first_failing_reason reads card_like.sleeve_band as a "
+        "measured input; the band measurement itself lives only in card-locator.ts (documented gap)."
+    ),
+}
+
 # 2026-12-05 (PR #27, Grading Lead review of 0f264a4e): resolution and native_density lowered.
 _RESOLUTION_DATE = "2026-12-05"
 _RESOLUTION_NOTE = (

@@ -79,6 +79,18 @@ CARD_LIKE = {
         "lay it flat on a plain background, and keep the whole card in the frame with a little space "
         "around all four edges."
     ),
+    "sleeve_reason_id": "precheck_sleeve_band",
+    "sleeve_user_message": (
+        "If the card is in a sleeve or holder, take it out. Otherwise, try a darker background."
+    ),
+    "sleeve_fail_if": (
+        "outline_confident is false AND sleeve_band is true: the sleeve-band rule (grade-rules.json "
+        "`sleeve_band`, ON by default) found a uniform light band between the outline and a clean "
+        "card-shaped quad inside it, which a sleeve, toploader or a very light flat border all look "
+        "like. Reported like shape_reason_id (after every other check passes) but with "
+        "sleeve_user_message, never as 'not a trading card' and never graded. A missing sleeve_band "
+        "field counts as false."
+    ),
     "shape_fail_if": (
         "outline_confident is false: card-vision could not confirm a card outline with image edges on "
         "all four sides (or an edge runs on past the card's corners, e.g. the lip of a stand covering "
@@ -368,6 +380,11 @@ def card_like_shape_failed(m):
     return m.get("outline_confident") is False
 
 
+def card_like_sleeve_band(m):
+    """sleeve_band is optional; only an explicit True on an unconfirmed outline is a sleeve-band hit."""
+    return m.get("sleeve_band") is True
+
+
 def card_like_fails(m, check):
     return card_like_shape_failed(m) or card_like_measure_fails(m, check)
 
@@ -433,6 +450,8 @@ def first_failing_reason(precheck, rules):
                 if not check.get("shape_reason_id"):
                     return check["reason_id"]
                 deferred = check["shape_reason_id"]
+                if card_like_sleeve_band(block) and check.get("sleeve_reason_id"):
+                    deferred = check["sleeve_reason_id"]
             continue
         if _TESTERS[cid](block, check):
             return check["reason_id"]
