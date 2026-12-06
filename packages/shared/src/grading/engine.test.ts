@@ -3,7 +3,7 @@
  * The Python file remains the Grading Lead's source of truth and runs in CI.
  */
 import { describe, expect, it } from "vitest";
-import { GRADE_RULES, parseGradeRules } from "./grade-rules";
+import { GRADE_RULES, cvPrechecks, parseGradeRules, retakeFallbackUserMessage, retakeUserMessage } from "./grade-rules";
 import { FAIL_CLOSED_PRECHECK, PASSING_PRECHECK } from "./cv-prechecks";
 import { defaultFindings, passingPhoto, type GradeFindings } from "./findings";
 import { RULES_ENGINE, evaluateFindings, estimateFromEngine, rulesIdFor, toCompany } from "./engine";
@@ -1353,5 +1353,56 @@ describe("resolution floor at a 2400 px upload (Grading Lead probe: a true 1200 
     const r = (id: string) => GRADE_RULES.retake_rules.find((x) => x.id === id)?.threshold;
     expect(r("resolution")).toBe(1200);
     expect(r("native_density")).toBe(13.49);
+  });
+});
+
+describe("retake copy (PR #27 round 3): plain words, fixed priority, never a raw rule id", () => {
+  const ruleIds = GRADE_RULES.retake_rules.map((r) => r.id);
+  const cv = cvPrechecks();
+  const cvIds = [cv.missing_block.reason_id, ...cv.checks.map((c) => c.reason_id), ...cv.checks.map((c) => c.shape_reason_id)].filter(
+    (x): x is string => typeof x === "string" && x.length > 0,
+  );
+  const allIds = [...new Set([...ruleIds, ...cvIds, "model_output_invalid"])];
+  // Ids with an underscore are never English; one-word ids (holder, quad, aspect...) can't be the whole message.
+  const rawId = new RegExp(`\\b(${allIds.filter((id) => id.includes("_")).join("|")})\\b|^(${allIds.join("|")})$`);
+  const GLARE = "There's a reflection on the card. Tilt it or move away from the light and retake.";
+
+  it("every retake rule has its own copy and a priority", () => {
+    for (const r of GRADE_RULES.retake_rules) {
+      expect(r.user_message?.trim().length ?? 0, r.id).toBeGreaterThan(10);
+      expect(GRADE_RULES.retake_copy?.priority, r.id).toContain(r.id);
+    }
+    expect(GRADE_RULES.retake_copy?.extra_user_messages.model_output_invalid).toMatch(/try again/);
+  });
+
+  it("no user message ever contains a raw rule id (single reasons, pairs, unknown ids)", () => {
+    const sets: string[][] = [[], ["something_unknown"], ...allIds.map((id) => [id])];
+    for (const a of allIds) for (const b of allIds) sets.push([a, b]);
+    for (const reasons of sets) {
+      const msg = retakeUserMessage(reasons, GRADE_RULES, retakeFallbackUserMessage());
+      expect(msg.length, reasons.join(",")).toBeGreaterThan(10);
+      expect(msg, reasons.join(",")).not.toMatch(rawId);
+      expect(msg).not.toMatch(/Retake required\./);
+    }
+  });
+
+  it("uses the glare and aspect copy, and the most actionable reason first", () => {
+    expect(retakeUserMessage(["glare_critical", "glare_global"])).toBe(GLARE);
+    expect(retakeUserMessage(["aspect"])).toMatch(/^This card size isn't supported yet\./);
+    // Engine order puts glare before quad/aspect; the user sees the framing / outline fix first.
+    expect(retakeUserMessage(["glare_global", "framing"])).toMatch(/edge of the photo/);
+    expect(retakeUserMessage(["blur_global", "glare_critical"])).toBe(GLARE);
+    expect(retakeUserMessage(["model_output_invalid"])).toMatch(/Something went wrong/);
+    expect(retakeUserMessage(["finding_confidence", "model_output_invalid"])).toMatch(/corners, edges and surface/);
+  });
+
+  it("the engine summary for a glare retake is the glare copy, not 'Retake required. <ids>'", () => {
+    const f = clean();
+    f.photo_quality = f.photo_quality.map((p) => ({ ...p, glare_fraction: 0.03, glare_in_corner_or_border: true }));
+    const result = evaluateFindings(f, GRADE_RULES, [], "PSA");
+    const est = estimateFromEngine({ findings: f, result, grader: "PSA", cardName: "Glare", cardCategory: "sports" });
+    expect(est.retake_reasons).toEqual(expect.arrayContaining(["glare_critical", "glare_global"]));
+    expect(est.photo_quality.summary).toBe(GLARE);
+    expect(est.photo_quality.summary).not.toMatch(rawId);
   });
 });

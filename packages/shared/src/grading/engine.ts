@@ -16,6 +16,7 @@ import {
   cvPrechecks,
   isConfirmedTradingCard,
   retakeRule,
+  retakeFallbackUserMessage,
   retakeUserMessage,
   type GradeRulesFile,
   type GradeStep,
@@ -824,11 +825,7 @@ export function estimateFromEngine(input: {
   const missingBack = has("missing_face");
   const cannot = result.cannot_grade;
   const withholdNumbers = reshoot || cannot;
-  const retakeCopy = retakeUserMessage(
-    reasons,
-    GRADE_RULES,
-    `Retake required. ${result.retake.reasons.join(" ")}`.trim(),
-  );
+  const retakeCopy = retakeUserMessage(reasons, GRADE_RULES, retakeFallbackUserMessage(GRADE_RULES));
   const selectedRange =
     !withholdNumbers && pred.engine_status === "graded" && pred.low != null && pred.high != null
       ? { low: pred.low, high: pred.high }

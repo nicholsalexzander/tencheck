@@ -424,6 +424,36 @@ class NotACard(unittest.TestCase):
         self.assertTrue(self._rule()["user_message"])
 
 
+
+class RetakeCopy(unittest.TestCase):
+    """PR #27 round 3: every retake rule has plain copy and a display priority; no copy names a rule id."""
+
+    def test_every_rule_has_copy_and_priority(self):
+        ids = [r["id"] for r in RULES["retake_rules"]]
+        cv = RULES["cv_prechecks"]
+        all_ids = set(ids) | {"model_output_invalid", cv["missing_block"]["reason_id"]}
+        for c in cv["checks"]:
+            all_ids.add(c["reason_id"])
+            if c.get("shape_reason_id"):
+                all_ids.add(c["shape_reason_id"])
+        pat = re.compile(r"\b(" + "|".join(sorted(i for i in all_ids if "_" in i)) + r")\b|^(" + "|".join(sorted(all_ids)) + r")$")
+        copy_ = RULES["retake_copy"]
+        msgs = [r["user_message"] for r in RULES["retake_rules"]]
+        msgs += list(copy_["extra_user_messages"].values()) + [copy_["fallback_user_message"]]
+        for r in RULES["retake_rules"]:
+            self.assertGreater(len(r["user_message"].strip()), 10, r["id"])
+            self.assertEqual(copy_["priority"].index(r["id"]), r["message_priority"], r["id"])
+        for m in msgs:
+            self.assertIsNone(pat.search(m), m)
+        by = {r["id"]: r for r in RULES["retake_rules"]}
+        glare = "There's a reflection on the card. Tilt it or move away from the light and retake."
+        self.assertEqual(by["glare_global"]["user_message"], glare)
+        self.assertEqual(by["glare_critical"]["user_message"], glare)
+        self.assertTrue(by["aspect"]["user_message"].startswith("This card size isn't supported yet."))
+        self.assertLess(by["framing"]["message_priority"], by["glare_global"]["message_priority"])
+        self.assertIn("model_output_invalid", copy_["priority"])
+
+
 class CvPrecheck(unittest.TestCase):
     """Deterministic CV pre-checks run before is_trading_card and before grading."""
 

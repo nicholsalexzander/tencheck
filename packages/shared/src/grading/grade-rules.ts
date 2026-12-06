@@ -265,6 +265,14 @@ export const gradeRulesFileSchema = z
       .passthrough(),
     disclaimer: z.string(),
     cv_prechecks: z.unknown(),
+    retake_copy: z
+      .object({
+        priority: z.array(z.string()),
+        extra_user_messages: z.record(z.string()),
+        fallback_user_message: z.string(),
+      })
+      .passthrough()
+      .optional(),
   })
   .passthrough();
 
@@ -320,7 +328,16 @@ export function cvPrechecks(rules: GradeRulesFile = GRADE_RULES): CvPrechecks {
   return parseCvPrechecks(rules.cv_prechecks);
 }
 
-/** Copy for a retake: CV pre-check, not_a_card, then the first retake rule with a JSON user_message; else the fallback. */
+/** JSON `retake_copy.fallback_user_message`: plain copy when no reason has its own message. */
+export function retakeFallbackUserMessage(rules: GradeRulesFile = GRADE_RULES): string {
+  return rules.retake_copy?.fallback_user_message ?? "";
+}
+
+/**
+ * Copy for a retake: CV pre-check, not_a_card, then the reason that comes first in
+ * `retake_copy.priority` (most actionable first) with a JSON user_message; else the fallback.
+ * Never returns a raw rule id.
+ */
 export function retakeUserMessage(
   reasons: readonly string[] | undefined,
   rules: GradeRulesFile = GRADE_RULES,
@@ -332,10 +349,17 @@ export function retakeUserMessage(
     const msg = notACardUserMessage(rules);
     if (msg) return msg;
   }
-  // First reason (engine order) whose rule carries plain-language copy, e.g. resolution:
-  // "Move closer so the card fills most of the frame".
-  const fromRules = reasons?.map((id) => retakeRule(rules, id)?.user_message).find((m) => m && m.trim());
-  if (fromRules) return fromRules;
+  const priority = rules.retake_copy?.priority ?? [];
+  const rank = (id: string) => {
+    const i = priority.indexOf(id);
+    return i < 0 ? Number.MAX_SAFE_INTEGER : i;
+  };
+  const extra = rules.retake_copy?.extra_user_messages ?? {};
+  const ordered = [...(reasons ?? [])].sort((a, b) => rank(a) - rank(b));
+  for (const id of ordered) {
+    const msg = (retakeRule(rules, id)?.user_message ?? extra[id] ?? "").trim();
+    if (msg) return msg;
+  }
   return fallback;
 }
 
