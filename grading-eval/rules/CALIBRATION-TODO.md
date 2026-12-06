@@ -23,21 +23,35 @@ says what is known, the evidence, and the proposed follow-up. Nothing here is bu
 - Accepted as a known limitation pending Grading Lead sign-off and Alex's OK. Follow-up: a
   contrast-adaptive edge threshold for cream stock on light surfaces, checked on real photos.
 
-## 3. Card in an opaque sleeve 1.03-1.15x is still trusted (round 5: measured, not separable)
+## 3. Card in an opaque sleeve 1.03-1.15x (round 5: sleeve-band rule ON, partial)
 - GL sweep (36 opaque synthetics, 1.03-1.18x) on acb9960d: 8 of 18 sleeve images come back confident
   and wrong (sample 1.03/1.06/1.09, crisp 1.03/1.06/1.09/1.12/1.15; IoU 0.946-0.758). Also in the GL
   break set: sample and crisp sleeve1.06 (IoU 0.892). The modern-card sleeves are all not found.
-- Tried (offline, round4/r5band.py, r5band2.txt): "uniform light band on all four sides between the
-  outline and a clean card-shaped quad 1.02-1.16x inside it". Band = fraction of pixels within 12 of
-  each side's median >=0.75, sides agree within 5, mean luma >=200.
-  - Sleeves: flags 12 of 12 at 1.06-1.15x and 0 of 3 at 1.03x (the band is too thin to measure). It
-    also flags every toploader at 1.12-1.15x.
-  - Plain cards: it also flags 6 of 18 GL dark-set plain cards (white_ctrl x4, 50_50, 58_42). Their
-    flat white border measures the same as the sleeve band: fraction 0.89-1.00, luma 238 against the
-    sleeve's 228. The 4 white ratio cards are at risk too (white border, luma 238).
-  - Not shipped: it would turn confident plain cards non-confident. Scale can't separate them either
-    (sleeve inner card 1.03-1.15x; real print windows 1.04-1.13x; GL dark windows 1.151-1.157x).
-- The synthetic sleeve/toploader gives precheck_holder signal_count 0, so the holder check doesn't
+- Sleeve-band rule (grade-rules.json `sleeve_band`, rules_schema.SLEEVE_BAND; ON by default, enabled
+  per Alex 2026-12-06; env TENCHECK_SLEEVE_BAND=0/off to turn off): a trusted outline with a uniform
+  light band (>=75% of band pixels within 12 of each side's median, sides within 5, mean luma >=200)
+  between it and a clean card-shaped quad 1.02-1.16x inside it is not confident and retakes as
+  precheck_sleeve_band: "If the card is in a sleeve or holder, take it out. Otherwise, try a darker
+  background."
+- Measured (118-image GL/real list, flag off vs on, round4/sbcmp.py, 2026-12-06):
+  - Newly flagged sleeves: sample 1.06, sample 1.09, crisp 1.12 (+ break sample 1.06): 3 of the 9
+    sweep sleeves that were confident. Still confident and wrong with the rule on: sample 1.03,
+    crisp 1.03/1.06/1.09/1.15, modern 1.03 (and break crisp 1.06). The earlier offline 12/12 figure
+    used extra inner candidates (the second inside-only search); the shipped rule uses only the
+    locator's whole-photo candidates.
+  - Known gap: 1.03x sleeves (the band is too thin to measure). Follow-up: widen the centering and
+    edge-crop ranges a little for any card whose outline has a clean quad inside it at 1.02-1.06x, so
+    a sleeve-edge outline cannot give a falsely tight centering score; confirm on real sleeved photos.
+  - Zero new flags on Alex's 6 real photos at 1600 and 2400 (12 runs), the 4 E2 fixtures, the
+    toploaders (0/18 newly flagged; 5 of 18 were confident before and after) and every strict-harness
+    row (identical to flag off).
+- False flags (6 of 18 GL dark plain cards, 4 of 18 GL ratio plain cards; 10 total): synthetic
+  cards with a flat white border (dark white_ctrl x4, 50_50, 58_42; ratio white 1.08-1.16 x4). A flat
+  white border measures like the sleeve band (luma 238 vs 228). Those cards now retake with the sleeve
+  copy instead of being located. Before release this needs REAL white- and yellow-bordered card
+  photos (flat borders are common on real vintage and sports cards) to confirm the rule does not flag
+  them. If it does, raise luma_min or require a thin dark line between the bands, or turn it off.
+- The synthetic sleeve/toploader gives precheck_holder signal_count 0, so the holder check does not
   back this up.
 - Follow-up: real sleeved-card photos (clear plastic shows the table through the gap, plus a specular
   stripe), then a band-transparency test; or a camera-guide prompt to remove sleeves.
@@ -62,7 +76,12 @@ says what is known, the evidence, and the proposed follow-up. Nothing here is bu
   - GL ratio 1.20x/1.25x print-window cards (6) are not found. Their windows sit at 1.20/1.25x, which
     is exactly the GL box 1.25 (inner card at 1.255x).
   - crisp sleeve1.15 went from not found to confident-wrong (IoU 0.758): its inner card sits at
-    1.151x, the same as the dark windows.
+    1.151x, the same as the dark windows. Not fixed (round 5): the cutoff cannot go back to 1.15x
+    without rejecting the GL dark plain cards again, and the sleeve-band rule does not flag this
+    image. Documented gap, same as item 3.
+- 1.16x vs 1.157x: the margin between the GL dark-window cards (1.151-1.157x) and the cutoff is
+  0.3-0.9%. It is a synthetic-set calibration; it needs real dark-border cards (black or navy
+  borders with a card-shaped inner frame) to confirm or move the 1.16x cutoff.
 
 ## 5. adv_light_screenshot_2p5x3p5 is not rejected as not_card_like
 - Strict harness adv set: expected `precheck_not_card_like`; base passed it (wrong), now it gets
