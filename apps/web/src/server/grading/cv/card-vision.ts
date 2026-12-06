@@ -1074,18 +1074,111 @@ function isGlarePixel(raster: Raster, x: number, y: number): boolean {
   return v >= 250 && s <= 25;
 }
 
-function glareOnCornersOrEdges(warped: Raster): { fraction: number; onCornerOrBorder: boolean } {
+/**
+ * Glare-peak flag (PR #27 round 3, OFF by default; Grading Lead proposal, not yet approved).
+ * When TENCHECK_GLARE_OPENING_MM is a positive number, a clipped pixel (V>=250, S<=25) counts as
+ * glare only if it survives a morphological opening with a disk of that radius in mm, i.e. it is part
+ * of a solid bright patch about 2r mm wide. Printed white text, chrome and holo sparkle are thinner
+ * and drop out. Unset (default): every clipped pixel counts, exactly as before.
+ */
+export const GLARE_OPENING_ENV = "TENCHECK_GLARE_OPENING_MM";
+const CARD_LONG_MM = 88.9;
+
+export function glareOpeningRadiusMm(env: Record<string, string | undefined> = process.env): number | null {
+  const raw = env[GLARE_OPENING_ENV];
+  if (raw == null || raw.trim() === "") return null;
+  const mm = Number(raw);
+  return Number.isFinite(mm) && mm > 0 ? mm : null;
+}
+
+/** Exact squared Euclidean distance (Felzenszwalb) from each pixel to the nearest pixel where `seed` is 1. */
+function squaredDistanceTo(seed: Uint8Array, w: number, h: number): Float64Array {
+  const INF = 1e20;
+  const d = new Float64Array(w * h);
+  for (let i = 0; i < w * h; i++) d[i] = seed[i] ? 0 : INF;
+  const n = Math.max(w, h);
+  const f = new Float64Array(n);
+  const out = new Float64Array(n);
+  const v = new Int32Array(n);
+  const z = new Float64Array(n + 1);
+  const pass = (len: number) => {
+    let k = 0;
+    v[0] = 0;
+    z[0] = -INF;
+    z[1] = INF;
+    for (let q = 1; q < len; q++) {
+      let sx = (f[q]! + q * q - (f[v[k]!]! + v[k]! * v[k]!)) / (2 * q - 2 * v[k]!);
+      while (sx <= z[k]!) {
+        k--;
+        sx = (f[q]! + q * q - (f[v[k]!]! + v[k]! * v[k]!)) / (2 * q - 2 * v[k]!);
+      }
+      k++;
+      v[k] = q;
+      z[k] = sx;
+      z[k + 1] = INF;
+    }
+    k = 0;
+    for (let q = 0; q < len; q++) {
+      while (z[k + 1]! < q) k++;
+      out[q] = (q - v[k]!) * (q - v[k]!) + f[v[k]!]!;
+    }
+  };
+  for (let x = 0; x < w; x++) {
+    for (let y = 0; y < h; y++) f[y] = d[y * w + x]!;
+    pass(h);
+    for (let y = 0; y < h; y++) d[y * w + x] = out[y]!;
+  }
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) f[x] = d[y * w + x]!;
+    pass(w);
+    for (let x = 0; x < w; x++) d[y * w + x] = out[x]!;
+  }
+  return d;
+}
+
+/** Opening of a binary mask with a disk of radius r px (erode, then dilate), via two distance transforms. */
+export function openMask(mask: Uint8Array, w: number, h: number, r: number): Uint8Array {
+  const bg = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) bg[i] = mask[i] ? 0 : 1;
+  // Pixels outside the raster count as background, so a patch touching the card edge is not inflated.
+  const W = w + 2;
+  const H = h + 2;
+  const bgPad = new Uint8Array(W * H).fill(1);
+  for (let y = 0; y < h; y++) bgPad.set(bg.subarray(y * w, y * w + w), (y + 1) * W + 1);
+  const toBg = squaredDistanceTo(bgPad, W, H);
+  const r2 = r * r;
+  const eroded = new Uint8Array(W * H);
+  for (let i = 0; i < W * H; i++) eroded[i] = toBg[i]! > r2 ? 1 : 0;
+  const toEroded = squaredDistanceTo(eroded, W, H);
+  const out = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) out[y * w + x] = mask[y * w + x] && toEroded[(y + 1) * W + x + 1]! <= r2 ? 1 : 0;
+  }
+  return out;
+}
+
+export function glareOnCornersOrEdges(
+  warped: Raster,
+  openingRadiusMm: number | null = glareOpeningRadiusMm(),
+): { fraction: number; onCornerOrBorder: boolean } {
   const w = warped.width;
   const h = warped.height;
   const bandX = Math.max(8, Math.floor(w * 0.12));
   const bandY = Math.max(8, Math.floor(h * 0.12));
+  let mask: Uint8Array | null = null;
+  if (openingRadiusMm != null) {
+    const raw = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) raw[y * w + x] = isGlarePixel(warped, x, y) ? 1 : 0;
+    const rPx = (openingRadiusMm * Math.max(w, h)) / CARD_LONG_MM;
+    mask = openMask(raw, w, h, rPx);
+  }
   let hot = 0;
   let total = 0;
   let borderHot = 0;
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       total += 1;
-      if (!isGlarePixel(warped, x, y)) continue;
+      if (mask ? !mask[y * w + x] : !isGlarePixel(warped, x, y)) continue;
       hot += 1;
       if (x < bandX || x >= w - bandX || y < bandY || y >= h - bandY) borderHot += 1;
     }
@@ -1140,7 +1233,8 @@ const INSPECT_CACHE_MAX = 32;
 const inspectCache = new Map<string, CardVisionResult>();
 
 function inspectCacheKey(buf: Buffer, face: string): string {
-  return `${face}:${createHash("sha256").update(buf).digest("hex")}`;
+  // The glare-peak flag changes the result, so it is part of the key.
+  return `${face}:${glareOpeningRadiusMm() ?? "-"}:${createHash("sha256").update(buf).digest("hex")}`;
 }
 
 export function inspectCardImage(buf: Buffer, face: "front" | "back" = "front"): CardVisionResult {
