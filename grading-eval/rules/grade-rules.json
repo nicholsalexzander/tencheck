@@ -218,7 +218,8 @@
       "source_url": "tencheck:design-assumption",
       "checked_date": "2026-12-02",
       "notes": "TenCheck design assumption (identity gate). Threshold 0.80 is inclusive: value true and confidence >= 0.80 may grade. Calibrate on labeled photos (loose cards vs screens, printouts, proxies, other objects, and cards in holders).",
-      "user_message": "This doesn't look like a loose trading card. Please photograph one real card, out of any sleeve, toploader or slab, and not a screen or a printout."
+      "user_message": "This doesn't look like a loose trading card. Please photograph one real card, out of any sleeve, toploader or slab, and not a screen or a printout.",
+      "message_priority": 0
     },
     {
       "id": "missing_face",
@@ -229,7 +230,9 @@
       "interpretation": true,
       "source_url": "tencheck:design-assumption",
       "checked_date": "2026-12-01",
-      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."
+      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold).",
+      "user_message": "We need photos of both the front and the back. Add the missing side and try again.",
+      "message_priority": 1
     },
     {
       "id": "holder",
@@ -240,7 +243,9 @@
       "interpretation": true,
       "source_url": "tencheck:design-assumption",
       "checked_date": "2026-12-01",
-      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."
+      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold).",
+      "user_message": "Please take the card out of any sleeve, toploader or slab and photograph the card itself.",
+      "message_priority": 2
     },
     {
       "id": "multi",
@@ -251,7 +256,9 @@
       "interpretation": true,
       "source_url": "tencheck:design-assumption",
       "checked_date": "2026-12-01",
-      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."
+      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold).",
+      "user_message": "Please photograph one card at a time, out of any slab.",
+      "message_priority": 3
     },
     {
       "id": "resolution",
@@ -263,7 +270,8 @@
       "source_url": "tencheck:design-assumption",
       "checked_date": "2026-12-05",
       "notes": "TenCheck engineer assumption, pending Grading Lead calibration on real photos. Derivation: 1200 px is a card at about 50% of a 2400 px upload (the new upload size), i.e. 13.5 px/mm; native_density = 1200 / 88.9 = 13.498, floored to 13.49 so the two rules agree at exactly 1200 px. Eval sample: PR #27 eval-results.md, 66 items (39 gradeable cards; synthetic composites of real card scans on wood, cloth and plain surfaces, at 1600 and 2400 px). Not fitted to that set: the six small-card items (card 35-50% of the frame) still retake under 1200 px.",
-      "user_message": "The card is too small in the photo. Move closer so the card fills most of the frame, with a little space around all four edges."
+      "user_message": "The card is too small in the photo. Move closer so the card fills most of the frame, with a little space around all four edges.",
+      "message_priority": 6
     },
     {
       "id": "native_density",
@@ -275,7 +283,8 @@
       "source_url": "tencheck:design-assumption",
       "checked_date": "2026-12-05",
       "notes": "TenCheck engineer assumption, pending Grading Lead calibration on real photos. Derivation: 1200 px is a card at about 50% of a 2400 px upload (the new upload size), i.e. 13.5 px/mm; native_density = 1200 / 88.9 = 13.498, floored to 13.49 so the two rules agree at exactly 1200 px. Eval sample: PR #27 eval-results.md, 66 items (39 gradeable cards; synthetic composites of real card scans on wood, cloth and plain surfaces, at 1600 and 2400 px). Not fitted to that set: the six small-card items (card 35-50% of the frame) still retake under 1200 px.",
-      "user_message": "The card is too small in the photo. Move closer so the card fills most of the frame, with a little space around all four edges."
+      "user_message": "The card is too small in the photo. Move closer so the card fills most of the frame, with a little space around all four edges.",
+      "message_priority": 7
     },
     {
       "id": "blur_global",
@@ -286,7 +295,9 @@
       "interpretation": true,
       "source_url": "tencheck:design-assumption",
       "checked_date": "2026-12-01",
-      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."
+      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold).",
+      "user_message": "The photo is blurry. Hold the phone steady, tap the card to focus, and retake.",
+      "message_priority": 13
     },
     {
       "id": "blur_corner",
@@ -297,7 +308,9 @@
       "interpretation": true,
       "source_url": "tencheck:design-assumption",
       "checked_date": "2026-12-01",
-      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."
+      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold).",
+      "user_message": "A corner of the card is blurry. Hold the phone flat above the card, tap to focus, and retake.",
+      "message_priority": 14
     },
     {
       "id": "glare_global",
@@ -308,7 +321,9 @@
       "interpretation": true,
       "source_url": "tencheck:design-assumption",
       "checked_date": "2026-12-01",
-      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."
+      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold).",
+      "user_message": "There's a reflection on the card. Tilt it or move away from the light and retake.",
+      "message_priority": 12
     },
     {
       "id": "glare_critical",
@@ -319,7 +334,9 @@
       "interpretation": true,
       "source_url": "tencheck:design-assumption",
       "checked_date": "2026-12-01",
-      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."
+      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold).",
+      "user_message": "There's a reflection on the card. Tilt it or move away from the light and retake.",
+      "message_priority": 11
     },
     {
       "id": "quad",
@@ -331,7 +348,8 @@
       "source_url": "tencheck:design-assumption",
       "checked_date": "2026-12-01",
       "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold).",
-      "user_message": "We couldn't find all four edges of the card. Lay it flat on a plain surface that contrasts with its border, with a little space around all four edges."
+      "user_message": "We couldn't find all four edges of the card. Lay it flat on a plain surface that contrasts with its border, with a little space around all four edges.",
+      "message_priority": 8
     },
     {
       "id": "skew",
@@ -342,7 +360,9 @@
       "interpretation": true,
       "source_url": "tencheck:design-assumption",
       "checked_date": "2026-12-01",
-      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."
+      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold).",
+      "user_message": "The card is at an angle in the photo. Hold the phone directly above the card and retake.",
+      "message_priority": 10
     },
     {
       "id": "aspect",
@@ -353,7 +373,9 @@
       "interpretation": true,
       "source_url": "tencheck:design-assumption",
       "checked_date": "2026-12-01",
-      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."
+      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold).",
+      "user_message": "This card size isn't supported yet. TenCheck grades standard 2.5 x 3.5 inch cards. If this is a standard card, lay it flat, hold the phone directly above it, and retake.",
+      "message_priority": 9
     },
     {
       "id": "framing",
@@ -365,7 +387,8 @@
       "source_url": "tencheck:design-assumption",
       "checked_date": "2026-12-01",
       "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold).",
-      "user_message": "Part of the card's edge is at the edge of the photo. Leave a little space around all four edges."
+      "user_message": "Part of the card's edge is at the edge of the photo. Leave a little space around all four edges.",
+      "message_priority": 5
     },
     {
       "id": "occlusion",
@@ -376,7 +399,9 @@
       "interpretation": true,
       "source_url": "tencheck:design-assumption",
       "checked_date": "2026-12-01",
-      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."
+      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold).",
+      "user_message": "Something is covering part of the card. Move fingers and objects off the card and retake.",
+      "message_priority": 4
     },
     {
       "id": "centering_confidence",
@@ -387,7 +412,9 @@
       "interpretation": true,
       "source_url": "tencheck:design-assumption",
       "checked_date": "2026-12-01",
-      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."
+      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold).",
+      "user_message": "We couldn't measure the card's borders for centering. Lay it flat on a plain background, hold the phone directly above it, and retake.",
+      "message_priority": 15
     },
     {
       "id": "centering_uncertainty",
@@ -398,7 +425,9 @@
       "interpretation": true,
       "source_url": "tencheck:design-assumption",
       "checked_date": "2026-12-01",
-      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."
+      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold).",
+      "user_message": "We couldn't measure the card's borders precisely enough for centering. Hold the phone directly above the card in even light and retake.",
+      "message_priority": 16
     },
     {
       "id": "finding_confidence",
@@ -409,7 +438,9 @@
       "interpretation": true,
       "source_url": "tencheck:design-assumption",
       "checked_date": "2026-12-01",
-      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."
+      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold).",
+      "user_message": "We couldn't see the corners, edges and surface clearly enough. Retake in even light with the card filling most of the frame.",
+      "message_priority": 17
     },
     {
       "id": "missing_finding",
@@ -420,7 +451,9 @@
       "interpretation": true,
       "source_url": "tencheck:design-assumption",
       "checked_date": "2026-12-01",
-      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."
+      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold).",
+      "user_message": "We couldn't check every corner and edge. Retake with the whole card in the frame, in even light.",
+      "message_priority": 18
     },
     {
       "id": "range_too_wide",
@@ -431,9 +464,45 @@
       "interpretation": true,
       "source_url": "tencheck:design-assumption",
       "checked_date": "2026-12-01",
-      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."
+      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold).",
+      "user_message": "We couldn't narrow the grade down enough from this photo. Retake in even light with the card filling most of the frame.",
+      "message_priority": 19
     }
   ],
+  "retake_copy": {
+    "priority": [
+      "not_a_card",
+      "missing_face",
+      "holder",
+      "multi",
+      "occlusion",
+      "framing",
+      "resolution",
+      "native_density",
+      "quad",
+      "aspect",
+      "skew",
+      "glare_critical",
+      "glare_global",
+      "blur_global",
+      "blur_corner",
+      "centering_confidence",
+      "centering_uncertainty",
+      "finding_confidence",
+      "missing_finding",
+      "range_too_wide",
+      "model_output_invalid"
+    ],
+    "extra_user_messages": {
+      "model_output_invalid": "Something went wrong while reading this photo. Please try again."
+    },
+    "fallback_user_message": "We couldn't grade this photo. Retake it on a plain background in even light.",
+    "status": "assumption",
+    "interpretation": true,
+    "source_url": null,
+    "checked_date": "2026-12-06",
+    "notes": "TenCheck product copy and display order (PR #27 round 3). No rule id is ever shown to the user."
+  },
   "cv_prechecks": {
     "skip_vision_call_on_fail": true,
     "policy": "A false reject of a real card is worse than a missed non-card, because Gemini's is_trading_card gate still backs this up after the pre-checks and before grading. Thresholds are uncalibrated TenCheck assumptions; calibrate on labeled photos.",

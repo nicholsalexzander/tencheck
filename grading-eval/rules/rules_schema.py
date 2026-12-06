@@ -106,15 +106,60 @@ _R = [
     ("missing_finding", "fewer than 4 corners or 4 edges, any centering axis null (unless design_borderless is true at confidence >= 0.90), surface_scan_confidence missing, or flags.alteration_suspected missing; for a grader whose steps limit diamond cut (CGC and SGC), cut missing", None, "Never fill a gap with a guess. Borderless/full-art cards with a confirmed design_borderless flag skip the centering-axis requirement instead of retaking."),
     ("range_too_wide", "for the chosen grader, high - low > threshold", 1.0, "If uncertainty still spans more than one whole grade, ask for a better photo instead of reporting a guess."),
 ]
-# Plain-language retake copy for photo-quality reasons the user can fix in one step.
+# Plain-language retake copy for every retake rule (2026-12-06, PR #27 round 3). The user never sees
+# a raw rule id. When several reasons fire, the app shows the message of the reason that comes first in
+# _MESSAGE_PRIORITY (most actionable first: wrong object/holder, framing and size, outline, angle,
+# glare, blur, then the model-side checks). Copy is TenCheck product copy (assumption).
+_TOO_SMALL = ("The card is too small in the photo. Move closer so the card fills most of the frame, "
+              "with a little space around all four edges.")
+_GLARE = "There's a reflection on the card. Tilt it or move away from the light and retake."
 _PHOTO_USER_MESSAGES = {
-    "resolution": "The card is too small in the photo. Move closer so the card fills most of the frame, "
-                  "with a little space around all four edges.",
-    "native_density": "The card is too small in the photo. Move closer so the card fills most of the frame, "
-                      "with a little space around all four edges.",
+    "missing_face": "We need photos of both the front and the back. Add the missing side and try again.",
+    "holder": "Please take the card out of any sleeve, toploader or slab and photograph the card itself.",
+    "multi": "Please photograph one card at a time, out of any slab.",
+    "resolution": _TOO_SMALL,
+    "native_density": _TOO_SMALL,
+    "blur_global": "The photo is blurry. Hold the phone steady, tap the card to focus, and retake.",
+    "blur_corner": "A corner of the card is blurry. Hold the phone flat above the card, tap to focus, and retake.",
+    "glare_global": _GLARE,
+    "glare_critical": _GLARE,
     "quad": "We couldn't find all four edges of the card. Lay it flat on a plain surface that contrasts "
             "with its border, with a little space around all four edges.",
+    "skew": "The card is at an angle in the photo. Hold the phone directly above the card and retake.",
+    "aspect": ("This card size isn't supported yet. TenCheck grades standard 2.5 x 3.5 inch cards. If this "
+               "is a standard card, lay it flat, hold the phone directly above it, and retake."),
     "framing": "Part of the card's edge is at the edge of the photo. Leave a little space around all four edges.",
+    "occlusion": "Something is covering part of the card. Move fingers and objects off the card and retake.",
+    "centering_confidence": ("We couldn't measure the card's borders for centering. Lay it flat on a plain "
+                             "background, hold the phone directly above it, and retake."),
+    "centering_uncertainty": ("We couldn't measure the card's borders precisely enough for centering. Hold the "
+                              "phone directly above the card in even light and retake."),
+    "finding_confidence": ("We couldn't see the corners, edges and surface clearly enough. Retake in even "
+                           "light with the card filling most of the frame."),
+    "missing_finding": ("We couldn't check every corner and edge. Retake with the whole card in the frame, "
+                        "in even light."),
+    "range_too_wide": ("We couldn't narrow the grade down enough from this photo. Retake in even light with "
+                       "the card filling most of the frame."),
+}
+# Most actionable first. not_a_card and the CV pre-checks are always shown first (engine returns them alone).
+_MESSAGE_PRIORITY = [
+    "not_a_card", "missing_face", "holder", "multi", "occlusion", "framing", "resolution", "native_density",
+    "quad", "aspect", "skew", "glare_critical", "glare_global", "blur_global", "blur_corner",
+    "centering_confidence", "centering_uncertainty", "finding_confidence", "missing_finding",
+    "range_too_wide", "model_output_invalid",
+]
+# Copy for reasons that are not retake_rules, and the fallback for any unknown reason.
+RETAKE_COPY = {
+    "priority": _MESSAGE_PRIORITY,
+    "extra_user_messages": {
+        "model_output_invalid": "Something went wrong while reading this photo. Please try again.",
+    },
+    "fallback_user_message": "We couldn't grade this photo. Retake it on a plain background in even light.",
+    "status": "assumption",
+    "interpretation": True,
+    "source_url": None,
+    "checked_date": "2026-12-06",
+    "notes": "TenCheck product copy and display order (PR #27 round 3). No rule id is ever shown to the user.",
 }
 
 # 2026-12-05 (PR #27, Grading Lead review of 0f264a4e): resolution and native_density lowered.
@@ -147,8 +192,9 @@ for rid, cond, thr, reason in _R:
     r.update(prov("assumption", TENCHECK, date, None, note))
     if rid == "not_a_card":
         r["user_message"] = _NOT_A_CARD_USER_MESSAGE
-    elif rid in _PHOTO_USER_MESSAGES:
+    else:
         r["user_message"] = _PHOTO_USER_MESSAGES[rid]
+    r["message_priority"] = _MESSAGE_PRIORITY.index(rid)
     RETAKE.append(r)
 
 ALGORITHM = {
