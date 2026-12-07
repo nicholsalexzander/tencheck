@@ -15,9 +15,12 @@ import {
   applyGeminiToFindings,
   defaultGeminiTransport,
   estimateGeminiCostUsd,
+  geminiBilledOutputTokens,
   geminiFallbackTimeoutMs,
   geminiHttpKind,
   geminiRetryWaitMs,
+  geminiUsageLogWithCost,
+  geminiUsageTokensFromJson,
   isGeminiQuotaBusy,
   isGeminiUnavailableBusy,
   isRetryableGeminiBusy,
@@ -30,7 +33,9 @@ import {
   shouldSkipPrimaryRetries,
   EXPECTED_CROP_IDS,
   GEMINI_FINDINGS_PROMPT,
+  GEMINI_INPUT_USD_PER_TOKEN,
   GEMINI_MIN_ATTEMPT_MS,
+  GEMINI_OUTPUT_USD_PER_TOKEN,
   GEMINI_PRIMARY_RETRIES,
   GEMINI_RESPONSE_SCHEMA,
   type GeminiTransport,
@@ -424,7 +429,13 @@ describe("Gemini findings parser", () => {
 
 const CROP = { id: "front_tl", png: Buffer.from("x"), width: 1, height: 1 };
 
-function okGeminiJson(ids: readonly string[] = [CROP.id]) {
+function okGeminiJson(
+  ids: readonly string[] = [CROP.id],
+  usage: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number } = {
+    promptTokenCount: 11,
+    candidatesTokenCount: 7,
+  },
+) {
   return {
     candidates: [
       {
@@ -443,7 +454,7 @@ function okGeminiJson(ids: readonly string[] = [CROP.id]) {
         },
       },
     ],
-    usageMetadata: { promptTokenCount: 11, candidatesTokenCount: 7 },
+    usageMetadata: usage,
   };
 }
 
@@ -1456,5 +1467,142 @@ describe("Gemini overload retry and fallback", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+/** Live gemini-3.6-flash scan usageMetadata (not a real Gemini call). */
+const LIVE_THINKING_USAGE = {
+  promptTokenCount: 20_622,
+  candidatesTokenCount: 771,
+  thoughtsTokenCount: 1_396,
+} as const;
+
+describe("Gemini cost_usd bills thinking tokens as output", () => {
+  it("uses the Standard paid 3.8-flash / 3.6-flash rates ($0.75 / $3.75 per 1M)", () => {
+    expect(DEFAULT_GEMINI_MODEL).toBe("gemini-3.8-flash");
+    expect(DEFAULT_GEMINI_FALLBACK_MODEL).toBe("gemini-3.6-flash");
+    expect(GEMINI_INPUT_USD_PER_TOKEN).toBe(0.75 / 1_000_000);
+    expect(GEMINI_OUTPUT_USD_PER_TOKEN).toBe(3.75 / 1_000_000);
+  });
+
+  it("bills candidatesTokenCount + thoughtsTokenCount as output (0.023593)", () => {
+    // 20,622×$0.75/1M + (771+1,396)×$3.75/1M. Candidates-only was 0.018358 (~22% low).
+    expect(estimateGeminiCostUsd(20_622, 771, 1_396)).toBe(0.023593);
+    expect(estimateGeminiCostUsd(20_622, geminiBilledOutputTokens(771, 1_396))).toBe(0.023593);
+  });
+
+  it("treats a missing thoughtsTokenCount as 0", async () => {
+    const usage = geminiUsageTokensFromJson({
+      usageMetadata: { promptTokenCount: 20_622, candidatesTokenCount: 771 },
+    });
+    expect(usage).toEqual({ promptTokens: 20_622, candidatesTokens: 771, thoughtsTokens: 0 });
+    expect(geminiBilledOutputTokens(usage.candidatesTokens, usage.thoughtsTokens)).toBe(771);
+    expect(estimateGeminiCostUsd(usage.promptTokens, usage.candidatesTokens)).toBe(0.018358);
+    expect(estimateGeminiCostUsd(usage.promptTokens, usage.candidatesTokens, usage.thoughtsTokens)).toBe(
+      0.018358,
+    );
+
+    const result = await requestGeminiFindings({
+      crops: [CROP],
+      cardName: "Test",
+      key: "test-key",
+      maxRetries: 0,
+      fallbackModel: null,
+      transport: async () => ({
+        ok: true,
+        status: 200,
+        json: okGeminiJson([CROP.id], { promptTokenCount: 20_622, candidatesTokenCount: 771 }),
+      }),
+    });
+    expect(result.ok).toBe(true);
+    expect(result.promptTokens).toBe(20_622);
+    expect(result.completionTokens).toBe(771);
+    expect(estimateGeminiCostUsd(result.promptTokens, result.completionTokens)).toBe(0.018358);
+  });
+
+  it("stamps input, output, thinking, and cost_usd onto log usage", () => {
+    const usage = geminiUsageLogWithCost({
+      promptTokenCount: LIVE_THINKING_USAGE.promptTokenCount,
+      candidatesTokenCount: LIVE_THINKING_USAGE.candidatesTokenCount,
+      thoughtsTokenCount: LIVE_THINKING_USAGE.thoughtsTokenCount,
+      totalTokenCount: 20_622 + 771 + 1_396,
+    });
+    expect(usage).toMatchObject({
+      promptTokenCount: 20_622,
+      candidatesTokenCount: 771,
+      thoughtsTokenCount: 1_396,
+      cost_usd: 0.023593,
+    });
+  });
+
+  it("does not model cachedContentTokenCount", () => {
+    const usage = geminiUsageTokensFromJson({
+      usageMetadata: {
+        promptTokenCount: 20_622,
+        candidatesTokenCount: 771,
+        thoughtsTokenCount: 1_396,
+        cachedContentTokenCount: 4_000,
+      },
+    });
+    expect(usage).toEqual({
+      promptTokens: 20_622,
+      candidatesTokens: 771,
+      thoughtsTokens: 1_396,
+    });
+    expect(estimateGeminiCostUsd(usage.promptTokens, usage.candidatesTokens, usage.thoughtsTokens)).toBe(
+      0.023593,
+    );
+  });
+
+  it("sums cost across tries when the primary has no usage and the fallback succeeds", async () => {
+    const result = await requestGeminiFindings({
+      crops: [CROP],
+      cardName: "Test",
+      key: "test-key",
+      model: DEFAULT_GEMINI_MODEL,
+      fallbackModel: DEFAULT_GEMINI_FALLBACK_MODEL,
+      clock: { now: () => Date.now(), sleep: async () => {} },
+      transport: async (_body, model) => {
+        if (model === DEFAULT_GEMINI_MODEL) {
+          return { ok: false, status: 503, json: busyJson(503, "UNAVAILABLE") };
+        }
+        return { ok: true, status: 200, json: okGeminiJson([CROP.id], LIVE_THINKING_USAGE) };
+      },
+    });
+    expect(result.ok).toBe(true);
+    expect(result.model).toBe(DEFAULT_GEMINI_FALLBACK_MODEL);
+    expect(result.promptTokens).toBe(20_622);
+    expect(result.completionTokens).toBe(771 + 1_396);
+    expect(estimateGeminiCostUsd(result.promptTokens, result.completionTokens)).toBe(0.023593);
+  });
+
+  it("sums tokens from every try that reports usage", async () => {
+    const result = await requestGeminiFindings({
+      crops: [CROP],
+      cardName: "Test",
+      key: "test-key",
+      model: DEFAULT_GEMINI_MODEL,
+      fallbackModel: DEFAULT_GEMINI_FALLBACK_MODEL,
+      clock: { now: () => Date.now(), sleep: async () => {} },
+      transport: async (_body, model) => {
+        if (model === DEFAULT_GEMINI_MODEL) {
+          return {
+            ok: false,
+            status: 503,
+            json: {
+              ...busyJson(503, "UNAVAILABLE"),
+              usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 10, thoughtsTokenCount: 5 },
+            },
+          };
+        }
+        return { ok: true, status: 200, json: okGeminiJson([CROP.id], LIVE_THINKING_USAGE) };
+      },
+    });
+    expect(result.ok).toBe(true);
+    expect(result.promptTokens).toBe(100 + 20_622);
+    expect(result.completionTokens).toBe(10 + 5 + 771 + 1_396);
+    expect(estimateGeminiCostUsd(100 + 20_622, 10 + 771, 5 + 1_396)).toBe(
+      estimateGeminiCostUsd(result.promptTokens, result.completionTokens),
+    );
   });
 });

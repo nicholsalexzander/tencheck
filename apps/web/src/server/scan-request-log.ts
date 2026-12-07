@@ -24,6 +24,11 @@ export type GeminiUsageLog = {
   candidatesTokenCount: number | null;
   thoughtsTokenCount: number | null;
   totalTokenCount: number | null;
+  /**
+   * Estimated USD for this try: prompt input + (candidates + thinking) output
+   * at the 3.8/3.6 Flash Standard paid rates. Omitted until the grader stamps it.
+   */
+  cost_usd?: number;
   promptTokensDetails?: GeminiModalityTokenCount[];
   candidatesTokensDetails?: GeminiModalityTokenCount[];
 };

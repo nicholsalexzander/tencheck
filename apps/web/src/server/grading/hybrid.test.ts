@@ -166,6 +166,33 @@ describe("HybridGradingProvider", () => {
     expect(out.costUsd).toBeGreaterThan(0);
   });
 
+  it("bills thinking tokens as output on cost_usd (0.023593)", async () => {
+    const provider = new HybridGradingProvider({
+      apiKey: "test-key",
+      transport: async () => ({
+        ok: true,
+        json: {
+          candidates: [{ content: { parts: [{ text: JSON.stringify(cleanPayload()) }] } }],
+          usageMetadata: {
+            promptTokenCount: 20_622,
+            candidatesTokenCount: 771,
+            thoughtsTokenCount: 1_396,
+          },
+        },
+      }),
+    });
+    const out = await provider.grade({
+      front: LARGE_FRONT,
+      back: LARGE_BACK,
+      cardCategory: "sports",
+      cardName: "Thinking token cost",
+      grader: "PSA",
+    });
+    expect(out.promptTokens).toBe(20_622);
+    expect(out.completionTokens).toBe(771 + 1_396);
+    expect(out.costUsd).toBe(0.023593);
+  });
+
   it("records the fallback model id on modelVersion without inventing a grade", async () => {
     const models: string[] = [];
     const provider = new HybridGradingProvider({
