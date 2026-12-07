@@ -25,6 +25,11 @@ import { physicalCardPng, syntheticCardPng } from "./cv/synthetic";
 import { EXPECTED_CROP_IDS, type GeminiTransport } from "./gemini";
 import { logScanRequest, withScanLogContext } from "../scan-request-log";
 
+// These tests drive the hybrid path with the standard synthetic card, which has a flat white border.
+// The sleeve-band rule flags that like a sleeve (CALIBRATION-TODO.md item 3), so it is turned off
+// here; card-locator-sleeve*.test.ts cover the rule itself.
+process.env.TENCHECK_SLEEVE_BAND = "0";
+
 const CARD_MM = { w: 63.5, h: 88.9 };
 const CARD_H = 1760;
 const CARD_W = Math.round((CARD_H * CARD_MM.w) / CARD_MM.h);
