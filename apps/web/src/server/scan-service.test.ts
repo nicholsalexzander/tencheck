@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_GEMINI_FALLBACK_MODEL,
   DEFAULT_GEMINI_MODEL,
@@ -17,6 +17,7 @@ import { GradingUnavailableError, HybridGradingProvider } from "./grading";
 import { tinyPng } from "./image-meta";
 import { syntheticCardPng } from "./grading/cv/synthetic";
 import { createMemoryScanStore, type ScanStore } from "./scan-store";
+import { logScanRequest, withScanLogContext } from "./scan-request-log";
 import {
   createScan,
   getMe,
@@ -453,6 +454,48 @@ describe("scan API integration", () => {
     expect(me.entitlement.canScan).toBe(true);
     const events = await listEvents(db.db, 50);
     expect(events.map((e) => e.event_name)).not.toContain("scan_completed");
+  });
+
+  it("puts scan_id on the scans log even when Gemini returns grading_busy", async () => {
+    const db = setup();
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const provider = new HybridGradingProvider({
+      apiKey: "test-key",
+      model: DEFAULT_GEMINI_MODEL,
+      fallbackModel: DEFAULT_GEMINI_FALLBACK_MODEL,
+      clock: { now: () => Date.now(), sleep: async () => {} },
+      transport: async () => ({
+        ok: false,
+        status: 503,
+        json: { error: { code: 503, message: "high demand", status: "UNAVAILABLE" } },
+      }),
+    });
+    try {
+      await withScanLogContext(async () => {
+        await expect(
+          createScan(
+            db,
+            {
+              deviceId: "device-log-scan-id",
+              cardId: "gengar-fossil-holo",
+              front: realCardPng(),
+              back: realCardPng("back"),
+              scanId: "scan-id-from-start-job",
+            },
+            provider,
+          ),
+        ).rejects.toMatchObject({ name: "GradingBusyError", code: "grading_busy" });
+        logScanRequest(new Request("http://localhost/api/scans"), 503, Date.now());
+      });
+      const logged = JSON.parse(String(info.mock.calls.at(-1)?.[0])) as {
+        scan_id?: string;
+        primary_upstream_status?: { status?: number; error?: string };
+      };
+      expect(logged.scan_id).toBe("scan-id-from-start-job");
+      expect(logged.primary_upstream_status).toEqual({ status: 503, error: "UNAVAILABLE" });
+    } finally {
+      info.mockRestore();
+    }
   });
 
   it("does not count fallback 400/404/500 failures toward the 3 free scans", async () => {

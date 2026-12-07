@@ -1,6 +1,10 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
 export const GEMINI_LOG_MESSAGE_MAX = 120;
+/** Google RPC status strings (UNAVAILABLE, RESOURCE_EXHAUSTED, …) stay short. */
+export const GEMINI_RPC_STATUS_MAX = 48;
+/** Scan ids are UUIDs; cap anyway so a client-supplied value cannot bloat the log. */
+export const SCAN_ID_LOG_MAX = 80;
 
 export type GeminiAttemptOutcome = "ok" | "busy" | "error" | "timeout" | "quota" | "aborted";
 
@@ -28,12 +32,20 @@ export type GeminiAttemptLog = {
   model: string;
   /** Upstream HTTP status, or `"timeout"` / `"aborted"` when there was no response. */
   status?: number | "timeout" | "aborted";
+  /** Google RPC status (UNAVAILABLE, RESOURCE_EXHAUSTED, …) or TIMEOUT/ABORTED. */
+  error?: string;
   outcome?: GeminiAttemptOutcome;
   latency_ms?: number;
   quotaMetric?: string;
   retryDelayMs?: number;
   /** Gemini `usageMetadata` for this try, or `null` when missing / failed / timed out. */
   usage: GeminiUsageLog | null;
+};
+
+/** First primary try's HTTP status plus Google RPC string, when available. */
+export type GeminiPrimaryUpstreamStatus = {
+  status?: number | "timeout" | "aborted";
+  error?: string;
 };
 
 export type GeminiScanLog = {
@@ -43,6 +55,7 @@ export type GeminiScanLog = {
   gemini_model?: string;
   gemini_attempts?: number;
   gemini_attempt_log?: GeminiAttemptLog[];
+  primary_upstream_status?: GeminiPrimaryUpstreamStatus;
 };
 
 /** Card-vision numbers for one face. Measurements only: no pixels, no card text, no personal data. */
@@ -71,7 +84,7 @@ export type PrecheckScanLog = {
   faces: PrecheckFaceLog[];
 };
 
-type ScanLogStore = { gemini?: GeminiScanLog; precheck?: PrecheckScanLog };
+type ScanLogStore = { gemini?: GeminiScanLog; precheck?: PrecheckScanLog; scanId?: string };
 
 const scanLogAls = new AsyncLocalStorage<ScanLogStore>();
 
@@ -141,6 +154,34 @@ export function sanitizeGeminiLogText(raw: string, max = GEMINI_LOG_MESSAGE_MAX)
   return msg;
 }
 
+/**
+ * Google RPC status (`UNAVAILABLE`, `RESOURCE_EXHAUSTED`, …). Same key
+ * stripping as {@link sanitizeGeminiLogText}, capped shorter. Never logs
+ * prompt text, images, or API keys.
+ */
+export function sanitizeGeminiRpcStatus(
+  raw: string | null | undefined,
+  max = GEMINI_RPC_STATUS_MAX,
+): string | undefined {
+  if (typeof raw !== "string" || !raw.trim()) return undefined;
+  const cleaned = sanitizeGeminiLogText(raw, max);
+  return cleaned || undefined;
+}
+
+/** Keep this request's scan id for the scans log line. Never throws. */
+export function recordScanId(scanId: string | null | undefined): void {
+  const store = scanLogAls.getStore();
+  if (!store) return;
+  if (typeof scanId !== "string") return;
+  const trimmed = scanId.trim();
+  if (!trimmed) return;
+  store.scanId = trimmed.length > SCAN_ID_LOG_MAX ? trimmed.slice(0, SCAN_ID_LOG_MAX) : trimmed;
+}
+
+export function scanIdFromStore(): string | undefined {
+  return scanLogAls.getStore()?.scanId;
+}
+
 export function recordGeminiScanLog(info: {
   status?: number;
   error?: string | null;
@@ -175,8 +216,10 @@ export function recordGeminiAttempt(info: {
   const store = scanLogAls.getStore();
   if (!store) return;
   const prev = store.gemini ?? {};
+  const rpc = sanitizeGeminiRpcStatus(info.error);
   const entry: GeminiAttemptLog = { model: info.model, usage: info.usage ?? null };
   if (info.status != null) entry.status = info.status;
+  if (rpc) entry.error = rpc;
   if (info.outcome) entry.outcome = info.outcome;
   if (info.latencyMs != null) entry.latency_ms = info.latencyMs;
   if (info.quotaMetric) entry.quotaMetric = info.quotaMetric;
@@ -189,10 +232,16 @@ export function recordGeminiAttempt(info: {
     gemini_attempt_log: log,
   };
   if (typeof info.status === "number") next.gemini_status = info.status;
-  if (info.error) next.gemini_error = info.error;
+  if (rpc) next.gemini_error = rpc;
   else delete next.gemini_error;
   if (info.message) next.gemini_message = info.message;
   else delete next.gemini_message;
+  if (!prev.primary_upstream_status && (info.status != null || rpc)) {
+    const primary: GeminiPrimaryUpstreamStatus = {};
+    if (info.status != null) primary.status = info.status;
+    if (rpc) primary.error = rpc;
+    next.primary_upstream_status = primary;
+  }
   store.gemini = next;
 }
 
@@ -225,12 +274,14 @@ export function scanRequestLogLine(input: {
   status: number;
   durationMs: number;
   appVersion: string | null;
+  scanId?: string | null;
   geminiStatus?: number;
   geminiError?: string | null;
   geminiMessage?: string | null;
   geminiModel?: string;
   geminiAttempts?: number;
   geminiAttemptLog?: GeminiAttemptLog[];
+  primaryUpstreamStatus?: GeminiPrimaryUpstreamStatus;
   precheck?: PrecheckScanLog;
 }): string {
   const payload: Record<string, unknown> = {
@@ -240,12 +291,14 @@ export function scanRequestLogLine(input: {
     duration_ms: input.durationMs,
     app_version: input.appVersion,
   };
+  if (input.scanId) payload.scan_id = input.scanId;
   if (input.geminiStatus != null) payload.gemini_status = input.geminiStatus;
   if (input.geminiError) payload.gemini_error = input.geminiError;
   if (input.geminiMessage) payload.gemini_message = input.geminiMessage;
   if (input.geminiModel) payload.gemini_model = input.geminiModel;
   if (input.geminiAttempts != null) payload.gemini_attempts = input.geminiAttempts;
   if (input.geminiAttemptLog?.length) payload.gemini_attempt_log = input.geminiAttemptLog;
+  if (input.primaryUpstreamStatus) payload.primary_upstream_status = input.primaryUpstreamStatus;
   if (input.precheck) payload.precheck = input.precheck;
   return JSON.stringify(payload);
 }
@@ -259,12 +312,14 @@ export function logScanRequest(request: Request, status: number, startedAt: numb
       status,
       durationMs: Date.now() - startedAt,
       appVersion: appVersionFrom(request),
+      scanId: scanIdFromStore(),
       geminiStatus: gemini?.gemini_status,
       geminiError: gemini?.gemini_error,
       geminiMessage: gemini?.gemini_message,
       geminiModel: gemini?.gemini_model,
       geminiAttempts: gemini?.gemini_attempts,
       geminiAttemptLog: gemini?.gemini_attempt_log,
+      primaryUpstreamStatus: gemini?.primary_upstream_status,
       precheck,
     }),
   );

@@ -205,9 +205,12 @@ export type GeminiRetryClock = {
 };
 
 /**
- * At most one primary retry. A second 503 goes straight to the fallback.
- * Prod log cle1::q7jh7 showed three gemini-3.8-flash 503s eating the 45s
- * budget; gemini-3.6-flash never started. Two primary attempts max.
+ * At most one primary retry, and only when there is no fallback (or the
+ * failure is not a 503 / timeout / 429). A primary 503/UNAVAILABLE goes
+ * straight to the fallback with no backoff — prod 2026-12-07 6:56 AM ET
+ * spent 16.7s on gemini-3.8-flash 503, could not fit a retry under the
+ * reserved fallback 18s, then the fallback itself aborted at 18s (38.5s
+ * total, grading_busy).
  */
 export const GEMINI_PRIMARY_RETRIES = 1;
 export const GEMINI_BACKOFF_BASE_MS = 400;
@@ -278,10 +281,38 @@ export function isGeminiQuotaBusy(status?: number, rpcStatus?: string | null): b
   return rpcStatus?.trim().toUpperCase() === "RESOURCE_EXHAUSTED";
 }
 
-/** Timeout and per-model quota skip remaining primary retries and go to fallback. */
+/** Upstream 503 / Google RPC UNAVAILABLE. Distinct from 429 quota. */
+export function isGeminiUnavailableBusy(status?: number, rpcStatus?: string | null): boolean {
+  if (status === 400 || status === 401 || status === 403) return false;
+  if (status === 503) return true;
+  return rpcStatus?.trim().toUpperCase() === "UNAVAILABLE";
+}
+
+/**
+ * Skip remaining primary retries and go to fallback: timeout, per-model
+ * quota (429), or a primary 503/UNAVAILABLE (fast fallback, no backoff).
+ * 4xx other than those stay as they are (not busy, not retried).
+ */
 export function shouldSkipPrimaryRetries(err: GradingBusyError): boolean {
   if (err.timedOut) return true;
-  return isGeminiQuotaBusy(err.upstreamStatus, err.upstreamError);
+  if (isGeminiQuotaBusy(err.upstreamStatus, err.upstreamError)) return true;
+  return isGeminiUnavailableBusy(err.upstreamStatus, err.upstreamError);
+}
+
+/**
+ * Fallback per-try abort. 429 and timeout keep the usual 18s cap.
+ * After a primary 503, spend the leftover 45s budget (at least 18s when
+ * leftover allows it; never past remaining, so the total stays inside
+ * {@link GEMINI_BUDGET_MS}).
+ */
+export function geminiFallbackTimeoutMs(input: {
+  remainingMs: number;
+  attemptTimeoutMs: number;
+  useRemainingBudget?: boolean;
+}): number {
+  const leftover = Math.max(1, Math.floor(input.remainingMs));
+  if (input.useRemainingBudget) return leftover;
+  return Math.min(input.attemptTimeoutMs, leftover);
 }
 
 export type GeminiQuotaInfo = {
@@ -794,12 +825,16 @@ export async function requestGeminiFindings(input: {
   const { cropIds, body } = geminiFindingsBody(input.cardName, input.crops);
 
   const remaining = () => budgetMs - (clock.now() - startedAt);
-  // Reserve the fallback's full per-attempt abort up front so a primary 503
-  // retry or hang cannot spend it. 18s + 18s = 36s, 9s slack in 45s.
+  // Reserve the fallback's usual 18s abort so a primary hang cannot spend it.
+  // A primary 503 skips retry and may then give leftover budget to fallback.
   const fallbackReserveMs = fallbackModel ? attemptTimeoutMs : 0;
 
-  const runAttempt = (currentModel: string, reserveMs = 0) => {
-    const timeoutMs = Math.min(attemptTimeoutMs, Math.max(1, remaining() - reserveMs));
+  const runAttempt = (currentModel: string, reserveMs = 0, timeoutOverrideMs?: number) => {
+    const leftover = Math.max(1, remaining() - reserveMs);
+    const timeoutMs =
+      timeoutOverrideMs != null
+        ? Math.min(Math.max(1, timeoutOverrideMs), leftover)
+        : Math.min(attemptTimeoutMs, leftover);
     return requestGeminiFindingsOnce({
       body,
       cropIds,
@@ -836,11 +871,6 @@ export async function requestGeminiFindings(input: {
           if (fallbackModel && shouldSkipPrimaryRetries(err)) {
             break;
           }
-          // Second primary 503 → fallback. Do not spend a third primary call
-          // the way prod cle1::q7jh7 did (three 503s, fallback never started).
-          if (fallbackModel && attempt >= 1 && err.upstreamStatus === 503) {
-            break;
-          }
           continue;
         }
         if (isGeminiAbortError(err)) {
@@ -865,7 +895,14 @@ export async function requestGeminiFindings(input: {
     }
     if (!(err instanceof GradingBusyError) || !fallbackModel) throw err;
     if (remaining() < minAttemptMs) throw err;
-    const fallback = await runAttempt(fallbackModel, 0);
+    const useRemainingBudget =
+      !err.timedOut && isGeminiUnavailableBusy(err.upstreamStatus, err.upstreamError);
+    const fallbackTimeoutMs = geminiFallbackTimeoutMs({
+      remainingMs: remaining(),
+      attemptTimeoutMs,
+      useRemainingBudget,
+    });
+    const fallback = await runAttempt(fallbackModel, 0, fallbackTimeoutMs);
     const unavailable = unavailableFromFallback(fallback);
     if (unavailable) throw unavailable;
     return fallback;
