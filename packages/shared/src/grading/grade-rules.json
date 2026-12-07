@@ -218,7 +218,8 @@
       "source_url": "tencheck:design-assumption",
       "checked_date": "2026-12-02",
       "notes": "TenCheck design assumption (identity gate). Threshold 0.80 is inclusive: value true and confidence >= 0.80 may grade. Calibrate on labeled photos (loose cards vs screens, printouts, proxies, other objects, and cards in holders).",
-      "user_message": "This doesn't look like a loose trading card. Please photograph one real card, out of any sleeve, toploader or slab, and not a screen or a printout."
+      "user_message": "This doesn't look like a loose trading card. Please photograph one real card, out of any sleeve, toploader or slab, and not a screen or a printout.",
+      "message_priority": 0
     },
     {
       "id": "missing_face",
@@ -229,7 +230,9 @@
       "interpretation": true,
       "source_url": "tencheck:design-assumption",
       "checked_date": "2026-12-01",
-      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."
+      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold).",
+      "user_message": "We need photos of both the front and the back. Add the missing side and try again.",
+      "message_priority": 1
     },
     {
       "id": "holder",
@@ -240,7 +243,9 @@
       "interpretation": true,
       "source_url": "tencheck:design-assumption",
       "checked_date": "2026-12-01",
-      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."
+      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold).",
+      "user_message": "Please take the card out of any sleeve, toploader or slab and photograph the card itself.",
+      "message_priority": 2
     },
     {
       "id": "multi",
@@ -251,29 +256,35 @@
       "interpretation": true,
       "source_url": "tencheck:design-assumption",
       "checked_date": "2026-12-01",
-      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."
+      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold).",
+      "user_message": "Please photograph one card at a time, out of any slab.",
+      "message_priority": 3
     },
     {
       "id": "resolution",
-      "condition": "card_long_side_px < threshold",
-      "threshold": 1600,
-      "reason": "About 18 px/mm on an 88.9 mm card; below this corner fraying is not resolvable (rubric v0 section 6).",
+      "condition": "round(card_long_side_px) < threshold (rounded half up to whole pixels; sub-pixel measurement noise)",
+      "threshold": 1200,
+      "reason": "About 13.5 px/mm on an 88.9 mm card (was 1600 / 18 px/mm). Lowered so a card filling about half the frame still passes; the app now uploads 2400 px and the server measures the card from the full upload. Below this corner fraying is not reliably resolvable (rubric v0 section 6).",
       "status": "assumption",
       "interpretation": true,
       "source_url": "tencheck:design-assumption",
-      "checked_date": "2026-12-01",
-      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."
+      "checked_date": "2026-12-05",
+      "notes": "TenCheck engineer assumption, pending Grading Lead calibration on real photos. Derivation: 1200 px is a card at about 50% of a 2400 px upload (the new upload size), i.e. 13.5 px/mm; native_density = 1200 / 88.9 = 13.498, floored to 13.49 so the two rules agree at exactly 1200 px. Eval sample: PR #27 eval-results.md, 66 items (39 gradeable cards; synthetic composites of real card scans on wood, cloth and plain surfaces, at 1600 and 2400 px). Not fitted to that set: the six small-card items (card 35-50% of the frame) still retake under 1200 px.",
+      "user_message": "The card is too small in the photo. Move closer so the card fills most of the frame, with a little space around all four edges.",
+      "message_priority": 6
     },
     {
       "id": "native_density",
       "condition": "native_px_per_mm < threshold in any corner/edge crop (no upscaling)",
-      "threshold": 18,
-      "reason": "Zoomed crops must be native pixels.",
+      "threshold": 13.49,
+      "reason": "Zoomed crops must be native pixels (was 18). 1200 px / 88.9 mm = 13.498 px/mm, so the floor is 13.49: 13.5 would reject a card of exactly 1200 px that passes resolution.",
       "status": "assumption",
       "interpretation": true,
       "source_url": "tencheck:design-assumption",
-      "checked_date": "2026-12-01",
-      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."
+      "checked_date": "2026-12-05",
+      "notes": "TenCheck engineer assumption, pending Grading Lead calibration on real photos. Derivation: 1200 px is a card at about 50% of a 2400 px upload (the new upload size), i.e. 13.5 px/mm; native_density = 1200 / 88.9 = 13.498, floored to 13.49 so the two rules agree at exactly 1200 px. Eval sample: PR #27 eval-results.md, 66 items (39 gradeable cards; synthetic composites of real card scans on wood, cloth and plain surfaces, at 1600 and 2400 px). Not fitted to that set: the six small-card items (card 35-50% of the frame) still retake under 1200 px.",
+      "user_message": "The card is too small in the photo. Move closer so the card fills most of the frame, with a little space around all four edges.",
+      "message_priority": 7
     },
     {
       "id": "blur_global",
@@ -284,7 +295,9 @@
       "interpretation": true,
       "source_url": "tencheck:design-assumption",
       "checked_date": "2026-12-01",
-      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."
+      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold).",
+      "user_message": "The photo is blurry. Hold the phone steady, tap the card to focus, and retake.",
+      "message_priority": 13
     },
     {
       "id": "blur_corner",
@@ -295,7 +308,9 @@
       "interpretation": true,
       "source_url": "tencheck:design-assumption",
       "checked_date": "2026-12-01",
-      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."
+      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold).",
+      "user_message": "A corner of the card is blurry. Hold the phone flat above the card, tap to focus, and retake.",
+      "message_priority": 14
     },
     {
       "id": "glare_global",
@@ -306,7 +321,9 @@
       "interpretation": true,
       "source_url": "tencheck:design-assumption",
       "checked_date": "2026-12-01",
-      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."
+      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold).",
+      "user_message": "There's a reflection on the card. Tilt it or move away from the light and retake.",
+      "message_priority": 12
     },
     {
       "id": "glare_critical",
@@ -317,7 +334,9 @@
       "interpretation": true,
       "source_url": "tencheck:design-assumption",
       "checked_date": "2026-12-01",
-      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."
+      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold).",
+      "user_message": "There's a reflection on the card. Tilt it or move away from the light and retake.",
+      "message_priority": 11
     },
     {
       "id": "quad",
@@ -328,7 +347,9 @@
       "interpretation": true,
       "source_url": "tencheck:design-assumption",
       "checked_date": "2026-12-01",
-      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."
+      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold).",
+      "user_message": "We couldn't find all four edges of the card. Lay it flat on a plain surface that contrasts with its border, with a little space around all four edges.",
+      "message_priority": 8
     },
     {
       "id": "skew",
@@ -339,7 +360,9 @@
       "interpretation": true,
       "source_url": "tencheck:design-assumption",
       "checked_date": "2026-12-01",
-      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."
+      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold).",
+      "user_message": "The card is at an angle in the photo. Hold the phone directly above the card and retake.",
+      "message_priority": 10
     },
     {
       "id": "aspect",
@@ -350,7 +373,9 @@
       "interpretation": true,
       "source_url": "tencheck:design-assumption",
       "checked_date": "2026-12-01",
-      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."
+      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold).",
+      "user_message": "This card size isn't supported yet. TenCheck grades standard 2.5 x 3.5 inch cards. If this is a standard card, lay it flat, hold the phone directly above it, and retake.",
+      "message_priority": 9
     },
     {
       "id": "framing",
@@ -361,7 +386,9 @@
       "interpretation": true,
       "source_url": "tencheck:design-assumption",
       "checked_date": "2026-12-01",
-      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."
+      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold).",
+      "user_message": "Part of the card's edge is at the edge of the photo. Leave a little space around all four edges.",
+      "message_priority": 5
     },
     {
       "id": "occlusion",
@@ -372,7 +399,9 @@
       "interpretation": true,
       "source_url": "tencheck:design-assumption",
       "checked_date": "2026-12-01",
-      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."
+      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold).",
+      "user_message": "Something is covering part of the card. Move fingers and objects off the card and retake.",
+      "message_priority": 4
     },
     {
       "id": "centering_confidence",
@@ -383,7 +412,9 @@
       "interpretation": true,
       "source_url": "tencheck:design-assumption",
       "checked_date": "2026-12-01",
-      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."
+      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold).",
+      "user_message": "We couldn't measure the card's borders for centering. Lay it flat on a plain background, hold the phone directly above it, and retake.",
+      "message_priority": 15
     },
     {
       "id": "centering_uncertainty",
@@ -394,7 +425,9 @@
       "interpretation": true,
       "source_url": "tencheck:design-assumption",
       "checked_date": "2026-12-01",
-      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."
+      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold).",
+      "user_message": "We couldn't measure the card's borders precisely enough for centering. Hold the phone directly above the card in even light and retake.",
+      "message_priority": 16
     },
     {
       "id": "finding_confidence",
@@ -405,7 +438,9 @@
       "interpretation": true,
       "source_url": "tencheck:design-assumption",
       "checked_date": "2026-12-01",
-      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."
+      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold).",
+      "user_message": "We couldn't see the corners, edges and surface clearly enough. Retake in even light with the card filling most of the frame.",
+      "message_priority": 17
     },
     {
       "id": "missing_finding",
@@ -416,7 +451,9 @@
       "interpretation": true,
       "source_url": "tencheck:design-assumption",
       "checked_date": "2026-12-01",
-      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."
+      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold).",
+      "user_message": "We couldn't check every corner and edge. Retake with the whole card in the frame, in even light.",
+      "message_priority": 18
     },
     {
       "id": "range_too_wide",
@@ -427,9 +464,82 @@
       "interpretation": true,
       "source_url": "tencheck:design-assumption",
       "checked_date": "2026-12-01",
-      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."
+      "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold).",
+      "user_message": "We couldn't narrow the grade down enough from this photo. Retake in even light with the card filling most of the frame.",
+      "message_priority": 19
     }
   ],
+  "retake_copy": {
+    "priority": [
+      "not_a_card",
+      "missing_face",
+      "holder",
+      "multi",
+      "occlusion",
+      "framing",
+      "resolution",
+      "native_density",
+      "quad",
+      "aspect",
+      "skew",
+      "glare_critical",
+      "glare_global",
+      "blur_global",
+      "blur_corner",
+      "centering_confidence",
+      "centering_uncertainty",
+      "finding_confidence",
+      "missing_finding",
+      "range_too_wide",
+      "model_output_invalid"
+    ],
+    "extra_user_messages": {
+      "model_output_invalid": "Something went wrong while reading this photo. Please try again."
+    },
+    "fallback_user_message": "We couldn't grade this photo. Retake it on a plain background in even light.",
+    "status": "assumption",
+    "interpretation": true,
+    "source_url": null,
+    "checked_date": "2026-12-06",
+    "notes": "TenCheck product copy and display order (PR #27 round 3). No rule id is ever shown to the user."
+  },
+  "glare_opening": {
+    "enabled": true,
+    "radius_mm": 1.5,
+    "applies_to": [
+      "glare_global",
+      "glare_critical"
+    ],
+    "definition": "Before glare_fraction and glare_in_corner_or_border are measured, the clipped-pixel mask (HSV V>=250 and S<=25 on the rectified card) is opened with a disk of radius_mm (exact Euclidean distance; radius in px = radius_mm * long side px / 88.9). A clipped pixel counts as glare only if it is part of a solid bright patch about 2 * radius_mm = 3 mm across.",
+    "derivation": "Engineer/Grading Lead choice, not fitted: a 1.5 mm radius keeps a solid bright patch 3 mm or more across and drops anything narrower (scattered specks, thin printed white strokes, holo sparkle). Unit tests on an 18 px/mm card: an 8 mm hot spot on the border still fires, a 2 mm one does not, a 20 mm central reflection stays above the 1% glare_global share. Effect on the 6 real photos at 1600/2400 (PR #27 round 3): glare_critical on 12 of 12 runs without the opening, 0 of 12 with it.",
+    "status": "assumption",
+    "interpretation": true,
+    "source_url": "tencheck:design-assumption",
+    "checked_date": "2026-12-06",
+    "notes": "enabled per Alex 2026-12-06. TenCheck Engineer / Grading Lead assumption, not calibrated on labeled slabs. Known gap: a soft, low-contrast sheen (Growlithe real photo, top edge) has few fully clipped pixels and no longer fires; see CALIBRATION-TODO.md. Testing override: env TENCHECK_GLARE_OPENING_MM (a positive mm value, or 0/off to use the old every-pixel rule). Python reference: rules_engine.py takes glare_fraction and glare_in_corner_or_border as measured inputs and has no glare measurement of its own, so there is nothing to port; the opening lives only in card-vision.ts (documented gap)."
+  },
+  "sleeve_band": {
+    "enabled": true,
+    "applies_to": [
+      "precheck_sleeve_band"
+    ],
+    "definition": "After an outline is trusted, look for a clean card-shaped quad (aspect error <= 1.0%, edges along >= 95% of every side, corners that stop) inside it at scale_min..scale_max (linear). Split the ring between the two quads into four side bands (each trimmed 20% of the ring width at both edges). On Rec.601 luma, per side: uniform_fraction = share of band pixels within tone_tolerance of that side's median. The rule fires when every side has uniform_fraction >= uniform_fraction_min, the four side medians agree within side_spread_max, and their mean is >= luma_min. A hit makes the outline non-confident and the photo retakes as precheck_sleeve_band with the card_like.sleeve_user_message.",
+    "threshold": {
+      "scale_min": 1.02,
+      "scale_max": 1.16,
+      "uniform_fraction_min": 0.75,
+      "tone_tolerance": 12,
+      "side_spread_max": 5,
+      "luma_min": 200,
+      "band_trim": 0.2
+    },
+    "derivation": "Measured on the 118-image list after the inside-crop candidate search (same crop as holdsCardInside; round7/sb_off.json vs sb_on.json, 2026-12-07). The shipped rule flags 6 of 9 sweep sleeves that were confident with the flag off (sample 1.06/1.09, crisp 1.06/1.09/1.12/1.15) and both break-set sleeves that were confident (sample and crisp 1.06). It misses all 3 remaining 1.03x sleeves (sample and crisp IoU 0.946, modern IoU 0.957; the band is too thin). 1.06x toploaders can still be trusted (crisp IoU 0.954, sample IoU 0.967). Trusted-wrong sleeves on the sweep (confident, IoU < 0.97) drop from 6 to 3, all 1.03x, IoU 0.946-0.957. It also flags 10 of 36 plain synthetic cards with a flat white border (GL dark: white_ctrl x4, 50_50, 58_42; GL ratio white 1.08-1.16 x4): their border measures like the sleeve band (luma 238 vs 228). Not tuned on real sleeved phone photos; a real 1958 Topps Jim Brown white-border scan is flagged. The earlier '12 of 12 opaque sleeves at 1.06-1.15x' figure used extra inner candidates in an offline probe, not the shipped search.",
+    "status": "assumption",
+    "interpretation": true,
+    "source_url": "tencheck:design-assumption",
+    "checked_date": "2026-12-07",
+    "notes": "enabled per Alex 2026-12-06. TenCheck Engineer / Grading Lead assumption. Thresholds stay assumptions until there are real sleeved phone photos. Known costs (see CALIBRATION-TODO.md): it flags 10 of 36 GL ratio/dark plain synthetic cards with a flat white border; it misses 1.03x sleeves and can still trust 1.06x toploaders (IoU 0.946-0.967); the false-flag rate on real white borders is unknown (it flags the 1958 Topps Jim Brown scan); and vs main, a mis-seated card in a sleeve can get a wrong centering subgrade if the sleeve outline is trusted. Zero new retakes on the 6 real photos at 1600/2400, the 4 E2 fixtures and the strict-harness rows that pass today (hard condition). Testing override: env TENCHECK_SLEEVE_BAND = 0/off/false turns it off, 1/on/true turns it on. Python reference: rules_precheck.first_failing_reason reads card_like.sleeve_band as a measured input; the band measurement itself lives only in card-locator.ts (documented gap)."
+  },
   "cv_prechecks": {
     "skip_vision_call_on_fail": true,
     "policy": "A false reject of a real card is worse than a missed non-card, because Gemini's is_trading_card gate still backs this up after the pre-checks and before grading. Thresholds are uncalibrated TenCheck assumptions; calibrate on labeled photos.",
@@ -475,8 +585,14 @@
           "colorfulness_min": 3.0
         },
         "direction": "fail_if",
-        "fail_if": "quad_detected is false OR aspect_error_pct > 20.0 OR (print_energy < 1.5 AND colorfulness < 3.0). Comparisons are strict on the maxima (equal to 20.0 still passes) so the boundary leans toward letting the photo through.",
+        "fail_if": "outline_confident is false (reason shape_reason_id) OR quad_detected is false OR aspect_error_pct > 20.0 OR (print_energy < 1.5 AND colorfulness < 3.0). Comparisons are strict on the maxima (equal to 20.0 still passes) so the boundary leans toward letting the photo through.",
         "user_message": "This doesn't look like a trading card. Please photograph one real card on a plain background.",
+        "shape_reason_id": "precheck_card_not_found",
+        "shape_user_message": "We couldn't find all four edges of the card. Take it out of any stand, sleeve or holder, lay it flat on a plain background, and keep the whole card in the frame with a little space around all four edges.",
+        "sleeve_reason_id": "precheck_sleeve_band",
+        "sleeve_user_message": "If the card is in a sleeve or holder, take it out. Otherwise, try a darker background.",
+        "sleeve_fail_if": "outline_confident is false AND sleeve_band is true: the sleeve-band rule (grade-rules.json `sleeve_band`, ON by default) found a uniform light band between the outline and a clean card-shaped quad inside it, which a sleeve, toploader or a very light flat border all look like. Reported like shape_reason_id (after every other check passes) but with sleeve_user_message, never as 'not a trading card' and never graded. A missing sleeve_band field counts as false.",
+        "shape_fail_if": "outline_confident is false: card-vision could not confirm a card outline with image edges on all four sides (or an edge runs on past the card's corners, e.g. the lip of a stand covering part of the card). The photo is retaken with shape_user_message, never reported as 'not a trading card' and never graded, because every measurement would come from a wrong outline. A missing outline_confident field counts as true so stored findings and goldens are unchanged. Checked last (2026-12-05): if card_like also fails on quad_detected, aspect or print, the reason is reason_id (not card-like); if screen_moire or holder_plastic fails, that check's reason is returned. Only a photo that passes everything else gets shape_reason_id.",
         "overlap": "The card size 63.5 x 88.9 mm is shared with retake_rules.aspect. The tight photo-quality thresholds retake_rules.aspect (1.5% after the fitted quad) and retake_rules.quad (residual 2.0 px or not detected) are NOT reused as card_like fail limits, so they do not conflict or steal each other's reason codes. card_like only asks 'is this roughly a printed card-shaped object?': it requires quad_detected and allows 20% aspect error so slight perspective still passes. A 16:9 frame (short/long = 0.5625) is just outside 20% (0.571). Framing and occlusion stay photo-quality retakes and are not part of card_like. PR #15 card-vision.ts already reads those tight limits via retakeNum(); leave them there for the later photo-quality pass, and compute card_like from this section.",
         "status": "assumption",
         "interpretation": true,
@@ -563,7 +679,8 @@
           "quad_detected",
           "aspect_error_pct",
           "print_energy",
-          "colorfulness"
+          "colorfulness",
+          "outline_confident"
         ],
         "screen_moire": [
           "grid_score"

@@ -2,7 +2,6 @@ import { z } from "zod";
 import rawRules from "./grade-rules.json";
 import {
   cvPrecheckUserMessage,
-  isCvPrecheckReason,
   parseCvPrechecks,
   type CvPrechecks,
 } from "./cv-prechecks";
@@ -266,6 +265,36 @@ export const gradeRulesFileSchema = z
       .passthrough(),
     disclaimer: z.string(),
     cv_prechecks: z.unknown(),
+    retake_copy: z
+      .object({
+        priority: z.array(z.string()),
+        extra_user_messages: z.record(z.string()),
+        fallback_user_message: z.string(),
+      })
+      .passthrough()
+      .optional(),
+    glare_opening: z
+      .object({
+        enabled: z.boolean(),
+        radius_mm: z.number().positive(),
+      })
+      .passthrough()
+      .optional(),
+    sleeve_band: z
+      .object({
+        enabled: z.boolean(),
+        threshold: z.object({
+          scale_min: z.number().positive(),
+          scale_max: z.number().positive(),
+          uniform_fraction_min: z.number(),
+          tone_tolerance: z.number(),
+          side_spread_max: z.number(),
+          luma_min: z.number(),
+          band_trim: z.number(),
+        }),
+      })
+      .passthrough()
+      .optional(),
   })
   .passthrough();
 
@@ -321,7 +350,36 @@ export function cvPrechecks(rules: GradeRulesFile = GRADE_RULES): CvPrechecks {
   return parseCvPrechecks(rules.cv_prechecks);
 }
 
-/** Copy for a retake: CV pre-check and not_a_card use JSON user_message; other retakes keep the fallback. */
+/**
+ * JSON `glare_opening`: radius in mm of the opening applied to the clipped-pixel glare mask, or null
+ * when the section is missing or disabled (every clipped pixel counts, the pre-round-4 rule).
+ */
+export function glareOpeningRuleMm(rules: GradeRulesFile = GRADE_RULES): number | null {
+  const g = rules.glare_opening;
+  return g?.enabled ? g.radius_mm : null;
+}
+
+/** JSON `sleeve_band`: the band-rule numbers, or null when the section is missing or disabled (the default). */
+export function sleeveBandRule(rules: GradeRulesFile = GRADE_RULES) {
+  const g = rules.sleeve_band;
+  return g?.enabled ? g.threshold : null;
+}
+
+/** The band-rule numbers whether or not the rule is enabled (for the env override and tests). */
+export function sleeveBandThreshold(rules: GradeRulesFile = GRADE_RULES) {
+  return rules.sleeve_band?.threshold ?? null;
+}
+
+/** JSON `retake_copy.fallback_user_message`: plain copy when no reason has its own message. */
+export function retakeFallbackUserMessage(rules: GradeRulesFile = GRADE_RULES): string {
+  return rules.retake_copy?.fallback_user_message ?? "";
+}
+
+/**
+ * Copy for a retake: CV pre-check, not_a_card, then the reason that comes first in
+ * `retake_copy.priority` (most actionable first) with a JSON user_message; else the fallback.
+ * Never returns a raw rule id.
+ */
 export function retakeUserMessage(
   reasons: readonly string[] | undefined,
   rules: GradeRulesFile = GRADE_RULES,
@@ -333,11 +391,16 @@ export function retakeUserMessage(
     const msg = notACardUserMessage(rules);
     if (msg) return msg;
   }
-  if (reasons?.some((id) => isCvPrecheckReason(id))) {
-    const fromRules = reasons
-      .map((id) => retakeRule(rules, id)?.user_message)
-      .find((m) => m && m.trim());
-    if (fromRules) return fromRules;
+  const priority = rules.retake_copy?.priority ?? [];
+  const rank = (id: string) => {
+    const i = priority.indexOf(id);
+    return i < 0 ? Number.MAX_SAFE_INTEGER : i;
+  };
+  const extra = rules.retake_copy?.extra_user_messages ?? {};
+  const ordered = [...(reasons ?? [])].sort((a, b) => rank(a) - rank(b));
+  for (const id of ordered) {
+    const msg = (retakeRule(rules, id)?.user_message ?? extra[id] ?? "").trim();
+    if (msg) return msg;
   }
   return fallback;
 }

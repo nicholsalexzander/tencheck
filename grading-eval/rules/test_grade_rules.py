@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Validator + golden tests for grade-rules.json.  Run: python3 test_grade_rules.py -v"""
 import copy, json, os, re, unittest
-from rules_engine import Engine, load
-from rules_precheck import PASSING_PRECHECK
+from rules_engine import Engine, load, retake_user_message
+from rules_precheck import PASSING_PRECHECK, first_failing_reason
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RULES = load()
@@ -144,6 +144,31 @@ def clean(front=50.3, back=50.4, conf=0.95):
         "photo_quality": [photo("front"), photo("back")],
         "precheck": copy.deepcopy(PASSING_PRECHECK),
     }
+
+
+def raw_id_pattern(all_ids):
+    """Matches a rule id in user copy: any id with an underscore, or a one-word id as a word in a
+    sentence (case-insensitive). "holder" is also English, so it only counts when not after
+    or/a/the/any ("sleeve or holder" is fine copy; "Reason holder." is a leaked id)."""
+    under = sorted(i for i in all_ids if "_" in i)
+    words = sorted(i for i in all_ids if "_" not in i and i != "holder")
+    parts = [r"\b(?:" + "|".join(under) + r")\b", r"\b(?:" + "|".join(words) + r")\b"]
+    if "holder" in all_ids:
+        parts.append(r"(?<!\bor )(?<!\ba )(?<!\bthe )(?<!\bany )\bholder\b")
+    return re.compile("|".join(parts), re.IGNORECASE)
+
+
+def failing_findings():
+    """A few realistic failing photos, one per kind of retake, for the rendered-copy test."""
+    out = []
+    f = clean(); f["precheck"]["card_like"]["outline_confident"] = False; out.append(f)
+    f = clean(); f["photo_quality"][0]["glare_in_corner_or_border"] = True; f["photo_quality"][0]["frame_margin_pct"] = 0; out.append(f)
+    f = clean(); f["photo_quality"][1]["rectified_aspect_error_pct"] = 6.0; out.append(f)
+    f = clean(); f["photo_quality"][0]["card_long_side_px"] = 500; out.append(f)
+    f = clean(); f["photo_quality"][0]["blur_laplacian_var"] = 5; out.append(f)
+    f = clean(); f["precheck"]["screen_moire"] = {"grid_score": 0.2}; out.append(f)
+    f = clean(); f["is_trading_card"] = {"value": False, "confidence": 0.95}; out.append(f)
+    return out
 
 
 def G(grader, f):
@@ -424,6 +449,132 @@ class NotACard(unittest.TestCase):
         self.assertTrue(self._rule()["user_message"])
 
 
+
+class RetakeCopy(unittest.TestCase):
+    """PR #27 round 3: every retake rule has plain copy and a display priority; no copy names a rule id."""
+
+    def test_every_rule_has_copy_and_priority(self):
+        ids = [r["id"] for r in RULES["retake_rules"]]
+        cv = RULES["cv_prechecks"]
+        all_ids = set(ids) | {"model_output_invalid", cv["missing_block"]["reason_id"]}
+        for c in cv["checks"]:
+            all_ids.add(c["reason_id"])
+            if c.get("shape_reason_id"):
+                all_ids.add(c["shape_reason_id"])
+            if c.get("sleeve_reason_id"):
+                all_ids.add(c["sleeve_reason_id"])
+        pat = raw_id_pattern(all_ids)
+        # The pattern itself: an id with an underscore anywhere, and a one-word id anywhere in a
+        # sentence; "holder" only as plain English ("sleeve or holder", "a holder").
+        for bad in ("Retake: quad", "Please fix the skew.", "aspect", "Reason holder.", "precheck_holder", "x Framing x"):
+            self.assertIsNotNone(pat.search(bad), bad)
+        for ok in ("Take it out of any stand, sleeve or holder, and retake.", "Remove the card from a holder."):
+            self.assertIsNone(pat.search(ok), ok)
+        copy_ = RULES["retake_copy"]
+        for r in RULES["retake_rules"]:
+            self.assertGreater(len(r["user_message"].strip()), 10, r["id"])
+            self.assertEqual(copy_["priority"].index(r["id"]), r["message_priority"], r["id"])
+        # Check what the user is actually shown: the rendered message for no reason, an unknown
+        # reason, every single reason, every pair, and the reasons the engine returns for real
+        # failing findings.
+        sets = [[], ["something_unknown"]] + [[i] for i in sorted(all_ids)]
+        sets += [[a, b] for a in sorted(all_ids) for b in sorted(all_ids)]
+        for f in failing_findings():
+            for grader in ("psa", "cgc", "sgc"):
+                out = G(grader, f)
+                self.assertEqual(out["status"], "retake", out)
+                sets.append(out["reasons"])
+        for reasons in sets:
+            m = retake_user_message(reasons, RULES)
+            self.assertGreater(len(m), 10, reasons)
+            self.assertIsNone(pat.search(m), (reasons, m))
+            self.assertNotIn("Retake required.", m)
+        by = {r["id"]: r for r in RULES["retake_rules"]}
+        glare = "There's a reflection on the card. Tilt it or move away from the light and retake."
+        self.assertEqual(by["glare_global"]["user_message"], glare)
+        self.assertEqual(by["glare_critical"]["user_message"], glare)
+        self.assertTrue(by["aspect"]["user_message"].startswith("This card size isn't supported yet."))
+        self.assertLess(by["framing"]["message_priority"], by["glare_global"]["message_priority"])
+        self.assertIn("model_output_invalid", copy_["priority"])
+
+
+class GlareOpening(unittest.TestCase):
+    """PR #27 round 4: the 1.5 mm glare opening is a rules value, ON by default (Alex, 2026-12-06)."""
+
+    def test_on_by_default_as_a_dated_assumption(self):
+        g = RULES["glare_opening"]
+        self.assertIs(g["enabled"], True)
+        self.assertEqual(g["radius_mm"], 1.5)
+        self.assertEqual(g["status"], "assumption")
+        self.assertIs(g["interpretation"], True)
+        self.assertRegex(g["checked_date"], DATE)
+        self.assertEqual(g["checked_date"], "2026-12-06")
+        self.assertIn("enabled per Alex 2026-12-06", g["notes"])
+        self.assertTrue(g["derivation"].strip())
+        self.assertEqual(sorted(g["applies_to"]), ["glare_critical", "glare_global"])
+
+
+SLEEVE_COPY = "If the card is in a sleeve or holder, take it out. Otherwise, try a darker background."
+
+
+class SleeveBand(unittest.TestCase):
+    """PR #27 round 5-6: the sleeve-band rule is a rules value, ON by default (Alex, 2026-12-06)."""
+
+    def _card_like(self):
+        return [c for c in RULES["cv_prechecks"]["checks"] if c["id"] == "card_like"][0]
+
+    def test_on_by_default_as_a_dated_assumption(self):
+        g = RULES["sleeve_band"]
+        self.assertIs(g["enabled"], True)
+        self.assertIn("enabled per Alex 2026-12-06", g["notes"])
+        self.assertEqual(g["status"], "assumption")
+        self.assertIs(g["interpretation"], True)
+        self.assertRegex(g["checked_date"], DATE)
+        self.assertEqual(g["checked_date"], "2026-12-07")
+        self.assertTrue(g["derivation"].strip())
+        self.assertIn("6 of 9", g["derivation"])
+        self.assertIn("10 of 36", g["derivation"])
+        self.assertIn("1.03x", g["derivation"])
+        self.assertEqual(
+            sorted(g["threshold"]),
+            ["band_trim", "luma_min", "scale_max", "scale_min", "side_spread_max", "tone_tolerance",
+             "uniform_fraction_min"],
+        )
+
+    def test_copy_does_not_assume_a_holder(self):
+        c = self._card_like()
+        self.assertEqual(c["sleeve_reason_id"], "precheck_sleeve_band")
+        self.assertEqual(c["sleeve_user_message"], SLEEVE_COPY)
+
+    def test_band_hit_is_its_own_retake_after_the_other_checks(self):
+        f = clean()
+        f["precheck"]["card_like"]["outline_confident"] = False
+        f["precheck"]["card_like"]["sleeve_band"] = True
+        self.assertEqual(first_failing_reason(f["precheck"], RULES), "precheck_sleeve_band")
+        self._assert_only_reason(f, "precheck_sleeve_band")
+        # A screen keeps its own reason; a non-card shape keeps not_card_like.
+        f2 = copy.deepcopy(f)
+        f2["precheck"]["screen_moire"]["grid_score"] = 0.5
+        self.assertEqual(first_failing_reason(f2["precheck"], RULES), "precheck_screen")
+        f3 = copy.deepcopy(f)
+        f3["precheck"]["card_like"]["aspect_error_pct"] = 30.0
+        self.assertEqual(first_failing_reason(f3["precheck"], RULES), "precheck_not_card_like")
+
+    def test_band_flag_without_unconfirmed_outline_changes_nothing(self):
+        f = clean()
+        f["precheck"]["card_like"]["sleeve_band"] = True
+        self.assertIsNone(first_failing_reason(f["precheck"], RULES))
+        f["precheck"]["card_like"]["outline_confident"] = False
+        f["precheck"]["card_like"]["sleeve_band"] = False
+        self.assertEqual(first_failing_reason(f["precheck"], RULES), "precheck_card_not_found")
+
+    def _assert_only_reason(self, f, reason):
+        for grader in ("psa", "cgc", "sgc"):
+            out = G(grader, copy.deepcopy(f))
+            self.assertEqual(out["status"], "retake", grader)
+            self.assertEqual(out["reasons"], [reason], grader)
+
+
 class CvPrecheck(unittest.TestCase):
     """Deterministic CV pre-checks run before is_trading_card and before grading."""
 
@@ -501,6 +652,52 @@ class CvPrecheck(unittest.TestCase):
         for k in ("front_lr", "front_tb", "back_lr", "back_tb"):
             f["centering"][k] = {"value": None, "confidence": 0, "uncertainty_points": 99}
         self._assert_only(f, "precheck_not_card_like")
+
+    def test_card_not_found_when_outline_not_confident(self):
+        f = clean()
+        # Numbers would pass card_like, but the outline is not confirmed: shape retake, never graded.
+        f["precheck"]["card_like"] = {
+            "quad_detected": True, "aspect_error_pct": 3.0, "print_energy": 9.0, "colorfulness": 20.0,
+            "outline_confident": False,
+        }
+        f["is_trading_card"] = {"value": False, "confidence": 0.99}
+        self._assert_only(f, "precheck_card_not_found")
+
+    def test_unconfirmed_outline_is_reported_after_the_other_checks(self):
+        # Unconfirmed outline AND not card-shaped: not_card_like, not card_not_found.
+        f = clean()
+        f["precheck"]["card_like"] = {
+            "quad_detected": True, "aspect_error_pct": 30.0, "print_energy": 9.0, "colorfulness": 20.0,
+            "outline_confident": False,
+        }
+        self.assertEqual(first_failing_reason(f["precheck"], RULES), "precheck_not_card_like")
+        # Unconfirmed outline on a screen: the screen reason wins.
+        f = clean()
+        f["precheck"]["card_like"]["outline_confident"] = False
+        f["precheck"]["screen_moire"]["grid_score"] = 0.5
+        self.assertEqual(first_failing_reason(f["precheck"], RULES), "precheck_screen")
+        # Unconfirmed outline on an otherwise clean card-like photo: card_not_found, before not_a_card.
+        f = clean()
+        f["precheck"]["card_like"]["outline_confident"] = False
+        f["is_trading_card"] = None
+        self.assertEqual(first_failing_reason(f["precheck"], RULES), "precheck_card_not_found")
+        self._assert_only(f, "precheck_card_not_found")
+
+    def test_outline_confident_true_or_missing_keeps_old_result(self):
+        f = clean()
+        f["precheck"]["card_like"]["outline_confident"] = True
+        self.assertIsNone(first_failing_reason(f["precheck"], RULES))
+        self.assertNotEqual(G("psa", copy.deepcopy(f))["status"], "retake")
+        del f["precheck"]["card_like"]["outline_confident"]
+        self.assertIsNone(first_failing_reason(f["precheck"], RULES))
+
+    def test_shape_message_is_specific(self):
+        card_like = [c for c in RULES["cv_prechecks"]["checks"] if c["id"] == "card_like"][0]
+        self.assertEqual(card_like["shape_reason_id"], "precheck_card_not_found")
+        self.assertIn("stand", card_like["shape_user_message"])
+        self.assertNotIn("doesn't look like a trading card", card_like["shape_user_message"])
+        # Never invite a tight crop (round 4).
+        self.assertIn("with a little space around all four edges", card_like["shape_user_message"])
 
     def test_screen_moire_fail_is_only_reason(self):
         f = clean()
@@ -890,6 +1087,32 @@ def monotonic_warnings():
                     w.append(f"{gk} {b['label']} centering {f} stricter than {a['label']}")
     return w
 
+
+
+class ResolutionFloor(unittest.TestCase):
+    """Grading Lead probe: a true 1200 px card measures 1199.6-1199.99 px / 13.494-13.498 px/mm."""
+
+    def reasons(self, long_px, density):
+        f = clean()
+        for p in f["photo_quality"]:
+            p["card_long_side_px"] = long_px
+            p["native_px_per_mm"] = density
+        return [r for r in E.retake_reasons(f) if r in ("resolution", "native_density")]
+
+    def test_true_1200_px_card_passes(self):
+        self.assertEqual(self.reasons(1199.6, 13.494), [])
+        self.assertEqual(self.reasons(1199.99, 13.498), [])
+
+    def test_clearly_under_still_retakes(self):
+        self.assertEqual(self.reasons(1199.4, 13.4916), ["resolution"])
+        self.assertCountEqual(self.reasons(1100, 1100 / 88.9), ["resolution", "native_density"])
+
+    def test_thresholds_and_copy(self):
+        r = {x["id"]: x for x in RULES["retake_rules"]}
+        self.assertEqual(r["resolution"]["threshold"], 1200)
+        self.assertEqual(r["native_density"]["threshold"], 13.49)
+        self.assertEqual(r["resolution"]["checked_date"], "2026-12-05")
+        self.assertIn("Move closer so the card fills most of the frame", r["resolution"]["user_message"])
 
 if __name__ == "__main__":
     for line in monotonic_warnings():

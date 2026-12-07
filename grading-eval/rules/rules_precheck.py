@@ -68,11 +68,39 @@ CARD_LIKE = {
     },
     "direction": "fail_if",
     "fail_if": (
-        "quad_detected is false OR aspect_error_pct > 20.0 OR "
+        "outline_confident is false (reason shape_reason_id) OR quad_detected is false OR aspect_error_pct > 20.0 OR "
         "(print_energy < 1.5 AND colorfulness < 3.0). Comparisons are strict on the maxima "
         "(equal to 20.0 still passes) so the boundary leans toward letting the photo through."
     ),
     "user_message": "This doesn't look like a trading card. Please photograph one real card on a plain background.",
+    "shape_reason_id": "precheck_card_not_found",
+    "shape_user_message": (
+        "We couldn't find all four edges of the card. Take it out of any stand, sleeve or holder, "
+        "lay it flat on a plain background, and keep the whole card in the frame with a little space "
+        "around all four edges."
+    ),
+    "sleeve_reason_id": "precheck_sleeve_band",
+    "sleeve_user_message": (
+        "If the card is in a sleeve or holder, take it out. Otherwise, try a darker background."
+    ),
+    "sleeve_fail_if": (
+        "outline_confident is false AND sleeve_band is true: the sleeve-band rule (grade-rules.json "
+        "`sleeve_band`, ON by default) found a uniform light band between the outline and a clean "
+        "card-shaped quad inside it, which a sleeve, toploader or a very light flat border all look "
+        "like. Reported like shape_reason_id (after every other check passes) but with "
+        "sleeve_user_message, never as 'not a trading card' and never graded. A missing sleeve_band "
+        "field counts as false."
+    ),
+    "shape_fail_if": (
+        "outline_confident is false: card-vision could not confirm a card outline with image edges on "
+        "all four sides (or an edge runs on past the card's corners, e.g. the lip of a stand covering "
+        "part of the card). The photo is retaken with shape_user_message, never reported as 'not a "
+        "trading card' and never graded, because every measurement would come from a wrong outline. "
+        "A missing outline_confident field counts as true so stored findings and goldens are unchanged. "
+        "Checked last (2026-12-05): if card_like also fails on quad_detected, aspect or print, the reason "
+        "is reason_id (not card-like); if screen_moire or holder_plastic fails, that check's reason is "
+        "returned. Only a photo that passes everything else gets shape_reason_id."
+    ),
     "overlap": (
         "The card size 63.5 x 88.9 mm is shared with retake_rules.aspect. The tight photo-quality "
         "thresholds retake_rules.aspect (1.5% after the fitted quad) and retake_rules.quad "
@@ -310,7 +338,7 @@ CV_PRECHECKS = {
         "producer": "opencv / card-vision only; the language model never fills this block",
         "required_for_grade": True,
         "fields": {
-            "card_like": ["quad_detected", "aspect_error_pct", "print_energy", "colorfulness"],
+            "card_like": ["quad_detected", "aspect_error_pct", "print_energy", "colorfulness", "outline_confident"],
             "screen_moire": ["grid_score"],
             "holder_plastic": [
                 "rigid_outer_edge",
@@ -347,7 +375,22 @@ def _checks_by_id(section):
     return {c["id"]: c for c in section["checks"]}
 
 
+def card_like_shape_failed(m):
+    """outline_confident is optional; only an explicit False is a shape failure."""
+    return m.get("outline_confident") is False
+
+
+def card_like_sleeve_band(m):
+    """sleeve_band is optional; only an explicit True on an unconfirmed outline is a sleeve-band hit."""
+    return m.get("sleeve_band") is True
+
+
 def card_like_fails(m, check):
+    return card_like_shape_failed(m) or card_like_measure_fails(m, check)
+
+
+def card_like_measure_fails(m, check):
+    """card_like on the measurements alone (quad, aspect, print), ignoring outline_confident."""
     t = check["threshold"]
     if not m.get("quad_detected"):
         return True
@@ -391,11 +434,25 @@ def first_failing_reason(precheck, rules):
         return section["missing_block"]["reason_id"]
     cmap = _checks_by_id(section)
     order = section.get("order") or [c["id"] for c in section["checks"]]
+    # An unconfirmed outline on an otherwise card-like photo is "couldn't find the card edges"
+    # (shape_reason_id), reported only after every other check passes: a screen or a card in a
+    # holder keeps its own reason, and a non-card shape keeps not_card_like.
+    deferred = None
     for cid in order:
         check = cmap[cid]
         block = precheck.get(cid)
         if not isinstance(block, dict):
             return check["reason_id"]
+        if cid == "card_like":
+            if card_like_measure_fails(block, check):
+                return check["reason_id"]
+            if card_like_shape_failed(block):
+                if not check.get("shape_reason_id"):
+                    return check["reason_id"]
+                deferred = check["shape_reason_id"]
+                if card_like_sleeve_band(block) and check.get("sleeve_reason_id"):
+                    deferred = check["sleeve_reason_id"]
+            continue
         if _TESTERS[cid](block, check):
             return check["reason_id"]
-    return None
+    return deferred

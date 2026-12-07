@@ -1,6 +1,7 @@
 /**
  * Keep scan uploads well under Vercel's ~4.5 MB serverless body limit.
- * 1600 px long edge matches the CV blur pipeline (rectified card long side).
+ * 2400 px long edge so a card filling about half the frame still has ~1200 px on its long side
+ * (retake_rules.resolution). CV runs on a <=1600 px working copy; the card is cut from the full upload.
  */
 export const VERCEL_BODY_LIMIT_BYTES = 4_500_000;
 /** Whole multipart body target (files + boundaries). Must stay under ~3 MB. */
@@ -9,10 +10,19 @@ export const SCAN_MULTIPART_BUDGET_BYTES = 3_000_000;
 export const SCAN_MAX_FILE_BYTES = 2_800_000;
 /** Content-Length cap — still under Vercel, slightly above the 3 MB budget. */
 export const SCAN_MAX_CONTENT_LENGTH = 3_500_000;
-export const SCAN_MAX_LONG_EDGE_PX = 1600;
+export const SCAN_MAX_LONG_EDGE_PX = 2400;
 export const SCAN_JPEG_QUALITY = 0.72;
 /** Per-image budget so two JPEGs plus multipart stay under 3 MB. */
 export const SCAN_MAX_BYTES_PER_IMAGE = 1_200_000;
+/**
+ * When a photo is over SCAN_MAX_BYTES_PER_IMAGE, try these in order: lower JPEG quality first,
+ * then shrink. Keeping pixels matters more for small cards than JPEG quality does.
+ */
+export const SCAN_OVERSIZE_LADDER: readonly { maxLongEdge: number; compress: number }[] = [
+  { maxLongEdge: 2400, compress: 0.6 },
+  { maxLongEdge: 2000, compress: 0.6 },
+  { maxLongEdge: 1600, compress: 0.55 },
+];
 
 /**
  * Timing ladder so a hung Gemini generateContent cannot eat the route:

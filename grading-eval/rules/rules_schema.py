@@ -88,8 +88,8 @@ _R = [
     ("missing_face", "front or back image missing", None, "Back centering and reverse stains are graded by all three companies."),
     ("holder", "flags.holder_present == true", True, "Sleeve/toploader hides edge wear and adds false scratches."),
     ("multi", "flags.multiple_cards_or_slab == true", True, "One raw card per photo; slabs are out of domain."),
-    ("resolution", "card_long_side_px < threshold", 1600, "About 18 px/mm on an 88.9 mm card; below this corner fraying is not resolvable (rubric v0 section 6)."),
-    ("native_density", "native_px_per_mm < threshold in any corner/edge crop (no upscaling)", 18, "Zoomed crops must be native pixels."),
+    ("resolution", "round(card_long_side_px) < threshold (rounded half up to whole pixels; sub-pixel measurement noise)", 1200, "About 13.5 px/mm on an 88.9 mm card (was 1600 / 18 px/mm). Lowered so a card filling about half the frame still passes; the app now uploads 2400 px and the server measures the card from the full upload. Below this corner fraying is not reliably resolvable (rubric v0 section 6)."),
+    ("native_density", "native_px_per_mm < threshold in any corner/edge crop (no upscaling)", 13.49, "Zoomed crops must be native pixels (was 18). 1200 px / 88.9 mm = 13.498 px/mm, so the floor is 13.49: 13.5 would reject a card of exactly 1200 px that passes resolution."),
     ("blur_global", "blur_laplacian_var < threshold (gray, rectified card resized to 1600 px long side)", 100, "Common OpenCV sharpness cutoff; tune on labeled photos."),
     ("blur_corner", "corner_blur_laplacian_var_min < threshold", 60, "Every corner crop must be sharp."),
     ("glare_global", "glare_fraction > threshold (pixels with HSV V>=250 and S<=25 inside the card quad)", 0.01, "Glare hides scratches and print lines."),
@@ -106,6 +106,163 @@ _R = [
     ("missing_finding", "fewer than 4 corners or 4 edges, any centering axis null (unless design_borderless is true at confidence >= 0.90), surface_scan_confidence missing, or flags.alteration_suspected missing; for a grader whose steps limit diamond cut (CGC and SGC), cut missing", None, "Never fill a gap with a guess. Borderless/full-art cards with a confirmed design_borderless flag skip the centering-axis requirement instead of retaking."),
     ("range_too_wide", "for the chosen grader, high - low > threshold", 1.0, "If uncertainty still spans more than one whole grade, ask for a better photo instead of reporting a guess."),
 ]
+# Plain-language retake copy for every retake rule (2026-12-06, PR #27 round 3). The user never sees
+# a raw rule id. When several reasons fire, the app shows the message of the reason that comes first in
+# _MESSAGE_PRIORITY (most actionable first: wrong object/holder, framing and size, outline, angle,
+# glare, blur, then the model-side checks). Copy is TenCheck product copy (assumption).
+_TOO_SMALL = ("The card is too small in the photo. Move closer so the card fills most of the frame, "
+              "with a little space around all four edges.")
+_GLARE = "There's a reflection on the card. Tilt it or move away from the light and retake."
+_PHOTO_USER_MESSAGES = {
+    "missing_face": "We need photos of both the front and the back. Add the missing side and try again.",
+    "holder": "Please take the card out of any sleeve, toploader or slab and photograph the card itself.",
+    "multi": "Please photograph one card at a time, out of any slab.",
+    "resolution": _TOO_SMALL,
+    "native_density": _TOO_SMALL,
+    "blur_global": "The photo is blurry. Hold the phone steady, tap the card to focus, and retake.",
+    "blur_corner": "A corner of the card is blurry. Hold the phone flat above the card, tap to focus, and retake.",
+    "glare_global": _GLARE,
+    "glare_critical": _GLARE,
+    "quad": "We couldn't find all four edges of the card. Lay it flat on a plain surface that contrasts "
+            "with its border, with a little space around all four edges.",
+    "skew": "The card is at an angle in the photo. Hold the phone directly above the card and retake.",
+    "aspect": ("This card size isn't supported yet. TenCheck grades standard 2.5 x 3.5 inch cards. If this "
+               "is a standard card, lay it flat, hold the phone directly above it, and retake."),
+    "framing": "Part of the card's edge is at the edge of the photo. Leave a little space around all four edges.",
+    "occlusion": "Something is covering part of the card. Move fingers and objects off the card and retake.",
+    "centering_confidence": ("We couldn't measure the card's borders for centering. Lay it flat on a plain "
+                             "background, hold the phone directly above it, and retake."),
+    "centering_uncertainty": ("We couldn't measure the card's borders precisely enough for centering. Hold the "
+                              "phone directly above the card in even light and retake."),
+    "finding_confidence": ("We couldn't see the corners, edges and surface clearly enough. Retake in even "
+                           "light with the card filling most of the frame."),
+    "missing_finding": ("We couldn't check every corner and edge. Retake with the whole card in the frame, "
+                        "in even light."),
+    "range_too_wide": ("We couldn't narrow the grade down enough from this photo. Retake in even light with "
+                       "the card filling most of the frame."),
+}
+# Most actionable first. not_a_card and the CV pre-checks are always shown first (engine returns them alone).
+_MESSAGE_PRIORITY = [
+    "not_a_card", "missing_face", "holder", "multi", "occlusion", "framing", "resolution", "native_density",
+    "quad", "aspect", "skew", "glare_critical", "glare_global", "blur_global", "blur_corner",
+    "centering_confidence", "centering_uncertainty", "finding_confidence", "missing_finding",
+    "range_too_wide", "model_output_invalid",
+]
+# Copy for reasons that are not retake_rules, and the fallback for any unknown reason.
+RETAKE_COPY = {
+    "priority": _MESSAGE_PRIORITY,
+    "extra_user_messages": {
+        "model_output_invalid": "Something went wrong while reading this photo. Please try again.",
+    },
+    "fallback_user_message": "We couldn't grade this photo. Retake it on a plain background in even light.",
+    "status": "assumption",
+    "interpretation": True,
+    "source_url": None,
+    "checked_date": "2026-12-06",
+    "notes": "TenCheck product copy and display order (PR #27 round 3). No rule id is ever shown to the user.",
+}
+
+# Glare-peak opening (PR #27 round 4). ON by default: enabled per Alex 2026-12-06.
+GLARE_OPENING = {
+    "enabled": True,
+    "radius_mm": 1.5,
+    "applies_to": ["glare_global", "glare_critical"],
+    "definition": (
+        "Before glare_fraction and glare_in_corner_or_border are measured, the clipped-pixel mask "
+        "(HSV V>=250 and S<=25 on the rectified card) is opened with a disk of radius_mm (exact "
+        "Euclidean distance; radius in px = radius_mm * long side px / 88.9). A clipped pixel counts "
+        "as glare only if it is part of a solid bright patch about 2 * radius_mm = 3 mm across."
+    ),
+    "derivation": (
+        "Engineer/Grading Lead choice, not fitted: a 1.5 mm radius keeps a solid bright patch 3 mm or "
+        "more across and drops anything narrower (scattered specks, thin printed white strokes, holo "
+        "sparkle). Unit tests on an 18 px/mm card: an 8 mm hot spot on the border still fires, a 2 mm "
+        "one does not, a 20 mm central reflection stays above the 1% glare_global share. Effect on the "
+        "6 real photos at 1600/2400 (PR #27 round 3): glare_critical on 12 of 12 runs without the "
+        "opening, 0 of 12 with it."
+    ),
+    "status": "assumption",
+    "interpretation": True,
+    "source_url": "tencheck:design-assumption",
+    "checked_date": "2026-12-06",
+    "notes": (
+        "enabled per Alex 2026-12-06. TenCheck Engineer / Grading Lead assumption, not calibrated on "
+        "labeled slabs. Known gap: a soft, low-contrast sheen (Growlithe real photo, top edge) has few "
+        "fully clipped pixels and no longer fires; see CALIBRATION-TODO.md. Testing override: env "
+        "TENCHECK_GLARE_OPENING_MM (a positive mm value, or 0/off to use the old every-pixel rule). "
+        "Python reference: rules_engine.py takes glare_fraction and glare_in_corner_or_border as "
+        "measured inputs and has no glare measurement of its own, so there is nothing to port; the "
+        "opening lives only in card-vision.ts (documented gap)."
+    ),
+}
+
+# Sleeve-band rule (PR #27 round 5). ON by default: enabled per Alex 2026-12-06.
+SLEEVE_BAND = {
+    "enabled": True,
+    "applies_to": ["precheck_sleeve_band"],
+    "definition": (
+        "After an outline is trusted, look for a clean card-shaped quad (aspect error <= 1.0%, edges "
+        "along >= 95% of every side, corners that stop) inside it at scale_min..scale_max (linear). "
+        "Split the ring between the two quads into four side bands (each trimmed 20% of the ring "
+        "width at both edges). On Rec.601 luma, per side: uniform_fraction = share of band pixels "
+        "within tone_tolerance of that side's median. The rule fires when every side has "
+        "uniform_fraction >= uniform_fraction_min, the four side medians agree within "
+        "side_spread_max, and their mean is >= luma_min. A hit makes the outline non-confident and "
+        "the photo retakes as precheck_sleeve_band with the card_like.sleeve_user_message."
+    ),
+    "threshold": {
+        "scale_min": 1.02,
+        "scale_max": 1.16,
+        "uniform_fraction_min": 0.75,
+        "tone_tolerance": 12,
+        "side_spread_max": 5,
+        "luma_min": 200,
+        "band_trim": 0.2,
+    },
+    "derivation": (
+        "Measured on the 118-image list after the inside-crop candidate search (same crop as "
+        "holdsCardInside; round7/sb_off.json vs sb_on.json, 2026-12-07). The shipped rule flags 6 of "
+        "9 sweep sleeves that were confident with the flag off (sample 1.06/1.09, crisp "
+        "1.06/1.09/1.12/1.15) and both break-set sleeves that were confident (sample and crisp 1.06). "
+        "It misses all 3 remaining 1.03x sleeves (sample and crisp IoU 0.946, modern IoU 0.957; the "
+        "band is too thin). 1.06x toploaders can still be trusted (crisp IoU 0.954, sample IoU 0.967). "
+        "Trusted-wrong sleeves on the sweep (confident, IoU < 0.97) drop from 6 to 3, all 1.03x, IoU "
+        "0.946-0.957. It also flags 10 of 36 plain synthetic cards with a flat white border (GL dark: "
+        "white_ctrl x4, 50_50, 58_42; GL ratio white 1.08-1.16 x4): their border measures like the "
+        "sleeve band (luma 238 vs 228). Not tuned on real sleeved phone photos; a real 1958 Topps Jim "
+        "Brown white-border scan is flagged. The earlier '12 of 12 opaque sleeves at 1.06-1.15x' "
+        "figure used extra inner candidates in an offline probe, not the shipped search."
+    ),
+    "status": "assumption",
+    "interpretation": True,
+    "source_url": "tencheck:design-assumption",
+    "checked_date": "2026-12-07",
+    "notes": (
+        "enabled per Alex 2026-12-06. TenCheck Engineer / Grading Lead assumption. Thresholds stay "
+        "assumptions until there are real sleeved phone photos. Known costs (see CALIBRATION-TODO.md): "
+        "it flags 10 of 36 GL ratio/dark plain synthetic cards with a flat white border; it misses "
+        "1.03x sleeves and can still trust 1.06x toploaders (IoU 0.946-0.967); the false-flag rate on "
+        "real white borders is unknown (it flags the 1958 Topps Jim Brown scan); and vs main, a "
+        "mis-seated card in a sleeve can get a wrong centering subgrade if the sleeve outline is "
+        "trusted. Zero new retakes on the 6 real photos at 1600/2400, the 4 E2 fixtures and the "
+        "strict-harness rows that pass today (hard condition). Testing override: env "
+        "TENCHECK_SLEEVE_BAND = 0/off/false turns it off, 1/on/true turns it on. "
+        "Python reference: rules_precheck.first_failing_reason reads card_like.sleeve_band as a "
+        "measured input; the band measurement itself lives only in card-locator.ts (documented gap)."
+    ),
+}
+
+# 2026-12-05 (PR #27, Grading Lead review of 0f264a4e): resolution and native_density lowered.
+_RESOLUTION_DATE = "2026-12-05"
+_RESOLUTION_NOTE = (
+    "TenCheck engineer assumption, pending Grading Lead calibration on real photos. Derivation: "
+    "1200 px is a card at about 50% of a 2400 px upload (the new upload size), i.e. 13.5 px/mm; "
+    "native_density = 1200 / 88.9 = 13.498, floored to 13.49 so the two rules agree at exactly 1200 px. "
+    "Eval sample: PR #27 eval-results.md, 66 items (39 gradeable cards; synthetic composites of real "
+    "card scans on wood, cloth and plain surfaces, at 1600 and 2400 px). Not fitted to that set: the "
+    "six small-card items (card 35-50% of the frame) still retake under 1200 px."
+)
+
 RETAKE = []
 for rid, cond, thr, reason in _R:
     if rid == "not_a_card":
@@ -115,6 +272,9 @@ for rid, cond, thr, reason in _R:
             "value true and confidence >= 0.80 may grade. Calibrate on labeled photos "
             "(loose cards vs screens, printouts, proxies, other objects, and cards in holders)."
         )
+    elif rid in ("resolution", "native_density"):
+        date = _RESOLUTION_DATE
+        note = _RESOLUTION_NOTE
     else:
         date = D1
         note = "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold)."
@@ -122,6 +282,9 @@ for rid, cond, thr, reason in _R:
     r.update(prov("assumption", TENCHECK, date, None, note))
     if rid == "not_a_card":
         r["user_message"] = _NOT_A_CARD_USER_MESSAGE
+    else:
+        r["user_message"] = _PHOTO_USER_MESSAGES[rid]
+    r["message_priority"] = _MESSAGE_PRIORITY.index(rid)
     RETAKE.append(r)
 
 ALGORITHM = {

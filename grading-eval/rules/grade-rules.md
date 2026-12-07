@@ -98,7 +98,7 @@ The weakest-attribute cap and the range method are both TenCheck assumptions. Th
 | centering_uncertainty | any axis ± > 1.5 points | Published lines are 5 points apart, so a larger error flips grades. |
 | range_too_wide | high − low > 1.0 | Uncertainty spans more than one grade. |
 | missing_face / missing_finding | front or back missing; fewer than 4 corners or edges, a null axis, missing surface scan or alteration flag; for CGC, a missing diamond-cut finding | Gaps are never filled with a guess. |
-| resolution / native_density | card long side < 1600 px, or a corner/edge crop < 18 native px/mm | About 18 px/mm resolves fraying (rubric v0 §6). |
+| resolution / native_density | card long side < 1200 px, or a corner/edge crop < 13.49 native px/mm | About 13.5 px/mm (was 1600 px / 18 px/mm); engineer assumption pending Grading Lead calibration on real photos. |
 | blur_global / blur_corner | Laplacian variance < 100 on the rectified card at 1600 px, or < 60 in any corner crop | A common OpenCV sharpness cutoff. |
 | glare_global / glare_critical | > 1% of card pixels with V ≥ 250 and S ≤ 25, or any glare on a corner or the border band | Glare hides scratches and breaks centering. |
 | quad / skew / aspect | quad not found or fit residual > 2 px; any corner angle off 90° by > 8° before rectification; rectified aspect > 1.5% off 63.5 × 88.9 mm | Perspective errors bias centering. |

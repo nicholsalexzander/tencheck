@@ -31,6 +31,7 @@ import { cameraCaptureOptions, libraryPickerOptions, sizeFromPickerAsset } from 
 import { getDefaultGrader, setPreferredGrader, setScanDraft } from "../lib/scan";
 import { capturePreviewSource, shouldUseBundledSampleShutter } from "../lib/scan-photos";
 import { useShotMode } from "../lib/shot";
+import { captureFrameWidth } from "../lib/capture-frame";
 import { CARD_ASPECT, color, fontFamily } from "../lib/theme";
 
 const GUIDES = ["centering", "corners", "edges", "surface"] as const;
@@ -146,12 +147,7 @@ export default function ScanScreen() {
   const headerHeight = topPad + 52;
   const bottomHeight = 252 + bottomPad;
   const previewH = Math.max(220, height - headerHeight - bottomHeight);
-  const maxFrameW = width - 48;
-  const maxFrameH = previewH - 80;
-  let frameWidth = Math.min(maxFrameW, 261);
-  if (frameWidth / CARD_ASPECT > maxFrameH) {
-    frameWidth = maxFrameH * CARD_ASPECT;
-  }
+  const frameWidth = captureFrameWidth({ screenWidth: width, previewHeight: previewH, cardAspect: CARD_ASPECT });
 
   return (
     <View style={styles.root}>

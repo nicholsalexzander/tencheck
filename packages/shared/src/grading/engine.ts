@@ -16,6 +16,7 @@ import {
   cvPrechecks,
   isConfirmedTradingCard,
   retakeRule,
+  retakeFallbackUserMessage,
   retakeUserMessage,
   type GradeRulesFile,
   type GradeStep,
@@ -431,7 +432,8 @@ export class RulesEngine {
     if (fl.holder_present) out.push("holder");
     if (fl.multiple_cards_or_slab) out.push("multi");
     for (const p of Object.values(imgs)) {
-      if (p.card_long_side_px < Number(R.resolution)) out.push("resolution");
+      // Round to whole pixels first: a true 1200 px card measures 1199.6-1199.99 after warping (sub-pixel noise).
+      if (Math.round(p.card_long_side_px) < Number(R.resolution)) out.push("resolution");
       if (p.native_px_per_mm < Number(R.native_density)) out.push("native_density");
       if (p.blur_laplacian_var < Number(R.blur_global)) out.push("blur_global");
       if (p.corner_blur_laplacian_var_min < Number(R.blur_corner)) out.push("blur_corner");
@@ -823,11 +825,7 @@ export function estimateFromEngine(input: {
   const missingBack = has("missing_face");
   const cannot = result.cannot_grade;
   const withholdNumbers = reshoot || cannot;
-  const retakeCopy = retakeUserMessage(
-    reasons,
-    GRADE_RULES,
-    `Retake required. ${result.retake.reasons.join(" ")}`.trim(),
-  );
+  const retakeCopy = retakeUserMessage(reasons, GRADE_RULES, retakeFallbackUserMessage(GRADE_RULES));
   const selectedRange =
     !withholdNumbers && pred.engine_status === "graded" && pred.low != null && pred.high != null
       ? { low: pred.low, high: pred.high }

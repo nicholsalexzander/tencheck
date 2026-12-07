@@ -19,7 +19,7 @@ describe("cv_prechecks from grade-rules.json", () => {
     expect(cfg.normalization.luma_weights).toEqual([0.299, 0.587, 0.114]);
     expect(cfg.normalization.card_mm).toEqual({ width: 63.5, height: 88.9 });
     expect(cfg.input.path).toBe("findings.precheck");
-    expect(cfg.input.fields?.card_like).toEqual(["quad_detected", "aspect_error_pct", "print_energy", "colorfulness"]);
+    expect(cfg.input.fields?.card_like).toEqual(["quad_detected", "aspect_error_pct", "print_energy", "colorfulness", "outline_confident"]);
     expect(cfg.missing_block.reason_id).toBe("precheck_missing");
     expect(cfg.missing_block.user_message).toBeTruthy();
     expect(cfg.policy.toLowerCase()).toMatch(/false reject of a real card is worse/);
@@ -53,6 +53,8 @@ describe("cv_prechecks from grade-rules.json", () => {
     expect(cfg.must_not_reject.map((x) => x.case)).toEqual([...CV_PRECHECK_MUST_NOT_REJECT]);
     expect(CV_PRECHECK_REASON_IDS).toEqual([
       "precheck_not_card_like",
+      "precheck_card_not_found",
+      "precheck_sleeve_band",
       "precheck_screen",
       "precheck_holder",
       "precheck_missing",
@@ -131,5 +133,71 @@ describe("cv_prechecks from grade-rules.json", () => {
     expect(combinePrechecks([frame, fitted]).card_like.quad_source).toBe("fitted");
     expect(combinePrechecks([fitted]).card_like.quad_source).toBe("fitted");
     expect(combinePrechecks([PASSING_PRECHECK]).card_like.quad_source).toBeUndefined();
+  });
+
+  it("an explicit outline_confident=false is the specific card-not-found retake, not 'not a trading card'", () => {
+    const rules = { cv_prechecks: cvPrechecks() };
+    const unsure = { ...PASSING_PRECHECK, card_like: { ...PASSING_PRECHECK.card_like, outline_confident: false } };
+    expect(firstFailingReason(unsure, rules)).toBe("precheck_card_not_found");
+    expect(CV_PRECHECK_REASON_IDS).toContain("precheck_card_not_found");
+    expect(cvPrecheckUserMessage(["precheck_card_not_found"], cvPrechecks())).toMatch(/four edges/);
+    expect(cvPrecheckUserMessage(["precheck_card_not_found"], cvPrechecks())).not.toMatch(/doesn't look like a trading card/);
+    // Missing or true keeps the old behaviour (stored findings and goldens unchanged).
+    expect(firstFailingReason(PASSING_PRECHECK, rules)).toBeNull();
+    const sure = { ...PASSING_PRECHECK, card_like: { ...PASSING_PRECHECK.card_like, outline_confident: true } };
+    expect(firstFailingReason(sure, rules)).toBeNull();
+  });
+
+  it("reports an unconfirmed outline only after the other checks (exact reasons)", () => {
+    const rules = { cv_prechecks: cvPrechecks() };
+    const unsure = { ...PASSING_PRECHECK.card_like, outline_confident: false };
+    // Not card-shaped as well: not card-like wins.
+    expect(firstFailingReason({ ...PASSING_PRECHECK, card_like: { ...unsure, aspect_error_pct: 30 } }, rules)).toBe(
+      "precheck_not_card_like",
+    );
+    // A screen with an unconfirmed outline is still a screen.
+    expect(
+      firstFailingReason({ ...PASSING_PRECHECK, card_like: unsure, screen_moire: { grid_score: 0.5 } }, rules),
+    ).toBe("precheck_screen");
+    // Otherwise card-like: couldn't find the card edges, with its own copy.
+    expect(firstFailingReason({ ...PASSING_PRECHECK, card_like: unsure }, rules)).toBe("precheck_card_not_found");
+    expect(retakeUserMessage(["precheck_card_not_found"])).toMatch(/couldn't find all four edges/);
+    // Never invite a tight crop (round 4): the whole card with space around all four edges.
+    expect(retakeUserMessage(["precheck_card_not_found"])).toMatch(/keep the whole card in the frame with a little space around all four edges\.$/);
+  });
+
+  it("combines outline_confident conservatively and reports a located source", () => {
+    const located = { ...PASSING_PRECHECK, card_like: { ...PASSING_PRECHECK.card_like, quad_source: "located" as const, outline_confident: true } };
+    const unsure = { ...PASSING_PRECHECK, card_like: { ...PASSING_PRECHECK.card_like, quad_source: "fitted" as const, outline_confident: false } };
+    expect(combinePrechecks([located, located]).card_like.outline_confident).toBe(true);
+    expect(combinePrechecks([located, unsure]).card_like.outline_confident).toBe(false);
+    expect(combinePrechecks([located, unsure]).card_like.quad_source).toBe("located");
+    expect(combinePrechecks([PASSING_PRECHECK]).card_like.outline_confident).toBeUndefined();
+  });
+
+  it("sleeve band (on by default): its own retake and exact copy, only on an unconfirmed outline", () => {
+    const rules = { cv_prechecks: cvPrechecks() };
+    const copy = "If the card is in a sleeve or holder, take it out. Otherwise, try a darker background.";
+    expect(GRADE_RULES.sleeve_band?.enabled).toBe(true);
+    expect(GRADE_RULES.sleeve_band?.notes).toContain("enabled per Alex 2026-12-06");
+    expect(GRADE_RULES.sleeve_band?.checked_date).toBe("2026-12-07");
+    expect(GRADE_RULES.sleeve_band?.status).toBe("assumption");
+    expect(CV_PRECHECK_REASON_IDS).toContain("precheck_sleeve_band");
+    const band = (extra: Record<string, unknown>) => ({
+      ...PASSING_PRECHECK,
+      card_like: { ...PASSING_PRECHECK.card_like, ...extra },
+    });
+    expect(firstFailingReason(band({ outline_confident: false, sleeve_band: true }), rules)).toBe("precheck_sleeve_band");
+    expect(cvPrecheckUserMessage(["precheck_sleeve_band"], cvPrechecks())).toBe(copy);
+    expect(retakeUserMessage(["precheck_sleeve_band"], GRADE_RULES)).toBe(copy);
+    expect(firstFailingReason(band({ outline_confident: false, sleeve_band: false }), rules)).toBe("precheck_card_not_found");
+    expect(firstFailingReason(band({ outline_confident: true, sleeve_band: true }), rules)).toBeNull();
+    // A screen keeps its own reason.
+    const screen = band({ outline_confident: false, sleeve_band: true });
+    screen.screen_moire = { grid_score: 0.5 };
+    expect(firstFailingReason(screen, rules)).toBe("precheck_screen");
+    const merged = combinePrechecks([PASSING_PRECHECK, band({ outline_confident: false, sleeve_band: true })]);
+    expect(merged.card_like.sleeve_band).toBe(true);
+    expect(combinePrechecks([PASSING_PRECHECK, PASSING_PRECHECK]).card_like.sleeve_band).toBeUndefined();
   });
 });

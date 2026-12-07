@@ -16,15 +16,21 @@ import {
   combinePrechecks,
   cvPrechecks,
   firstFailingReason,
+  glareOpeningRuleMm,
   ratioFromLargerPercent,
   retakeRule,
+  sleeveBandThreshold,
   type AxisMeasurement,
   type FindingsPrecheck,
+  type GradeRulesFile,
   type PhotoQualityImage,
   type QuadSource,
 } from "@tencheck/shared";
 import { decodeImage, encodePng, lumaAt, toGray, type Raster } from "./image";
 import { failClosedPrecheck, measureFindingsPrecheck } from "./prechecks";
+import type { PrecheckFaceLog } from "../../scan-request-log";
+import type { Quad } from "./card-locator";
+import { detectionEdges, locateCard, quadArea, quadIoU, SAME_OBJECT_IOU, sleeveBandHit, validateOutline } from "./card-locator";
 
 export type { QuadSource };
 
@@ -53,6 +59,15 @@ export type CardVisionOk = {
   centering: { lr: AxisMeasurement; tb: AxisMeasurement };
   crops: RegionCrop[];
   precheck: FindingsPrecheck;
+  diagnostics?: VisionDiagnostics;
+};
+
+/** Log-only numbers about how the outline was found. No pixels, no personal data. */
+export type VisionDiagnostics = {
+  image_w: number;
+  image_h: number;
+  outline_confident: boolean;
+  edge_support_min: number | null;
 };
 
 export type CardVisionRetake = {
@@ -63,6 +78,7 @@ export type CardVisionRetake = {
   uncomputable?: boolean;
   /** No outline: measurements are fail-closed (quad_detected false). */
   precheck?: FindingsPrecheck;
+  diagnostics?: VisionDiagnostics;
 };
 
 export type CardVisionResult = CardVisionOk | CardVisionRetake;
@@ -126,9 +142,77 @@ function retakeNum(id: string): number {
   return t;
 }
 
+/**
+ * Rectified card long side. Fixed (not the `resolution` retake threshold) so
+ * blur/centering measurements do not move when that threshold is tuned.
+ */
+export const CANONICAL_LONG_PX = 1600;
+const OCCLUSION_RESIDUAL_PX = 3;
+
+/**
+ * A located outline that no card-shaped blob agrees with must be this close to 63.5x88.9 mm.
+ * Engineer constant, pending Grading Lead calibration. Derivation: the grading aspect retake is
+ * 1.5% (retake_rules.aspect), so anything over that never grades anyway; 4% leaves room for mild
+ * perspective so such a card gets a specific retake, and stays below 4x6 photos (6.7%), 6x9 books
+ * (6.7%) and US letter (8.2%). The 20% card_like cap was far too loose here: an insert printout
+ * at 12.2% and a fitted-over-slack page at 17.6% were located as cards.
+ */
+const LOCATED_ASPECT_MAX_PCT = 4;
+/**
+ * A legacy fitted outline is trusted directly only if it is this close to 63.5x88.9 mm (the
+ * retake_rules.aspect limit). A fitted blob further off (a print window inside a dark border, a
+ * T206) is trusted only if the locator finds the same object (IoU >= LOCATED_AGREE_IOU). Round 4.
+ */
+const FITTED_DIRECT_ASPECT_MAX_PCT = 1.5;
+/** A located quad agreeing with a card-shaped (<= card_like cap) blob may use the card_like cap (T206 is ~20%). */
+const LOCATED_AGREE_IOU = 0.9;
+/** A located quad replaces a whole-photo outline only when it is clearly smaller than the photo. */
+const FRAME_LOCATED_AREA_MAX = 0.8;
+/** A fitted outline this close to a photo edge is the photo edge, not a verified card edge. */
+const FRAME_TOUCH_MARGIN_PCT = 1;
+/** CV runs on at most this long edge; the warp samples the full-size upload. */
+export const WORK_LONG_PX = 1600;
+
 function canonicalSize(): { width: number; height: number } {
-  const long = retakeNum("resolution");
+  const long = CANONICAL_LONG_PX;
   return { width: Math.round((long * CARD_MM.w) / CARD_MM.h), height: long };
+}
+
+function downscaleRaster(src: Raster, long: number): Raster {
+  const s = long / Math.max(src.width, src.height);
+  if (s >= 1) return src;
+  const w = Math.max(1, Math.round(src.width * s));
+  const h = Math.max(1, Math.round(src.height * s));
+  const out = new Uint8ClampedArray(w * h * 4);
+  const fx = src.width / w;
+  const fy = src.height / h;
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.floor(y * fy);
+    const y1 = Math.max(y0 + 1, Math.floor((y + 1) * fy));
+    for (let x = 0; x < w; x++) {
+      const x0 = Math.floor(x * fx);
+      const x1 = Math.max(x0 + 1, Math.floor((x + 1) * fx));
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      let n = 0;
+      for (let yy = y0; yy < y1; yy++) {
+        for (let xx = x0; xx < x1; xx++) {
+          const o = (yy * src.width + xx) * 4;
+          r += src.data[o]!;
+          g += src.data[o + 1]!;
+          b += src.data[o + 2]!;
+          n++;
+        }
+      }
+      const o = (y * w + x) * 4;
+      out[o] = r / n;
+      out[o + 1] = g / n;
+      out[o + 2] = b / n;
+      out[o + 3] = 255;
+    }
+  }
+  return { width: w, height: h, data: out };
 }
 
 function emptyPhoto(face: "front" | "back", extra: Partial<PhotoQualityImage> = {}): PhotoQualityImage {
@@ -184,6 +268,36 @@ export function visionPrecheckBlock(
   }
   if (!blocks.length) return failClosedPrecheck();
   return combinePrechecks(blocks);
+}
+
+const round2 = (v: unknown): number | null =>
+  typeof v === "number" && Number.isFinite(v) ? Math.round(v * 100) / 100 : null;
+
+/** Per-face numbers for the scans log line (why a photo passed or failed the CV pre-checks). */
+export function precheckFaceLog(result: CardVisionResult): PrecheckFaceLog {
+  const pre = result.precheck;
+  const card = pre?.card_like;
+  const holder: Record<string, number | boolean> = {};
+  for (const [k, v] of Object.entries(pre?.holder_plastic ?? {})) {
+    if (typeof v === "boolean") holder[k] = v;
+    else if (typeof v === "number" && Number.isFinite(v)) holder[k] = Math.round(v * 1000) / 1000;
+  }
+  return {
+    face: result.photo.face,
+    ok: result.ok,
+    quad_source: card?.quad_source ?? result.photo.quad_source ?? null,
+    outline_confident: card?.outline_confident ?? result.diagnostics?.outline_confident ?? null,
+    edge_support_min: result.diagnostics?.edge_support_min ?? null,
+    aspect_error_pct: round2(card?.aspect_error_pct),
+    print_energy: round2(card?.print_energy),
+    colorfulness: round2(card?.colorfulness),
+    grid_score: round2(pre?.screen_moire?.grid_score),
+    holder_plastic: pre ? holder : null,
+    image_w: result.diagnostics?.image_w ?? null,
+    image_h: result.diagnostics?.image_h ?? null,
+    card_long_side_px: round2(result.photo.card_long_side_px),
+    frame_margin_pct: round2(result.photo.frame_margin_pct),
+  };
 }
 
 export function visionPrecheckReason(
@@ -970,18 +1084,135 @@ function isGlarePixel(raster: Raster, x: number, y: number): boolean {
   return v >= 250 && s <= 25;
 }
 
-function glareOnCornersOrEdges(warped: Raster): { fraction: number; onCornerOrBorder: boolean } {
+/**
+ * Glare-peak opening (PR #27 round 4; ON by default, enabled per Alex 2026-12-06). The radius comes
+ * from grade-rules.json `glare_opening` (1.5 mm, a dated assumption). A clipped pixel (V>=250, S<=25)
+ * counts as glare only if it survives a morphological opening with a disk of that radius in mm, i.e.
+ * it is part of a solid bright patch about 2r mm wide. Printed white text, chrome and holo sparkle
+ * are thinner and drop out.
+ * Testing override: TENCHECK_GLARE_OPENING_MM = a positive mm value uses that radius; "0", "off",
+ * "false" or "none" turns the opening off (every clipped pixel counts, the old rule). Unset, empty or
+ * unparseable: the rules value.
+ */
+export const GLARE_OPENING_ENV = "TENCHECK_GLARE_OPENING_MM";
+const CARD_LONG_MM = 88.9;
+
+export function glareOpeningRadiusMm(
+  env: Record<string, string | undefined> = process.env,
+  rules: GradeRulesFile = GRADE_RULES,
+): number | null {
+  const raw = env[GLARE_OPENING_ENV]?.trim().toLowerCase();
+  if (raw === "0" || raw === "off" || raw === "false" || raw === "none") return null;
+  const mm = raw ? Number(raw) : NaN;
+  if (Number.isFinite(mm) && mm > 0) return mm;
+  return glareOpeningRuleMm(rules);
+}
+
+/**
+ * Sleeve-band rule (PR #27 round 5). ON by default: grade-rules.json `sleeve_band.enabled` (enabled
+ * per Alex 2026-12-06). Testing override: TENCHECK_SLEEVE_BAND = "1", "on", "true" or "yes" turns it
+ * on; "0", "off", "false" or "no" turns it off; unset or anything else uses the rules value.
+ */
+export const SLEEVE_BAND_ENV = "TENCHECK_SLEEVE_BAND";
+
+export function sleeveBandActive(
+  env: Record<string, string | undefined> = process.env,
+  rules: GradeRulesFile = GRADE_RULES,
+): boolean {
+  const raw = env[SLEEVE_BAND_ENV]?.trim().toLowerCase();
+  if (raw === "1" || raw === "on" || raw === "true" || raw === "yes") return sleeveBandThreshold(rules) != null;
+  if (raw === "0" || raw === "off" || raw === "false" || raw === "no") return false;
+  return rules.sleeve_band?.enabled === true && sleeveBandThreshold(rules) != null;
+}
+
+/** Exact squared Euclidean distance (Felzenszwalb) from each pixel to the nearest pixel where `seed` is 1. */
+function squaredDistanceTo(seed: Uint8Array, w: number, h: number): Float64Array {
+  const INF = 1e20;
+  const d = new Float64Array(w * h);
+  for (let i = 0; i < w * h; i++) d[i] = seed[i] ? 0 : INF;
+  const n = Math.max(w, h);
+  const f = new Float64Array(n);
+  const out = new Float64Array(n);
+  const v = new Int32Array(n);
+  const z = new Float64Array(n + 1);
+  const pass = (len: number) => {
+    let k = 0;
+    v[0] = 0;
+    z[0] = -INF;
+    z[1] = INF;
+    for (let q = 1; q < len; q++) {
+      let sx = (f[q]! + q * q - (f[v[k]!]! + v[k]! * v[k]!)) / (2 * q - 2 * v[k]!);
+      while (sx <= z[k]!) {
+        k--;
+        sx = (f[q]! + q * q - (f[v[k]!]! + v[k]! * v[k]!)) / (2 * q - 2 * v[k]!);
+      }
+      k++;
+      v[k] = q;
+      z[k] = sx;
+      z[k + 1] = INF;
+    }
+    k = 0;
+    for (let q = 0; q < len; q++) {
+      while (z[k + 1]! < q) k++;
+      out[q] = (q - v[k]!) * (q - v[k]!) + f[v[k]!]!;
+    }
+  };
+  for (let x = 0; x < w; x++) {
+    for (let y = 0; y < h; y++) f[y] = d[y * w + x]!;
+    pass(h);
+    for (let y = 0; y < h; y++) d[y * w + x] = out[y]!;
+  }
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) f[x] = d[y * w + x]!;
+    pass(w);
+    for (let x = 0; x < w; x++) d[y * w + x] = out[x]!;
+  }
+  return d;
+}
+
+/** Opening of a binary mask with a disk of radius r px (erode, then dilate), via two distance transforms. */
+export function openMask(mask: Uint8Array, w: number, h: number, r: number): Uint8Array {
+  const bg = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) bg[i] = mask[i] ? 0 : 1;
+  // Pixels outside the raster count as background, so a patch touching the card edge is not inflated.
+  const W = w + 2;
+  const H = h + 2;
+  const bgPad = new Uint8Array(W * H).fill(1);
+  for (let y = 0; y < h; y++) bgPad.set(bg.subarray(y * w, y * w + w), (y + 1) * W + 1);
+  const toBg = squaredDistanceTo(bgPad, W, H);
+  const r2 = r * r;
+  const eroded = new Uint8Array(W * H);
+  for (let i = 0; i < W * H; i++) eroded[i] = toBg[i]! > r2 ? 1 : 0;
+  const toEroded = squaredDistanceTo(eroded, W, H);
+  const out = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) out[y * w + x] = mask[y * w + x] && toEroded[(y + 1) * W + x + 1]! <= r2 ? 1 : 0;
+  }
+  return out;
+}
+
+export function glareOnCornersOrEdges(
+  warped: Raster,
+  openingRadiusMm: number | null = glareOpeningRadiusMm(),
+): { fraction: number; onCornerOrBorder: boolean } {
   const w = warped.width;
   const h = warped.height;
   const bandX = Math.max(8, Math.floor(w * 0.12));
   const bandY = Math.max(8, Math.floor(h * 0.12));
+  let mask: Uint8Array | null = null;
+  if (openingRadiusMm != null) {
+    const raw = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) raw[y * w + x] = isGlarePixel(warped, x, y) ? 1 : 0;
+    const rPx = (openingRadiusMm * Math.max(w, h)) / CARD_LONG_MM;
+    mask = openMask(raw, w, h, rPx);
+  }
   let hot = 0;
   let total = 0;
   let borderHot = 0;
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       total += 1;
-      if (!isGlarePixel(warped, x, y)) continue;
+      if (mask ? !mask[y * w + x] : !isGlarePixel(warped, x, y)) continue;
       hot += 1;
       if (x < bandX || x >= w - bandX || y < bandY || y >= h - bandY) borderHot += 1;
     }
@@ -1036,7 +1267,8 @@ const INSPECT_CACHE_MAX = 32;
 const inspectCache = new Map<string, CardVisionResult>();
 
 function inspectCacheKey(buf: Buffer, face: string): string {
-  return `${face}:${createHash("sha256").update(buf).digest("hex")}`;
+  // The glare-peak flag changes the result, so it is part of the key.
+  return `${face}:${glareOpeningRadiusMm() ?? "-"}:${sleeveBandActive() ? "sb" : "-"}:${createHash("sha256").update(buf).digest("hex")}`;
 }
 
 export function inspectCardImage(buf: Buffer, face: "front" | "back" = "front"): CardVisionResult {
@@ -1052,41 +1284,152 @@ export function inspectCardImage(buf: Buffer, face: "front" | "back" = "front"):
   return result;
 }
 
+/**
+ * Map a working-raster quad onto the full-size upload. Working pixels on the card edge are a
+ * blend of card and background, so pull each corner in by one working pixel (a sub-mm inset)
+ * to keep the warp's outer rows on the card.
+ */
+function toSourceQuad(q: [Point, Point, Point, Point], toSource: number): [Point, Point, Point, Point] {
+  const cx = (q[0].x + q[1].x + q[2].x + q[3].x) / 4;
+  const cy = (q[0].y + q[1].y + q[2].y + q[3].y) / 4;
+  const inset = toSource > 1 ? 1 : 0;
+  return q.map((p) => {
+    const x = (p.x + 0.5) * toSource - 0.5;
+    const y = (p.y + 0.5) * toSource - 0.5;
+    return { x: x + Math.sign(cx * toSource - x) * inset * toSource, y: y + Math.sign(cy * toSource - y) * inset * toSource };
+  }) as [Point, Point, Point, Point];
+}
+
+/**
+ * Locator result that may be trusted for scoring, or null.
+ * - tight: a quad within LOCATED_ASPECT_MAX_PCT whose sides stop at its corners (not a window cut
+ *   from a bigger printed object). When the legacy outline is the photo edge it must also be
+ *   clearly smaller than the photo.
+ * - agree: a quad within the card_like cap that coincides with a card-shaped legacy blob.
+ */
+function locateConfident(
+  raster: Raster,
+  det: ReturnType<typeof detectionEdges>,
+  legacy: { outline: OutlineFit; source: QuadSource } | null,
+  ctx: { frameLike: boolean; legacyCardShaped: boolean; cap: number },
+): ReturnType<typeof locateCard> {
+  const imgArea = raster.width * raster.height;
+  const tight = locateCard(raster, det, { maxAspectPct: LOCATED_ASPECT_MAX_PCT, cleanCorners: true });
+  if (
+    tight &&
+    aspectErrorPct(tight.width, tight.height) <= LOCATED_ASPECT_MAX_PCT &&
+    !(ctx.frameLike && quadArea(tight.quad) > FRAME_LOCATED_AREA_MAX * imgArea)
+  ) {
+    return tight;
+  }
+  if (!legacy || ctx.frameLike || !ctx.legacyCardShaped) return null;
+  const wide = locateCard(raster, det);
+  if (!wide || aspectErrorPct(wide.width, wide.height) > ctx.cap) return null;
+  return quadIoU(wide.quad, legacy.outline.fittedQuad) >= LOCATED_AGREE_IOU ? wide : null;
+}
+
 function inspectCardImageUncached(buf: Buffer, face: "front" | "back"): CardVisionResult {
-  const raster = decodeImage(buf);
+  const source = decodeImage(buf);
+  // CV runs on a <=1600 px working copy; the rectified card is sampled from the full upload.
+  const raster = downscaleRaster(source, WORK_LONG_PX);
+  const toSource = source.width / raster.width;
   const { width: canonicalWidth, height: canonicalHeight } = canonicalSize();
   const bg = backgroundLuma(raster);
   const box = foregroundBBox(raster, bg, SEGMENT_LUMA_DELTA);
-  if (!box) {
+  const det = detectionEdges(raster);
+  const cap = cardLikeAspectCap();
+
+  let chosen: { outline: OutlineFit; source: QuadSource } | null = null;
+  let confident = false;
+  // A card-shaped blob whose edges are not straight (a bite). If the locator then confirms a quad
+  // on the same object, the bite is still there: report occlusion instead of grading.
+  let biteBlob: OutlineFit | null = null;
+  let edgeSupportMin: number | null = null;
+  // The legacy outline is the photo rectangle, or a fitted blob that runs into the photo edge.
+  // Its sides are the photo's edges, which no edge check can verify: never confident.
+  let frameLike = false;
+  let legacyCardShaped = false;
+  if (box) {
+    const cardW = box.maxX - box.minX + 1;
+    const cardH = box.maxY - box.minY + 1;
+    const fittedOutline = fitCardOutline(raster, bg, SEGMENT_LUMA_DELTA, Math.max(cardW, cardH));
+    chosen = chooseCardOutline(raster, fittedOutline, box);
+    const legacyAspect = aspectErrorPct(chosen.outline.width, chosen.outline.height);
+    legacyCardShaped = legacyAspect <= cap;
+    if (chosen.source === "frame") {
+      frameLike = true;
+    } else {
+      const check = validateOutline(det, chosen.outline.fittedQuad);
+      edgeSupportMin = check.support.min;
+      const touchesFrame =
+        frameMarginPctFromQuad(chosen.outline.fittedQuad, raster.width, raster.height) < FRAME_TOUCH_MARGIN_PCT;
+      confident = check.ok && legacyCardShaped && !touchesFrame;
+      if (confident && legacyAspect > FITTED_DIRECT_ASPECT_MAX_PCT) {
+        // Off-shape fitted blob (a print window, a T206): trust it only if the locator finds the same
+        // object; otherwise it is not confident and the locator gets its normal turn below.
+        const wide = locateCard(raster, det);
+        confident = wide != null && quadIoU(wide.quad, chosen.outline.fittedQuad) >= LOCATED_AGREE_IOU;
+      }
+      if (!confident && legacyCardShaped && touchesFrame) frameLike = true;
+      if (!confident && legacyCardShaped && chosen.outline.residualPx > OCCLUSION_RESIDUAL_PX) biteBlob = chosen.outline;
+    }
+  }
+  if (!confident) {
+    const located = locateConfident(raster, det, chosen, { frameLike, legacyCardShaped, cap });
+    if (located) {
+      const bitten = biteBlob != null && quadIoU(biteBlob.fittedQuad, located.quad) >= SAME_OBJECT_IOU;
+      chosen = {
+        outline: {
+          residualPx: bitten ? Math.max(located.residualPx, biteBlob!.residualPx) : located.residualPx,
+          fittedQuad: located.quad as [Point, Point, Point, Point],
+          width: located.width,
+          height: located.height,
+        },
+        source: "located",
+      };
+      confident = true;
+      frameLike = false;
+      edgeSupportMin = located.support.min;
+    }
+  }
+  // Sleeve-band rule (on by default): a trusted outline with a uniform light band to a clean
+  // card-shaped quad inside it is a sleeve, toploader or very light border, never graded.
+  let sleeveBand = false;
+  if (confident && chosen && sleeveBandActive()) {
+    const params = sleeveBandThreshold();
+    if (params && sleeveBandHit(raster, det, chosen.outline.fittedQuad as unknown as Quad, params)) {
+      sleeveBand = true;
+      confident = false;
+    }
+  }
+  if (!chosen) {
+    // Nothing card-shaped and no edges: same fail-closed precheck as before (not card-like).
     return {
       ok: false,
       reason: reasonOf("quad", "Card outline must be found to rectify and measure."),
-      photo: emptyPhoto(face, { card_long_side_px: Math.max(raster.width, raster.height) }),
+      photo: emptyPhoto(face, { card_long_side_px: Math.max(source.width, source.height) }),
       precheck: failClosedPrecheck(),
+      diagnostics: { image_w: source.width, image_h: source.height, outline_confident: false, edge_support_min: null },
     };
   }
-  const cardW = box.maxX - box.minX + 1;
-  const cardH = box.maxY - box.minY + 1;
-  const aabbLong = Math.max(cardW, cardH);
-  const fittedOutline = fitCardOutline(raster, bg, SEGMENT_LUMA_DELTA, aabbLong);
-  const { outline, source } = chooseCardOutline(raster, fittedOutline, box);
+  const { outline, source: quadSource } = chosen;
   const fittedQuad = outline.fittedQuad;
-  const skewDegrees = Math.max(blobSkewDegrees(raster, bg, SEGMENT_LUMA_DELTA), skewFromQuad(fittedQuad));
-  const quad = {
-    points: fittedQuad,
-    coverage: ((box.maxX - box.minX + 1) * (box.maxY - box.minY + 1)) / (raster.width * raster.height),
-    skewDegrees,
-    source,
-  };
-  const longSide = Math.max(outline.width, outline.height);
-  // Frame path: 0 (chosen quad is the image rectangle). Fitted path: unused
-  // border around that outline, not the foreground-print bbox.
+  const skewDegrees =
+    quadSource === "located"
+      ? skewFromQuad(fittedQuad)
+      : Math.max(blobSkewDegrees(raster, bg, SEGMENT_LUMA_DELTA), skewFromQuad(fittedQuad));
+  const coverage = box
+    ? ((box.maxX - box.minX + 1) * (box.maxY - box.minY + 1)) / (raster.width * raster.height)
+    : 0;
+  const quad = { points: fittedQuad, coverage, skewDegrees, source: quadSource };
+  const longSide = Math.max(outline.width, outline.height) * toSource;
   const frameMarginPct = frameMarginPctFromQuad(fittedQuad, raster.width, raster.height);
   const residual = outline.residualPx;
   const aspectErr = aspectErrorPct(outline.width, outline.height);
   // Residual, not skew: a bite on a card tilted 4°+ is still occlusion.
-  const occlusion = residual > 3;
-  const warped = warpPerspective(raster, quad.points, canonicalWidth, canonicalHeight);
+  const occlusion = residual > OCCLUSION_RESIDUAL_PX;
+  const sourceQuad = toSourceQuad(fittedQuad, toSource);
+  const warped = warpPerspective(source, sourceQuad, canonicalWidth, canonicalHeight);
   const gray = toGray(warped);
   const blur = laplacianVariance(gray, warped.width, warped.height);
   const crops = makeCrops(warped, face);
@@ -1112,7 +1455,7 @@ function inspectCardImageUncached(buf: Buffer, face: "front" | "back"): CardVisi
     rectified_aspect_error_pct: aspectErr,
     frame_margin_pct: frameMarginPct,
     occlusion,
-    quad_source: source,
+    quad_source: quadSource,
   };
   const centering = measureCentering(warped);
   const precheck = measureFindingsPrecheck({
@@ -1122,8 +1465,32 @@ function inspectCardImageUncached(buf: Buffer, face: "front" | "back"): CardVisi
     quadWidth: outline.width,
     quadHeight: outline.height,
     quadDetected: true,
-    quadSource: source,
+    quadSource,
   });
+  // The precheck still answers "is this a card-shaped printed object?" from the best outline we
+  // have (a 16:9 screen or a 12%-off printout stays not_card_like). A non-confident outline never
+  // grades: ok:false below stops findings and the Gemini call.
+  // A card-like photo whose outline is not confirmed retakes as precheck_card_not_found ("we
+  // couldn't find all four edges"), never as framing or not_a_card.
+  precheck.card_like.outline_confident = confident;
+  if (sleeveBand) precheck.card_like.sleeve_band = true;
+  const diagnostics = {
+    image_w: source.width,
+    image_h: source.height,
+    outline_confident: confident,
+    edge_support_min: edgeSupportMin == null ? null : Math.round(edgeSupportMin * 100) / 100,
+  };
+  if (!confident) {
+    // Never measure or grade from an outline that image edges do not confirm (this includes
+    // every whole-photo outline).
+    return {
+      ok: false,
+      reason: reasonOf("quad", "Card outline must be found to rectify and measure."),
+      photo: { ...photo, quad_detected: false },
+      precheck,
+      diagnostics,
+    };
+  }
   return {
     ok: true,
     warped,
@@ -1133,6 +1500,7 @@ function inspectCardImageUncached(buf: Buffer, face: "front" | "back"): CardVisi
     centering,
     crops,
     precheck,
+    diagnostics,
   };
 }
 

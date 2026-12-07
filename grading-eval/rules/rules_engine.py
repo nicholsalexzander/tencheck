@@ -2,7 +2,7 @@
 """Reference rules engine. Reads ONLY grade-rules.json + a findings dict and returns a grade.
 The language model never chooses a grade; this function does, deterministically.
 TenCheck Engineer may port this to TypeScript; test_grade_rules.py pins its behaviour."""
-import copy, json, os
+import copy, json, math, os
 from rules_precheck import first_failing_reason
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -227,7 +227,8 @@ class Engine:
         if fl.get("holder_present"): out.append("holder")
         if fl.get("multiple_cards_or_slab"): out.append("multi")
         for p in imgs.values():
-            if p["card_long_side_px"] < R["resolution"]: out.append("resolution")
+            # Round half up to whole pixels first (same as JS Math.round): a true 1200 px card measures 1199.6-1199.99.
+            if math.floor(p["card_long_side_px"] + 0.5) < R["resolution"]: out.append("resolution")
             if p["native_px_per_mm"] < R["native_density"]: out.append("native_density")
             if p["blur_laplacian_var"] < R["blur_global"]: out.append("blur_global")
             if p["corner_blur_laplacian_var_min"] < R["blur_corner"]: out.append("blur_corner")
@@ -309,3 +310,33 @@ if __name__ == "__main__":
     rules = load()
     f = json.load(open(sys.argv[2]))
     print(json.dumps(Engine(rules).grade(sys.argv[1], f), indent=2))
+
+
+def retake_user_message(reasons, rules, fallback=None):
+    """The one message the user sees for a retake: same order as grade-rules.ts retakeUserMessage.
+
+    CV pre-check copy first (missing block, then a check's shape copy, then its own copy), then the
+    not_a_card copy, then the first reason by retake_copy.priority that has copy, else the fallback.
+    """
+    cv = rules["cv_prechecks"]
+    for rid in reasons or []:
+        if rid == cv["missing_block"]["reason_id"] and (cv["missing_block"].get("user_message") or "").strip():
+            return cv["missing_block"]["user_message"].strip()
+        shape = next((c for c in cv["checks"] if c.get("shape_reason_id") == rid), None)
+        if shape and (shape.get("shape_user_message") or "").strip():
+            return shape["shape_user_message"].strip()
+        check = next((c for c in cv["checks"] if c["reason_id"] == rid or c["id"] == rid), None)
+        if check and (check.get("user_message") or "").strip():
+            return check["user_message"].strip()
+    by = {r["id"]: r for r in rules["retake_rules"]}
+    if "not_a_card" in (reasons or []) and (by.get("not_a_card", {}).get("user_message") or "").strip():
+        return by["not_a_card"]["user_message"].strip()
+    copy_ = rules.get("retake_copy", {})
+    prio = copy_.get("priority", [])
+    rank = lambda i: prio.index(i) if i in prio else len(prio) + 10**6
+    extra = copy_.get("extra_user_messages", {})
+    for rid in sorted(reasons or [], key=rank):
+        msg = (by.get(rid, {}).get("user_message") or extra.get(rid) or "").strip()
+        if msg:
+            return msg
+    return copy_.get("fallback_user_message", "") if fallback is None else fallback

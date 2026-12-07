@@ -3,7 +3,7 @@
  * The Python file remains the Grading Lead's source of truth and runs in CI.
  */
 import { describe, expect, it } from "vitest";
-import { GRADE_RULES, parseGradeRules } from "./grade-rules";
+import { GRADE_RULES, cvPrechecks, parseGradeRules, retakeFallbackUserMessage, retakeUserMessage } from "./grade-rules";
 import { FAIL_CLOSED_PRECHECK, PASSING_PRECHECK } from "./cv-prechecks";
 import { defaultFindings, passingPhoto, type GradeFindings } from "./findings";
 import { RULES_ENGINE, evaluateFindings, estimateFromEngine, rulesIdFor, toCompany } from "./engine";
@@ -1314,15 +1314,110 @@ describe("CV pre-checks first", () => {
 describe("passingPhoto helper", () => {
   it("meets the published retake floors", () => {
     const p = passingPhoto("front");
-    expect(p.card_long_side_px).toBeGreaterThanOrEqual(1600);
+    expect(p.card_long_side_px).toBeGreaterThanOrEqual(1200);
     expect(p.blur_laplacian_var).toBeGreaterThanOrEqual(100);
     expect(p.corner_blur_laplacian_var_min).toBeGreaterThanOrEqual(60);
     expect(p.glare_fraction).toBeLessThanOrEqual(0.01);
     expect(p.max_corner_angle_dev_deg).toBeLessThanOrEqual(8);
     expect(p.rectified_aspect_error_pct).toBeLessThanOrEqual(1.5);
     expect(p.frame_margin_pct).toBeGreaterThanOrEqual(2);
-    expect(p.native_px_per_mm).toBeGreaterThanOrEqual(18);
+    expect(p.native_px_per_mm).toBeGreaterThanOrEqual(13.49);
     expect(p.quad_fit_residual_px).toBeLessThanOrEqual(2);
     expect(p.occlusion).toBe(false);
+  });
+});
+
+describe("resolution floor at a 2400 px upload (Grading Lead probe: a true 1200 px card measures 1199.6-1199.99)", () => {
+  const withCard = (long: number, density: number): GradeFindings => {
+    const photo = (face: "front" | "back") => ({ ...passingPhoto(face), card_long_side_px: long, native_px_per_mm: density });
+    return defaultFindings({ photo_quality: [photo("front"), photo("back")] });
+  };
+  const resReasons = (f: GradeFindings) =>
+    RULES_ENGINE.retakeReasons(f).filter((r) => r === "resolution" || r === "native_density");
+
+  it("passes a card measured at 1199.6 px / 13.494 px/mm", () => {
+    expect(resReasons(withCard(1199.6, 13.494))).toEqual([]);
+    expect(resReasons(withCard(1199.99, 13.498))).toEqual([]);
+  });
+
+  it("still retakes a card clearly under 1200 px, with the move-closer copy", () => {
+    expect(resReasons(withCard(1199.4, 13.4916))).toEqual(["resolution"]);
+    const f = withCard(1100, 1100 / 88.9);
+    const result = evaluateFindings(f, GRADE_RULES, [], "PSA");
+    const est = estimateFromEngine({ findings: f, result, grader: "PSA", cardName: "Small", cardCategory: "sports" });
+    expect(est.retake_reasons).toEqual(expect.arrayContaining(["resolution", "native_density"]));
+    expect(est.photo_quality.summary).toMatch(/Move closer so the card fills most of the frame/);
+  });
+
+  it("keeps the real thresholds (1200 px, 13.49 px/mm)", () => {
+    const r = (id: string) => GRADE_RULES.retake_rules.find((x) => x.id === id)?.threshold;
+    expect(r("resolution")).toBe(1200);
+    expect(r("native_density")).toBe(13.49);
+  });
+});
+
+describe("retake copy (PR #27 round 3): plain words, fixed priority, never a raw rule id", () => {
+  const ruleIds = GRADE_RULES.retake_rules.map((r) => r.id);
+  const cv = cvPrechecks();
+  const cvIds = [cv.missing_block.reason_id, ...cv.checks.map((c) => c.reason_id), ...cv.checks.map((c) => c.shape_reason_id), ...cv.checks.map((c) => c.sleeve_reason_id)].filter(
+    (x): x is string => typeof x === "string" && x.length > 0,
+  );
+  const allIds = [...new Set([...ruleIds, ...cvIds, "model_output_invalid"])];
+  // Any id with an underscore, or a one-word id (quad, skew, aspect...) as a word anywhere in the
+  // message. "holder" is also English: it only counts when not after or/a/the/any ("sleeve or holder").
+  const under = allIds.filter((id) => id.includes("_"));
+  const words = allIds.filter((id) => !id.includes("_") && id !== "holder");
+  const rawId = new RegExp(
+    [`\\b(?:${under.join("|")})\\b`, `\\b(?:${words.join("|")})\\b`, "(?<!\\bor )(?<!\\ba )(?<!\\bthe )(?<!\\bany )\\bholder\\b"].join("|"),
+    "i",
+  );
+  const GLARE = "There's a reflection on the card. Tilt it or move away from the light and retake.";
+
+  it("every retake rule has its own copy and a priority", () => {
+    for (const r of GRADE_RULES.retake_rules) {
+      expect(r.user_message?.trim().length ?? 0, r.id).toBeGreaterThan(10);
+      expect(GRADE_RULES.retake_copy?.priority, r.id).toContain(r.id);
+    }
+    expect(GRADE_RULES.retake_copy?.extra_user_messages.model_output_invalid).toMatch(/try again/);
+  });
+
+  it("the raw-id pattern catches one-word ids inside a sentence, not English 'holder'", () => {
+    for (const bad of ["Retake: quad", "Please fix the skew.", "aspect", "Reason holder.", "precheck_holder", "x Framing x"]) {
+      expect(bad).toMatch(rawId);
+    }
+    for (const ok of ["Take it out of any stand, sleeve or holder, and retake.", "Remove the card from a holder."]) {
+      expect(ok).not.toMatch(rawId);
+    }
+  });
+
+  it("no user message ever contains a raw rule id (single reasons, pairs, unknown ids)", () => {
+    const sets: string[][] = [[], ["something_unknown"], ...allIds.map((id) => [id])];
+    for (const a of allIds) for (const b of allIds) sets.push([a, b]);
+    for (const reasons of sets) {
+      const msg = retakeUserMessage(reasons, GRADE_RULES, retakeFallbackUserMessage());
+      expect(msg.length, reasons.join(",")).toBeGreaterThan(10);
+      expect(msg, reasons.join(",")).not.toMatch(rawId);
+      expect(msg).not.toMatch(/Retake required\./);
+    }
+  });
+
+  it("uses the glare and aspect copy, and the most actionable reason first", () => {
+    expect(retakeUserMessage(["glare_critical", "glare_global"])).toBe(GLARE);
+    expect(retakeUserMessage(["aspect"])).toMatch(/^This card size isn't supported yet\./);
+    // Engine order puts glare before quad/aspect; the user sees the framing / outline fix first.
+    expect(retakeUserMessage(["glare_global", "framing"])).toMatch(/edge of the photo/);
+    expect(retakeUserMessage(["blur_global", "glare_critical"])).toBe(GLARE);
+    expect(retakeUserMessage(["model_output_invalid"])).toMatch(/Something went wrong/);
+    expect(retakeUserMessage(["finding_confidence", "model_output_invalid"])).toMatch(/corners, edges and surface/);
+  });
+
+  it("the engine summary for a glare retake is the glare copy, not 'Retake required. <ids>'", () => {
+    const f = clean();
+    f.photo_quality = f.photo_quality.map((p) => ({ ...p, glare_fraction: 0.03, glare_in_corner_or_border: true }));
+    const result = evaluateFindings(f, GRADE_RULES, [], "PSA");
+    const est = estimateFromEngine({ findings: f, result, grader: "PSA", cardName: "Glare", cardCategory: "sports" });
+    expect(est.retake_reasons).toEqual(expect.arrayContaining(["glare_critical", "glare_global"]));
+    expect(est.photo_quality.summary).toBe(GLARE);
+    expect(est.photo_quality.summary).not.toMatch(rawId);
   });
 });

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { cardLikeFails, cvPrechecks, firstFailingReason } from "@tencheck/shared";
+import { cardLikeFails, cardLikeMeasureFails, cvPrechecks, firstFailingReason } from "@tencheck/shared";
 import {
   aspectErrorPct,
   inspectCardImage,
@@ -28,7 +28,18 @@ function inspectFront(buf: Buffer): CardVisionOk {
   return result;
 }
 
-function precheckReason(ok: CardVisionOk): string | null {
+/** A whole-photo (frame) outline: card-shaped precheck may pass, but it is never confident and never graded. */
+function inspectFrameOnly(buf: Buffer) {
+  const result = inspectCardImage(buf, "front");
+  expect(result.ok).toBe(false);
+  expect(result.photo.quad_source).toBe("frame");
+  expect(result.photo.quad_detected).toBe(false);
+  expect(result.photo.frame_margin_pct).toBe(0);
+  expect(result.precheck?.card_like.outline_confident).not.toBe(true);
+  return { ...result, precheck: result.precheck! };
+}
+
+function precheckReason(ok: { precheck: CardVisionOk["precheck"] }): string | null {
   return firstFailingReason(ok.precheck, { cv_prechecks: cvPrechecks() });
 }
 
@@ -132,36 +143,32 @@ function busyBackground(src: Raster, marginFrac: number): Buffer {
 }
 
 describe("card-stock background fallback (T206 / cream desk)", () => {
-  it("vintage T206 edge-to-edge front uses the frame quad and passes card_like at ~19.6%", () => {
+  it("vintage T206 edge-to-edge front passes card_like at ~19.6% via the frame, but the frame never grades", () => {
     const raster = decodeImage(BILLY);
     expect(raster.width).toBe(588);
     expect(raster.height).toBe(1024);
     expect(looksLikeCardStockBackground(raster)).toBe(true);
 
-    const ok = inspectFront(BILLY);
-    expect(usesFrameQuad(ok, raster)).toBe(true);
-    expectQuadSource(ok, "frame");
-    expect(ok.photo.frame_margin_pct).toBe(0);
+    const ok = inspectFrameOnly(BILLY);
     expect(ok.precheck.card_like.aspect_error_pct).toBeCloseTo(19.6094, 3);
     expect(ok.precheck.card_like.aspect_error_pct).toBeLessThanOrEqual(20);
-    expect(cardLikeFails(ok.precheck.card_like, CARD_LIKE)).toBe(false);
-    expect(precheckReason(ok)).toBeNull();
+    expect(cardLikeMeasureFails(ok.precheck.card_like, CARD_LIKE)).toBe(false);
+    // Card-like on its numbers, but the frame is never a confirmed outline: "couldn't find the card edges".
+    expect(precheckReason(ok)).toBe("precheck_card_not_found");
   });
 
-  it("a card on a cream/light desk passes (frame fallback, not an inset flood)", () => {
+  it("a T206 on a cream/light desk passes card_like via the frame fallback, but is not graded from the frame", () => {
     const src = decodeImage(BILLY);
     const buf = placeOnBackground(src, MARGIN_FRAC, CREAM_DESK);
     const raster = decodeImage(buf);
     expect(looksLikeCardStockBackground(raster)).toBe(true);
 
-    const ok = inspectFront(buf);
-    expect(usesFrameQuad(ok, raster)).toBe(true);
-    expectQuadSource(ok, "frame");
-    expect(ok.photo.frame_margin_pct).toBe(0);
+    const ok = inspectFrameOnly(buf);
     expect(ok.precheck.card_like.aspect_error_pct).toBeCloseTo(12.3499, 3);
     expect(ok.precheck.card_like.aspect_error_pct).toBeLessThanOrEqual(20);
-    expect(cardLikeFails(ok.precheck.card_like, CARD_LIKE)).toBe(false);
-    expect(precheckReason(ok)).toBeNull();
+    expect(cardLikeMeasureFails(ok.precheck.card_like, CARD_LIKE)).toBe(false);
+    // Card-like on its numbers, but the frame is never a confirmed outline: "couldn't find the card edges".
+    expect(precheckReason(ok)).toBe("precheck_card_not_found");
   });
 
   it("a card on a dark desk still passes with the quad tight to the card, not the frame", () => {
@@ -196,19 +203,19 @@ describe("card-stock background fallback (T206 / cream desk)", () => {
     expect(cardLikeFails(ok.precheck.card_like, CARD_LIKE)).toBe(false);
   });
 
-  it("a 16:9 screen-sized frame still fails on the unchanged 20% aspect cap", () => {
+  it("a 16:9 screen-sized frame is not a card outline: not card-like, never graded", () => {
     expect(aspectErrorPct(9, 16)).toBeCloseTo(21.25, 2);
     expect(aspectErrorPct(9, 16)).toBeGreaterThan(20);
 
     const buf = syntheticCardPng({ width: 1600, height: 900, margin: 0 });
     const raster = decodeImage(buf);
     expect(raster.width / raster.height).toBeCloseTo(16 / 9, 5);
-    const ok = inspectFront(buf);
-    expectQuadSource(ok, "frame");
-    expect(ok.precheck.card_like.aspect_error_pct).toBeCloseTo(21.25, 2);
-    expect(ok.precheck.card_like.aspect_error_pct).toBeGreaterThan(20);
-    expect(cardLikeFails(ok.precheck.card_like, CARD_LIKE)).toBe(true);
-    expect(precheckReason(ok)).toBe("precheck_not_card_like");
+    const result = inspectCardImage(buf, "front");
+    // A frame that is not card-shaped is not a confident outline, so nothing is measured from it.
+    expect(result.ok).toBe(false);
+    expect(result.precheck?.card_like.outline_confident).not.toBe(true);
+    expect(cardLikeFails(result.precheck!.card_like, CARD_LIKE)).toBe(true);
+    expect(firstFailingReason(result.precheck, { cv_prechecks: cvPrechecks() })).toBe("precheck_not_card_like");
   });
 
   it("does not take the frame fallback on a busy/high-texture surround", () => {
@@ -219,7 +226,9 @@ describe("card-stock background fallback (T206 / cream desk)", () => {
 
     const ok = inspectFront(buf);
     expect(usesFrameQuad(ok, raster)).toBe(false);
-    expectQuadSource(ok, "fitted");
+    // The flood-fill blob swallows the busy surround; the edge locator finds the card instead.
+    expectQuadSource(ok, "located");
+    expect(ok.precheck.card_like.outline_confident).toBe(true);
     expect(ok.precheck.card_like.aspect_error_pct).toBeLessThanOrEqual(20);
     expect(precheckReason(ok)).toBeNull();
   });
@@ -260,7 +269,7 @@ describe("card-stock background fallback (T206 / cream desk)", () => {
     expect(precheckReason(ok)).toBeNull();
   });
 
-  it("documents current behavior: T206 printout on a 2.5x3.5 cream sheet (~4% margin) passes card_like via the frame", () => {
+  it("documents current behavior: T206 printout on a 2.5x3.5 cream sheet (~4% margin) passes card_like via the frame, never graded", () => {
     // Coverage-gate may still allow a printout that fills a card-shaped sheet.
     // is_trading_card (Gemini) has to catch printouts; this is not a cap change.
     const src = decodeImage(BILLY);
@@ -270,13 +279,12 @@ describe("card-stock background fallback (T206 / cream desk)", () => {
     expect(raster.height).toBe(880);
     expect(aspectErrorPct(630, 880)).toBeCloseTo(0.2273, 3);
 
-    const ok = inspectFront(buf);
-    expectQuadSource(ok, "frame");
-    expect(usesFrameQuad(ok, raster)).toBe(true);
+    const ok = inspectFrameOnly(buf);
     expect(ok.precheck.card_like.aspect_error_pct).toBeCloseTo(0.2273, 3);
     expect(ok.precheck.card_like.aspect_error_pct).toBeLessThanOrEqual(20);
-    expect(cardLikeFails(ok.precheck.card_like, CARD_LIKE)).toBe(false);
-    expect(precheckReason(ok)).toBeNull();
+    expect(cardLikeMeasureFails(ok.precheck.card_like, CARD_LIKE)).toBe(false);
+    // Card-like on its numbers, but the frame is never a confirmed outline: "couldn't find the card edges".
+    expect(precheckReason(ok)).toBe("precheck_card_not_found");
   });
 
   it("does not rescue a cream sheet with an off-center darker print (fitted well over the cap)", () => {
@@ -306,13 +314,14 @@ describe("card-stock background fallback (T206 / cream desk)", () => {
     expect(looksLikeCardStockBackground(raster)).toBe(true);
     expect(aspectErrorPct(w, h)).toBeCloseTo(0.2273, 3);
 
-    const ok = inspectFront(buf);
-    expect(usesFrameQuad(ok, raster)).toBe(false);
-    expectQuadSource(ok, "fitted");
-    expect(ok.precheck.card_like.aspect_error_pct).toBeGreaterThan(22);
-    expect(ok.precheck.card_like.aspect_error_pct).not.toBeCloseTo(0.2273, 1);
-    expect(cardLikeFails(ok.precheck.card_like, CARD_LIKE)).toBe(true);
-    expect(precheckReason(ok)).toBe("precheck_not_card_like");
+    const result = inspectCardImage(buf, "front");
+    // The flood-fill outline is well over the cap and no card edges exist: never graded or measured.
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.precheck?.card_like.outline_confident).not.toBe(true);
+    expect(result.precheck?.card_like.aspect_error_pct).toBeGreaterThan(22);
+    expect(cardLikeFails(result.precheck!.card_like, CARD_LIKE)).toBe(true);
+    expect(firstFailingReason(result.precheck, { cv_prechecks: cvPrechecks() })).toBe("precheck_not_card_like");
   });
 
   it("does not rescue a 2.5x3.5 screenshot crop (fitted well over the cap)", () => {
@@ -342,12 +351,13 @@ describe("card-stock background fallback (T206 / cream desk)", () => {
     expect(looksLikeCardStockBackground(raster)).toBe(true);
     expect(aspectErrorPct(w, h)).toBeCloseTo(0.2273, 3);
 
-    const ok = inspectFront(buf);
-    expect(usesFrameQuad(ok, raster)).toBe(false);
-    expectQuadSource(ok, "fitted");
-    expect(ok.precheck.card_like.aspect_error_pct).toBeGreaterThan(22);
-    expect(ok.precheck.card_like.aspect_error_pct).not.toBeCloseTo(0.2273, 1);
-    expect(cardLikeFails(ok.precheck.card_like, CARD_LIKE)).toBe(true);
-    expect(precheckReason(ok)).toBe("precheck_not_card_like");
+    const result = inspectCardImage(buf, "front");
+    // The flood-fill outline is well over the cap and no card edges exist: never graded or measured.
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.precheck?.card_like.outline_confident).not.toBe(true);
+    expect(result.precheck?.card_like.aspect_error_pct).toBeGreaterThan(22);
+    expect(cardLikeFails(result.precheck!.card_like, CARD_LIKE)).toBe(true);
+    expect(firstFailingReason(result.precheck, { cv_prechecks: cvPrechecks() })).toBe("precheck_not_card_like");
   });
 });
