@@ -11,7 +11,9 @@ import {
   FRIENDLY_GRADING_BUSY,
   FRIENDLY_GRADING_UNAVAILABLE,
   FRIENDLY_PAYLOAD_TOO_LARGE,
+  FRIENDLY_PHOTO_TOO_SMALL,
   FRIENDLY_UPLOAD,
+  PhotoTooSmallError,
   mapScanFailure,
   scanErrorBody,
   scanErrorCodeFromHttp,
@@ -63,7 +65,7 @@ describe("scan error mapping", () => {
     });
     expect(holder.code).toBe("retake");
     expect(holder.message).toBe(retakeUserMessage(["precheck_holder"]));
-    expect(holder.message).toMatch(/toploader|slab/i);
+    expect(holder.message).toMatch(/holder or sleeve/i);
   });
 
   it("maps fallback grading_unavailable on 400/404/500 without retake or generic fallthrough", () => {
@@ -121,6 +123,17 @@ describe("scan error mapping", () => {
     });
     expect(unparseable.code).toBe("unparseable");
     expect(unparseable.debug).toBe("parse · HTTP 200 · unparseable");
+  });
+
+  it("maps a too-small capture to retake copy with the measured size in debug", () => {
+    const mapped = mapScanFailure({
+      stage: "prepare",
+      err: new PhotoTooSmallError(480, 640),
+    });
+    expect(mapped.code).toBe("retake");
+    expect(mapped.message).toBe(FRIENDLY_PHOTO_TOO_SMALL);
+    expect(mapped.debug).toMatch(/480x640/);
+    expect(mapped.debug).toMatch(/prepare/);
   });
 
   it("maps prepare throws to prepare_failed, not unknown generic", () => {

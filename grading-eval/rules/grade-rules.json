@@ -271,7 +271,7 @@
       "checked_date": "2026-12-05",
       "notes": "TenCheck engineer assumption, pending Grading Lead calibration on real photos. Derivation: 1200 px is a card at about 50% of a 2400 px upload (the new upload size), i.e. 13.5 px/mm; native_density = 1200 / 88.9 = 13.498, floored to 13.49 so the two rules agree at exactly 1200 px. Eval sample: PR #27 eval-results.md, 66 items (39 gradeable cards; synthetic composites of real card scans on wood, cloth and plain surfaces, at 1600 and 2400 px). Not fitted to that set: the six small-card items (card 35-50% of the frame) still retake under 1200 px.",
       "user_message": "The card is too small in the photo. Move closer so the card fills most of the frame, with a little space around all four edges.",
-      "message_priority": 6
+      "message_priority": 4
     },
     {
       "id": "native_density",
@@ -284,7 +284,7 @@
       "checked_date": "2026-12-05",
       "notes": "TenCheck engineer assumption, pending Grading Lead calibration on real photos. Derivation: 1200 px is a card at about 50% of a 2400 px upload (the new upload size), i.e. 13.5 px/mm; native_density = 1200 / 88.9 = 13.498, floored to 13.49 so the two rules agree at exactly 1200 px. Eval sample: PR #27 eval-results.md, 66 items (39 gradeable cards; synthetic composites of real card scans on wood, cloth and plain surfaces, at 1600 and 2400 px). Not fitted to that set: the six small-card items (card 35-50% of the frame) still retake under 1200 px.",
       "user_message": "The card is too small in the photo. Move closer so the card fills most of the frame, with a little space around all four edges.",
-      "message_priority": 7
+      "message_priority": 5
     },
     {
       "id": "blur_global",
@@ -388,7 +388,7 @@
       "checked_date": "2026-12-01",
       "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold).",
       "user_message": "Part of the card's edge is at the edge of the photo. Leave a little space around all four edges.",
-      "message_priority": 5
+      "message_priority": 7
     },
     {
       "id": "occlusion",
@@ -401,7 +401,7 @@
       "checked_date": "2026-12-01",
       "notes": "TenCheck design assumption; tune once labeled slabs exist (30-slab test on hold).",
       "user_message": "Something is covering part of the card. Move fingers and objects off the card and retake.",
-      "message_priority": 4
+      "message_priority": 6
     },
     {
       "id": "centering_confidence",
@@ -475,10 +475,10 @@
       "missing_face",
       "holder",
       "multi",
-      "occlusion",
-      "framing",
       "resolution",
       "native_density",
+      "occlusion",
+      "framing",
       "quad",
       "aspect",
       "skew",
@@ -494,14 +494,15 @@
       "model_output_invalid"
     ],
     "extra_user_messages": {
-      "model_output_invalid": "Something went wrong while reading this photo. Please try again."
+      "model_output_invalid": "Something went wrong while reading this photo. Please try again.",
+      "holder_sleeve": "Remove the card from its holder or sleeve and retake."
     },
     "fallback_user_message": "We couldn't grade this photo. Retake it on a plain background in even light.",
     "status": "assumption",
     "interpretation": true,
     "source_url": null,
-    "checked_date": "2026-12-06",
-    "notes": "TenCheck product copy and display order (PR #27 round 3). No rule id is ever shown to the user."
+    "checked_date": "2026-12-07",
+    "notes": "TenCheck product copy and display order. resolution/native_density rank ahead of occlusion. No rule id is ever shown to the user."
   },
   "glare_opening": {
     "enabled": true,

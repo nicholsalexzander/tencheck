@@ -43,6 +43,8 @@ export type ScanDraft = {
   frontHeight?: number;
   backWidth?: number;
   backHeight?: number;
+  pictureSize?: string;
+  availablePictureSizes?: string[];
   /** Per-scan override. When omitted, the persisted default grader is used. */
   grader?: GraderId;
   /** Set after a successful submit so a remount does not upload again. */

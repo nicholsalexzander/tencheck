@@ -389,10 +389,17 @@ export function retakeFallbackUserMessage(rules: GradeRulesFile = GRADE_RULES): 
   return rules.retake_copy?.fallback_user_message ?? "";
 }
 
+export const HOLDER_SLEEVE_RETAKE_MESSAGE =
+  "Remove the card from its holder or sleeve and retake.";
+
+export function holderSleeveRetakeMessage(rules: GradeRulesFile = GRADE_RULES): string {
+  return rules.retake_copy?.extra_user_messages?.holder_sleeve ?? HOLDER_SLEEVE_RETAKE_MESSAGE;
+}
+
 /**
  * Copy for a retake: CV pre-check, not_a_card, then the reason that comes first in
  * `retake_copy.priority` (most actionable first) with a JSON user_message; else the fallback.
- * Never returns a raw rule id.
+ * Never returns a raw rule id. `precheck_holder` maps to the holder-sleeve copy.
  */
 export function retakeUserMessage(
   reasons: readonly string[] | undefined,
@@ -400,7 +407,10 @@ export function retakeUserMessage(
   fallback = "",
 ): string {
   const cvMsg = cvPrecheckUserMessage(reasons, cvPrechecks(rules));
-  if (cvMsg) return cvMsg;
+  if (cvMsg) {
+    if (reasons?.includes("precheck_holder")) return holderSleeveRetakeMessage(rules);
+    return cvMsg;
+  }
   if (reasons?.includes("not_a_card")) {
     const msg = notACardUserMessage(rules);
     if (msg) return msg;

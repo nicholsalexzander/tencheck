@@ -312,29 +312,42 @@ if __name__ == "__main__":
     print(json.dumps(Engine(rules).grade(sys.argv[1], f), indent=2))
 
 
+HOLDER_SLEEVE_RETAKE_MESSAGE = "Remove the card from its holder or sleeve and retake."
+
+
 def retake_user_message(reasons, rules, fallback=None):
     """The one message the user sees for a retake: same order as grade-rules.ts retakeUserMessage.
 
     CV pre-check copy first (missing block, then a check's shape copy, then its own copy), then the
     not_a_card copy, then the first reason by retake_copy.priority that has copy, else the fallback.
+    precheck_holder maps to the holder-sleeve copy.
     """
+    copy_ = rules.get("retake_copy", {})
+    extra = copy_.get("extra_user_messages", {})
+    holder_copy = extra.get("holder_sleeve") or HOLDER_SLEEVE_RETAKE_MESSAGE
     cv = rules["cv_prechecks"]
+    cv_msg = None
     for rid in reasons or []:
         if rid == cv["missing_block"]["reason_id"] and (cv["missing_block"].get("user_message") or "").strip():
-            return cv["missing_block"]["user_message"].strip()
+            cv_msg = cv["missing_block"]["user_message"].strip()
+            break
         shape = next((c for c in cv["checks"] if c.get("shape_reason_id") == rid), None)
         if shape and (shape.get("shape_user_message") or "").strip():
-            return shape["shape_user_message"].strip()
+            cv_msg = shape["shape_user_message"].strip()
+            break
         check = next((c for c in cv["checks"] if c["reason_id"] == rid or c["id"] == rid), None)
         if check and (check.get("user_message") or "").strip():
-            return check["user_message"].strip()
+            cv_msg = check["user_message"].strip()
+            break
+    if cv_msg:
+        if "precheck_holder" in (reasons or []):
+            return holder_copy
+        return cv_msg
     by = {r["id"]: r for r in rules["retake_rules"]}
     if "not_a_card" in (reasons or []) and (by.get("not_a_card", {}).get("user_message") or "").strip():
         return by["not_a_card"]["user_message"].strip()
-    copy_ = rules.get("retake_copy", {})
     prio = copy_.get("priority", [])
     rank = lambda i: prio.index(i) if i in prio else len(prio) + 10**6
-    extra = copy_.get("extra_user_messages", {})
     for rid in sorted(reasons or [], key=rank):
         msg = (by.get(rid, {}).get("user_message") or extra.get(rid) or "").strip()
         if msg:

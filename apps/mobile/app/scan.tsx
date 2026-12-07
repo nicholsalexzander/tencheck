@@ -1,4 +1,10 @@
-import { LIVE_CAPTURE_TIPS, PREVIEW_GRADE_LABEL, type GraderId } from "@tencheck/shared";
+import {
+  FRIENDLY_PHOTO_TOO_SMALL,
+  LIVE_CAPTURE_TIPS,
+  PREVIEW_GRADE_LABEL,
+  uploadPixelsTooSmall,
+  type GraderId,
+} from "@tencheck/shared";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { LinearGradient } from "expo-linear-gradient";
 import * as ImagePicker from "expo-image-picker";
@@ -36,7 +42,9 @@ import {
   cameraPreviewSize,
   cameraPreviewTop,
   captureFrameWidth,
-  largestFourByThreePictureSize,
+  choosePictureSize,
+  logCapturePhotoSize,
+  logPictureSizeChoice,
 } from "../lib/capture-frame";
 import { CARD_ASPECT, color, fontFamily } from "../lib/theme";
 
@@ -61,9 +69,11 @@ export default function ScanScreen() {
   const [guideIndex, setGuideIndex] = useState(0);
   const [grader, setGrader] = useState<GraderId>("PSA");
   const [pictureSize, setPictureSize] = useState<string | undefined>();
+  const [captureError, setCaptureError] = useState<string | null>(null);
   const [usePhotoLocked, setUsePhotoLocked] = useState(false);
   const usePhotoLock = useRef(false);
   const sizesRef = useRef<Record<string, { width: number; height: number }>>({});
+  const pictureSizeRef = useRef<{ chosen?: string; available: string[] }>({ available: [] });
 
   function rememberSize(uri: string, width?: number | null, height?: number | null) {
     if (width && height) sizesRef.current[uri] = { width, height };
@@ -106,6 +116,23 @@ export default function ScanScreen() {
     if (!liveCamera) return;
     const shotPic = await camera.current?.takePictureAsync(cameraCaptureOptions());
     if (!shotPic?.uri) return;
+    const refused = uploadPixelsTooSmall(shotPic.width, shotPic.height);
+    logCapturePhotoSize({
+      stage: "raw",
+      face: side,
+      pictureSize: pictureSizeRef.current.chosen,
+      availablePictureSizes: pictureSizeRef.current.available,
+      width: shotPic.width,
+      height: shotPic.height,
+      refused,
+    });
+    if (refused) {
+      setCaptureError(
+        `${FRIENDLY_PHOTO_TOO_SMALL} (${shotPic.width ?? "?"}×${shotPic.height ?? "?"})`,
+      );
+      return;
+    }
+    setCaptureError(null);
     rememberSize(shotPic.uri, shotPic.width, shotPic.height);
     setCap((s) => reviewCapturedPhoto(s, shotPic.uri));
   }
@@ -120,6 +147,23 @@ export default function ScanScreen() {
     if (result.canceled || !result.assets[0]) return;
     const asset = result.assets[0];
     const sized = sizeFromPickerAsset(asset);
+    const refused = uploadPixelsTooSmall(sized.width, sized.height);
+    logCapturePhotoSize({
+      stage: "raw",
+      face: side,
+      pictureSize: pictureSizeRef.current.chosen,
+      availablePictureSizes: pictureSizeRef.current.available,
+      width: sized.width,
+      height: sized.height,
+      refused,
+    });
+    if (refused) {
+      setCaptureError(
+        `${FRIENDLY_PHOTO_TOO_SMALL} (${sized.width ?? "?"}×${sized.height ?? "?"})`,
+      );
+      return;
+    }
+    setCaptureError(null);
     rememberSize(sized.uri, sized.width, sized.height);
     setCap((s) => reviewCapturedPhoto(s, sized.uri));
   }
@@ -142,6 +186,8 @@ export default function ScanScreen() {
       frontHeight: sizesRef.current[front]?.height,
       backWidth: sizesRef.current[back]?.width,
       backHeight: sizesRef.current[back]?.height,
+      pictureSize: pictureSizeRef.current.chosen,
+      availablePictureSizes: pictureSizeRef.current.available,
       grader,
     });
     router.replace("/grading");
@@ -167,11 +213,13 @@ export default function ScanScreen() {
 
   async function onCameraReady() {
     try {
-      const sizes = await camera.current?.getAvailablePictureSizesAsync();
-      const best = sizes?.length ? largestFourByThreePictureSize(sizes) : undefined;
-      if (best) setPictureSize(best);
+      const sizes = (await camera.current?.getAvailablePictureSizesAsync()) ?? [];
+      const best = sizes.length ? choosePictureSize(sizes, Platform.OS) : undefined;
+      pictureSizeRef.current = { chosen: best, available: sizes };
+      logPictureSizeChoice({ platform: Platform.OS, available: sizes, chosen: best });
+      setPictureSize(best);
     } catch {
-      /* pictureSize is optional; the 3:4 preview layout is the real iOS fix */
+      /* pictureSize is optional; omit it so iOS uses the default Photo preset */
     }
   }
 
@@ -233,10 +281,17 @@ export default function ScanScreen() {
       </View>
 
       <View style={[styles.detect, { top: topPad + 108 }]}>
-        <View style={styles.detectInner}>
+        <View style={[styles.detectInner, captureError ? styles.detectInnerError : null]}>
           <View style={styles.detectDot} />
-          <Text style={styles.detectText}>
-            {reviewUri ? "Looks square? Confirm or retake." : "Card detected · hold steady"}
+          <Text
+            style={[styles.detectText, captureError ? styles.detectTextError : null]}
+            numberOfLines={captureError ? 3 : 1}
+          >
+            {captureError
+              ? captureError
+              : reviewUri
+                ? "Looks square? Confirm or retake."
+                : "Card detected · hold steady"}
           </Text>
         </View>
       </View>
@@ -263,7 +318,14 @@ export default function ScanScreen() {
       <View style={[styles.bottom, { paddingBottom: bottomPad + 8 }]}>
         {reviewUri ? (
           <View style={styles.reviewRow}>
-            <Button label="Retake" variant="secondary" onPress={() => setCap((s) => retakeCapturedPhoto(s))} />
+            <Button
+              label="Retake"
+              variant="secondary"
+              onPress={() => {
+                setCaptureError(null);
+                setCap((s) => retakeCapturedPhoto(s));
+              }}
+            />
             <Button label="Use photo" onPress={confirm} disabled={usePhotoLocked} />
           </View>
         ) : (
@@ -363,13 +425,21 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    height: 30,
+    minHeight: 30,
+    maxWidth: "92%",
     paddingHorizontal: 14,
+    paddingVertical: 6,
     borderRadius: 999,
     backgroundColor: "rgba(3,20,13,0.75)",
     borderWidth: 1,
     borderColor: "rgba(61,245,181,0.45)",
   },
+  detectInnerError: {
+    borderRadius: 16,
+    backgroundColor: "rgba(40,12,16,0.88)",
+    borderColor: "rgba(255,107,129,0.5)",
+  },
+  detectTextError: { color: color.coral, flexShrink: 1 },
   detectDot: {
     width: 7,
     height: 7,

@@ -47,6 +47,25 @@ export const FRIENDLY_NOT_FOUND = "TenCheck couldn't reach the scan service. Try
 export const FRIENDLY_UNPARSEABLE = "The server sent a response we couldn't read. Try again.";
 export const FRIENDLY_INTERNAL = "The server couldn't finish grading. Try again.";
 export const FRIENDLY_UPLOAD = "We couldn't upload those photos. Try again.";
+export const FRIENDLY_PHOTO_TOO_SMALL =
+  "Photo was too small to grade. Retake with the camera's normal photo mode.";
+
+/** Client-side capture/prepare guard: do not upload a sub-1800×2400 photo. */
+export class PhotoTooSmallError extends Error {
+  readonly code = "retake" as const;
+  readonly width: number;
+  readonly height: number;
+  constructor(width: number, height: number) {
+    super(FRIENDLY_PHOTO_TOO_SMALL);
+    this.name = "PhotoTooSmallError";
+    this.width = width;
+    this.height = height;
+  }
+}
+
+export function isPhotoTooSmallError(err: unknown): err is PhotoTooSmallError {
+  return err instanceof PhotoTooSmallError;
+}
 
 export type ScanErrorBody = {
   code: ScanErrorCode;
@@ -73,7 +92,9 @@ export function friendlyMessageForScanCode(
   if (code === "unavailable") return FRIENDLY_UNAVAILABLE;
   if (code === "grading_unavailable") return FRIENDLY_GRADING_UNAVAILABLE;
   if (code === "not_a_card") return notACardUserMessage() || FRIENDLY_RETAKE;
-  if (code === "retake") return retakeUserMessage(reasons, undefined, FRIENDLY_RETAKE) || FRIENDLY_RETAKE;
+  if (code === "retake") {
+    return retakeUserMessage(reasons, undefined, FRIENDLY_RETAKE) || FRIENDLY_RETAKE;
+  }
   if (code === "bad_request") return FRIENDLY_BAD_REQUEST;
   if (code === "prepare_failed") return FRIENDLY_PREPARE;
   if (code === "not_found") return FRIENDLY_NOT_FOUND;
@@ -190,6 +211,19 @@ export function mapScanFailure(input: {
       status: input.status,
       stage: input.stage ?? "upload",
     });
+  }
+  if (isPhotoTooSmallError(input.err)) {
+    return {
+      code: "retake",
+      message: FRIENDLY_PHOTO_TOO_SMALL,
+      retryable: true,
+      stage: input.stage ?? "prepare",
+      debug: scanDebugLine({
+        stage: input.stage ?? "prepare",
+        code: `${input.err.width}x${input.err.height}`,
+        thrown: input.err,
+      }),
+    };
   }
   if (input.stage === "prepare") {
     const detail = prepareFailureDetail(input.err);

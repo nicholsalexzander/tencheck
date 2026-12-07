@@ -1366,6 +1366,16 @@ describe("resolution floor at a 2400 px upload (Grading Lead probe: a true 1200 
     expect(cheapCvRetakeReasons(occluded.photo_quality)).toEqual(["occlusion"]);
     expect(cheapCvRetakeReasons(defaultFindings().photo_quality)).toEqual([]);
   });
+
+  it("keeps occlusion in the reasons when a small card is also occluded, but the copy is move-closer", () => {
+    const f = withCard(1100, 1100 / 88.9);
+    f.photo_quality[0]!.occlusion = true;
+    const result = evaluateFindings(f, GRADE_RULES, [], "PSA");
+    const est = estimateFromEngine({ findings: f, result, grader: "PSA", cardName: "Small", cardCategory: "sports" });
+    expect(est.retake_reasons).toEqual(expect.arrayContaining(["resolution", "native_density", "occlusion"]));
+    expect(est.photo_quality.summary).toMatch(/too small in the photo/);
+    expect(est.photo_quality.summary).not.toMatch(/covering part of the card/);
+  });
 });
 
 describe("retake copy (PR #27 round 3): plain words, fixed priority, never a raw rule id", () => {
@@ -1376,11 +1386,11 @@ describe("retake copy (PR #27 round 3): plain words, fixed priority, never a raw
   );
   const allIds = [...new Set([...ruleIds, ...cvIds, "model_output_invalid"])];
   // Any id with an underscore, or a one-word id (quad, skew, aspect...) as a word anywhere in the
-  // message. "holder" is also English: it only counts when not after or/a/the/any ("sleeve or holder").
+  // message. "holder" is also English: it only counts when not after or/a/the/any/its ("its holder").
   const under = allIds.filter((id) => id.includes("_"));
   const words = allIds.filter((id) => !id.includes("_") && id !== "holder");
   const rawId = new RegExp(
-    [`\\b(?:${under.join("|")})\\b`, `\\b(?:${words.join("|")})\\b`, "(?<!\\bor )(?<!\\ba )(?<!\\bthe )(?<!\\bany )\\bholder\\b"].join("|"),
+    [`\\b(?:${under.join("|")})\\b`, `\\b(?:${words.join("|")})\\b`, "(?<!\\bor )(?<!\\ba )(?<!\\bthe )(?<!\\bany )(?<!\\bits )\\bholder\\b"].join("|"),
     "i",
   );
   const GLARE = "There's a reflection on the card. Tilt it or move away from the light and retake.";
@@ -1397,7 +1407,11 @@ describe("retake copy (PR #27 round 3): plain words, fixed priority, never a raw
     for (const bad of ["Retake: quad", "Please fix the skew.", "aspect", "Reason holder.", "precheck_holder", "x Framing x"]) {
       expect(bad).toMatch(rawId);
     }
-    for (const ok of ["Take it out of any stand, sleeve or holder, and retake.", "Remove the card from a holder."]) {
+    for (const ok of [
+      "Take it out of any stand, sleeve or holder, and retake.",
+      "Remove the card from a holder.",
+      "Remove the card from its holder or sleeve and retake.",
+    ]) {
       expect(ok).not.toMatch(rawId);
     }
   });
@@ -1421,6 +1435,26 @@ describe("retake copy (PR #27 round 3): plain words, fixed priority, never a raw
     expect(retakeUserMessage(["blur_global", "glare_critical"])).toBe(GLARE);
     expect(retakeUserMessage(["model_output_invalid"])).toMatch(/Something went wrong/);
     expect(retakeUserMessage(["finding_confidence", "model_output_invalid"])).toMatch(/corners, edges and surface/);
+  });
+
+  it("ranks resolution and native_density ahead of occlusion", () => {
+    expect(GRADE_RULES.retake_copy?.priority.indexOf("resolution") ?? 99).toBeLessThan(
+      GRADE_RULES.retake_copy?.priority.indexOf("occlusion") ?? 0,
+    );
+    expect(GRADE_RULES.retake_copy?.priority.indexOf("native_density") ?? 99).toBeLessThan(
+      GRADE_RULES.retake_copy?.priority.indexOf("occlusion") ?? 0,
+    );
+    expect(retakeUserMessage(["occlusion", "resolution", "native_density"])).toMatch(
+      /too small in the photo/,
+    );
+    expect(retakeUserMessage(["occlusion", "resolution"])).not.toMatch(/covering part of the card/);
+  });
+
+  it("shows the holder-sleeve copy for the precheck_holder reason id", () => {
+    const sleeve = "Remove the card from its holder or sleeve and retake.";
+    expect(GRADE_RULES.retake_copy?.extra_user_messages.holder_sleeve).toBe(sleeve);
+    expect(retakeUserMessage(["precheck_holder"])).toBe(sleeve);
+    expect(retakeUserMessage(["occlusion"])).toMatch(/covering part of the card/);
   });
 
   it("the engine summary for a glare retake is the glare copy, not 'Retake required. <ids>'", () => {

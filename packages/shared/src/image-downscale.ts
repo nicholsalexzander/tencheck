@@ -11,6 +11,9 @@ export const SCAN_MAX_FILE_BYTES = 2_800_000;
 /** Content-Length cap — still under Vercel, slightly above the 3 MB budget. */
 export const SCAN_MAX_CONTENT_LENGTH = 3_500_000;
 export const SCAN_MAX_LONG_EDGE_PX = 2400;
+/** Final upload must be at least this 3:4 size (2400 long-edge downscale of a 3024×4032 capture). */
+export const SCAN_MIN_UPLOAD_SHORT_PX = 1800;
+export const SCAN_MIN_UPLOAD_LONG_PX = 2400;
 export const SCAN_JPEG_QUALITY = 0.72;
 /** Per-image budget so two JPEGs plus multipart stay under 3 MB. */
 export const SCAN_MAX_BYTES_PER_IMAGE = 1_200_000;
@@ -66,6 +69,15 @@ export const SCAN_MULTIPART_OVERHEAD_BYTES = 64_000;
 export type PixelSize = { width: number; height: number };
 
 export type DownscaleSize = PixelSize & { didScale: boolean };
+
+/** True when a measured photo is below the 1800×2400 upload floor. Missing sizes do not fail. */
+export function uploadPixelsTooSmall(width?: number, height?: number): boolean {
+  if (typeof width !== "number" || typeof height !== "number") return false;
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width < 1 || height < 1) return false;
+  const short = Math.min(width, height);
+  const long = Math.max(width, height);
+  return short < SCAN_MIN_UPLOAD_SHORT_PX || long < SCAN_MIN_UPLOAD_LONG_PX;
+}
 
 export function downscaleSize(
   width: number,
