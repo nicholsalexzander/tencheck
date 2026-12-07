@@ -17,6 +17,7 @@
  * more than iou_tolerance (0.01).
  *
  *   [--from-report out/report.json]  re-check known-failures against a previous report (no CV re-run)
+ *   [--determinism]  run the determinism check (see src/determinism.ts); default exit 1 on any difference
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
@@ -26,6 +27,7 @@ import { appEncode } from "./app-encode.ts";
 import { generatePhoneFixtures } from "./gen-phone-fixtures.ts";
 import { judgeOutline, HARD_IOU_MIN, type GroundTruth, type Pt } from "./quad-iou.ts";
 import { parseKnownFailures, reconcileKnownFailures, type ActualFail, type Column as KnownColumn } from "./known-failures.ts";
+import { realSkipNotice } from "./real-skip.ts";
 
 export type Column = "orig" | "app72" | "app85_72";
 export const COLUMNS: Column[] = ["orig", "app72", "app85_72"];
@@ -81,6 +83,10 @@ function replayReport(reportPath: string, knownArg: string | undefined, here: st
 
 export async function main(): Promise<number> {
   const here = dirname(new URL(import.meta.url).pathname);
+  if (process.argv.includes("--determinism")) {
+    const det = await import("./determinism.ts");
+    return det.main();
+  }
   const replay = arg("from-report");
   if (replay) return replayReport(resolve(replay), arg("known-failures"), here);
 
@@ -199,6 +205,7 @@ export async function main(): Promise<number> {
       cols: Object.fromEntries(COLUMNS.map((c) => [c, { decision: r.cols[c].decision, src: r.cols[c].src, conf: r.cols[c].conf, size: r.cols[c].size, bytes: r.cols[c].bytes, iou: r.cols[c].hard.iou, hard: r.cols[c].hard.status }])) })) };
   writeFileSync(join(out, "report.json"), JSON.stringify(report, null, 1));
   const md: string[] = [`# App-encoded column report`, `root ${root}; n=${results.length}; hard rule: confident outline IoU >= ${HARD_IOU_MIN}`, ""];
+  md.push(...realSkipNotice(realSkipped));
   for (const enc of ENCODER_COLUMNS) {
     md.push(`## ${enc} vs orig: ${totals[enc].rows_changed}/${totals[enc].n} rows changed (${totals[enc].decision_changed} decision changes; PASS->retake ${totals[enc].pass_to_retake}, retake->PASS ${totals[enc].retake_to_pass})`);
     for (const f of flips[enc]!) md.push(`- ${f.set}/${f.case_id}: ${f.from} -> ${f.to}`);

@@ -80,6 +80,28 @@ npx tsx src/app-encoded.ts --root <repo root | work/<sha>> --mustpass-root ../pr
 * **Phone-size rows** (`src/gen-phone-fixtures.ts`): six 3024x4032 composites built from the synthetic sources, exact
   ground truth, generated into `images/phone/` (git-ignored); their app encodes are 1800x2400.
 * **Private real photos** are never in this repo. `--real-dir/--real-gt` point at a private directory and private
-  ground-truth JSON `{file: {frame:[w,h], quad:[[x,y] x4]}}`; the rows are skipped when either is absent.
+  ground-truth JSON `{file: {frame:[w,h], quad:[[x,y] x4]}}`; the rows are skipped when either is absent. A skip notice
+  is printed to the console and to `report.md` (and recorded as `realSkipped` in `report.json`).
+
+* **Determinism** (`src/determinism.ts`, also `npx tsx src/app-encoded.ts --determinism`): in one process, every
+  job is inspected in manifest order, then in a seeded shuffle (default seed 20261207), then a repeat pass.
+  The same three orders also run as three cold child processes (a fresh process per order), because
+  `inspectCache` in `card-vision.ts` (max 32) would otherwise make the in-process shuffle and repeat
+  hit the first pass and hide an order-dependent leak. Each job is also inspected standalone in a
+  fresh process. A job fails the check if decision, outline source, the confident flag, or the quad
+  (IoU between runs below 0.999) differs across those passes. Every differing job is printed with the
+  result from each order. **The default is to exit 1 on any difference.** For a report-only CI gate
+  (if Chief prefers), pass `--report-only` or set `TENCHECK_DETERMINISM_REPORT_ONLY=1`. This does not
+  change the must-pass gate or the 0.97 hard-outline rule. Extra image lists (break, sweep, …) are
+  added with `--extra-list name=/path/to.json` (JSON array of `{set,card,enc,path}`). Default columns
+  are `orig,app72`. Private real photos follow the same `--real-dir/--real-gt` skip-if-absent rule.
+
+```bash
+npx tsx src/determinism.ts --root <repo root | work/<sha>> --mustpass-root ../precheck-mustpass \
+   [--out out-determinism] [--seed 20261207] [--columns orig,app72] [--report-only] \
+   [--extra-list break=/path/list_break.json --extra-list sweep=/path/list_sweep.json] \
+   [--reuse-encoded <dir with app72/*.jpg>] [--real-dir <private dir> --real-gt <private json>]
+```
+
 * **Not verified**: iOS ImageIO is not byte-identical to libjpeg; chroma subsampling at 0.72 and the resize filter
   on iOS are assumptions. Treat flips as a sensitivity signal.

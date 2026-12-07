@@ -7,6 +7,7 @@
     "run": "tsx src/run.ts",
     "gen-synthetics": "tsx src/gen-synthetics.ts",
     "app-encoded": "tsx src/app-encoded.ts",
+    "determinism": "tsx src/determinism.ts",
     "test": "tsx --test test/*.test.ts"
   },
   "dependencies": {
