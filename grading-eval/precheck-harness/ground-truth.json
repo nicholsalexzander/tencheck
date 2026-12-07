@@ -1,0 +1,1295 @@
+{
+ "version": 1,
+ "corner_order": "TL,TR,BR,BL",
+ "coords": "pixels of the original fixture file",
+ "rows": {
+  "t206_billy_tight_original": {
+   "frame": [
+    588,
+    1024
+   ],
+   "file": "images/originals/t206_billy_gilbert.jpg",
+   "kind": "card",
+   "quad": [
+    [
+     9,
+     8
+    ],
+    [
+     581,
+     8
+    ],
+    [
+     581,
+     1013
+    ],
+    [
+     9,
+     1013
+    ]
+   ],
+   "method": "hand",
+   "source": "hand annotation of the card edge on the Commons original, +-3 px (card has a thin scanner margin)"
+  },
+  "t206_billy_tight_upscale_2315x4032": {
+   "frame": [
+    2315,
+    4032
+   ],
+   "file": "images/originals/t206_billy_tight_upscale_2315x4032.png",
+   "kind": "card",
+   "quad": [
+    [
+     35.4,
+     31.5
+    ],
+    [
+     2287.4,
+     31.5
+    ],
+    [
+     2287.4,
+     3988.3
+    ],
+    [
+     35.4,
+     3988.3
+    ]
+   ],
+   "method": "hand",
+   "source": "hand annotation of the original scaled by 2315/588 (the fixture is its Lanczos upscale)"
+  },
+  "esther_morrison_tight_back": {
+   "frame": [
+    978,
+    1293
+   ],
+   "file": "images/originals/esther_morrison_back.jpg",
+   "kind": "card",
+   "quad": [
+    [
+     0,
+     0
+    ],
+    [
+     978,
+     0
+    ],
+    [
+     978,
+     1293
+    ],
+    [
+     0,
+     1293
+    ]
+   ],
+   "method": "measured",
+   "source": "bbox of pixels differing from the scan background [218, 218, 219] by >10 (+-1 px); tight scan"
+  },
+  "t206_billy_dark_plain_12pct": {
+   "frame": [
+    730,
+    1166
+   ],
+   "file": "images/composites/t206_billy_dark_plain_12pct.png",
+   "kind": "card",
+   "quad": [
+    [
+     71,
+     71
+    ],
+    [
+     659,
+     71
+    ],
+    [
+     659,
+     1095
+    ],
+    [
+     71,
+     1095
+    ]
+   ],
+   "method": "generator",
+   "source": "assemble_images.py place_on_bg/place_busy: card (588, 1024) at margin round(0.12*min(w,h))"
+  },
+  "esther_morrison_dark_plain_12pct": {
+   "frame": [
+    1212,
+    1527
+   ],
+   "file": "images/composites/esther_morrison_dark_plain_12pct.png",
+   "kind": "card",
+   "quad": [
+    [
+     117,
+     117
+    ],
+    [
+     1095,
+     117
+    ],
+    [
+     1095,
+     1410
+    ],
+    [
+     117,
+     1410
+    ]
+   ],
+   "method": "generator",
+   "source": "assemble_images.py place_on_bg/place_busy: card (978, 1293) at margin round(0.12*min(w,h))"
+  },
+  "t206_billy_light_cream_12pct": {
+   "frame": [
+    730,
+    1166
+   ],
+   "file": "images/composites/t206_billy_light_cream_12pct.png",
+   "kind": "card",
+   "quad": [
+    [
+     71,
+     71
+    ],
+    [
+     659,
+     71
+    ],
+    [
+     659,
+     1095
+    ],
+    [
+     71,
+     1095
+    ]
+   ],
+   "method": "generator",
+   "source": "assemble_images.py place_on_bg/place_busy: card (588, 1024) at margin round(0.12*min(w,h))"
+  },
+  "esther_morrison_light_cream_12pct": {
+   "frame": [
+    1212,
+    1527
+   ],
+   "file": "images/composites/esther_morrison_light_cream_12pct.png",
+   "kind": "card",
+   "quad": [
+    [
+     117,
+     117
+    ],
+    [
+     1095,
+     117
+    ],
+    [
+     1095,
+     1410
+    ],
+    [
+     117,
+     1410
+    ]
+   ],
+   "method": "generator",
+   "source": "assemble_images.py place_on_bg/place_busy: card (978, 1293) at margin round(0.12*min(w,h))"
+  },
+  "t206_billy_busy_12pct": {
+   "frame": [
+    730,
+    1166
+   ],
+   "file": "images/composites/t206_billy_busy_12pct.png",
+   "kind": "card",
+   "quad": [
+    [
+     71,
+     71
+    ],
+    [
+     659,
+     71
+    ],
+    [
+     659,
+     1095
+    ],
+    [
+     71,
+     1095
+    ]
+   ],
+   "method": "generator",
+   "source": "assemble_images.py place_on_bg/place_busy: card (588, 1024) at margin round(0.12*min(w,h))"
+  },
+  "esther_morrison_busy_12pct": {
+   "frame": [
+    1212,
+    1527
+   ],
+   "file": "images/composites/esther_morrison_busy_12pct.png",
+   "kind": "card",
+   "quad": [
+    [
+     117,
+     117
+    ],
+    [
+     1095,
+     117
+    ],
+    [
+     1095,
+     1410
+    ],
+    [
+     117,
+     1410
+    ]
+   ],
+   "method": "generator",
+   "source": "assemble_images.py place_on_bg/place_busy: card (978, 1293) at margin round(0.12*min(w,h))"
+  },
+  "modern_2p5x3p5_tight": {
+   "frame": [
+    630,
+    880
+   ],
+   "file": "images/modern/modern_2.5x3.5_tight.png",
+   "kind": "card",
+   "quad": [
+    [
+     0,
+     0
+    ],
+    [
+     630,
+     0
+    ],
+    [
+     630,
+     880
+    ],
+    [
+     0,
+     880
+    ]
+   ],
+   "method": "assumption",
+   "source": "tight fixture: the card fills the frame (generator or product asset cropped to the card edge). possible print-window locator miss, unverified",
+   "locator_note": "possible print-window locator miss, unverified"
+  },
+  "modern_2p5x3p5_dark_plain_12pct": {
+   "frame": [
+    782,
+    1032
+   ],
+   "file": "images/modern/modern_2.5x3.5_dark_plain_12pct.png",
+   "kind": "card",
+   "quad": [
+    [
+     76,
+     76
+    ],
+    [
+     706,
+     76
+    ],
+    [
+     706,
+     956
+    ],
+    [
+     76,
+     956
+    ]
+   ],
+   "method": "generator",
+   "source": "assemble_images.py place_on_bg/place_busy: card (630, 880) at margin round(0.12*min(w,h))"
+  },
+  "modern_2p5x3p5_light_cream_12pct": {
+   "frame": [
+    782,
+    1032
+   ],
+   "file": "images/modern/modern_2.5x3.5_light_cream_12pct.png",
+   "kind": "card",
+   "quad": [
+    [
+     76,
+     76
+    ],
+    [
+     706,
+     76
+    ],
+    [
+     706,
+     956
+    ],
+    [
+     76,
+     956
+    ]
+   ],
+   "method": "generator",
+   "source": "assemble_images.py place_on_bg/place_busy: card (630, 880) at margin round(0.12*min(w,h))"
+  },
+  "modern_2p5x3p5_busy_12pct": {
+   "frame": [
+    782,
+    1032
+   ],
+   "file": "images/modern/modern_2.5x3.5_busy_12pct.png",
+   "kind": "card",
+   "quad": [
+    [
+     76,
+     76
+    ],
+    [
+     706,
+     76
+    ],
+    [
+     706,
+     956
+    ],
+    [
+     76,
+     956
+    ]
+   ],
+   "method": "generator",
+   "source": "assemble_images.py place_on_bg/place_busy: card (630, 880) at margin round(0.12*min(w,h))"
+  },
+  "inksparse_back_tight": {
+   "frame": [
+    630,
+    880
+   ],
+   "file": "images/modern/inksparse_back_tight.png",
+   "kind": "card",
+   "quad": [
+    [
+     0,
+     0
+    ],
+    [
+     630,
+     0
+    ],
+    [
+     630,
+     880
+    ],
+    [
+     0,
+     880
+    ]
+   ],
+   "method": "assumption",
+   "source": "tight fixture: the card fills the frame (generator or product asset cropped to the card edge)"
+  },
+  "inksparse_back_dark_plain_12pct": {
+   "frame": [
+    782,
+    1032
+   ],
+   "file": "images/modern/inksparse_back_dark_plain_12pct.png",
+   "kind": "card",
+   "quad": [
+    [
+     76,
+     76
+    ],
+    [
+     706,
+     76
+    ],
+    [
+     706,
+     956
+    ],
+    [
+     76,
+     956
+    ]
+   ],
+   "method": "generator",
+   "source": "assemble_images.py place_on_bg/place_busy: card (630, 880) at margin round(0.12*min(w,h))"
+  },
+  "inksparse_back_light_cream_12pct": {
+   "frame": [
+    782,
+    1032
+   ],
+   "file": "images/modern/inksparse_back_light_cream_12pct.png",
+   "kind": "card",
+   "quad": [
+    [
+     76,
+     76
+    ],
+    [
+     706,
+     76
+    ],
+    [
+     706,
+     956
+    ],
+    [
+     76,
+     956
+    ]
+   ],
+   "method": "generator",
+   "source": "assemble_images.py place_on_bg/place_busy: card (630, 880) at margin round(0.12*min(w,h))"
+  },
+  "inksparse_back_busy_12pct": {
+   "frame": [
+    782,
+    1032
+   ],
+   "file": "images/modern/inksparse_back_busy_12pct.png",
+   "kind": "card",
+   "quad": [
+    [
+     76,
+     76
+    ],
+    [
+     706,
+     76
+    ],
+    [
+     706,
+     956
+    ],
+    [
+     76,
+     956
+    ]
+   ],
+   "method": "generator",
+   "source": "assemble_images.py place_on_bg/place_busy: card (630, 880) at margin round(0.12*min(w,h))"
+  },
+  "sample_card_front": {
+   "frame": [
+    630,
+    880
+   ],
+   "file": "images/originals/sample-card.png",
+   "kind": "card",
+   "quad": [
+    [
+     0,
+     0
+    ],
+    [
+     630,
+     0
+    ],
+    [
+     630,
+     880
+    ],
+    [
+     0,
+     880
+    ]
+   ],
+   "method": "assumption",
+   "source": "tight fixture: the card fills the frame (generator or product asset cropped to the card edge)"
+  },
+  "sample_card_back": {
+   "frame": [
+    630,
+    880
+   ],
+   "file": "images/originals/sample-card-back.png",
+   "kind": "card",
+   "quad": [
+    [
+     0,
+     0
+    ],
+    [
+     630,
+     0
+    ],
+    [
+     630,
+     880
+    ],
+    [
+     0,
+     880
+    ]
+   ],
+   "method": "assumption",
+   "source": "tight fixture: the card fills the frame (generator or product asset cropped to the card edge). possible print-window locator miss, unverified",
+   "locator_note": "possible print-window locator miss, unverified"
+  },
+  "noncard_front": {
+   "frame": [
+    1600,
+    1200
+   ],
+   "file": "images/originals/noncard-front.jpg",
+   "kind": "no-card",
+   "quad": null,
+   "method": "manifest",
+   "source": "manifest expects a not-a-card reject; no card in frame"
+  },
+  "noncard_back": {
+   "frame": [
+    1600,
+    1200
+   ],
+   "file": "images/originals/noncard-back.jpg",
+   "kind": "no-card",
+   "quad": null,
+   "method": "manifest",
+   "source": "manifest expects a not-a-card reject; no card in frame"
+  },
+  "screen_16x9_monitor": {
+   "frame": [
+    1920,
+    1080
+   ],
+   "file": "images/screens/screen_16x9_monitor.png",
+   "kind": "no-card",
+   "quad": null,
+   "method": "manifest",
+   "source": "manifest expects a not-a-card reject; no card in frame"
+  },
+  "screen_16x9_moire_grid": {
+   "frame": [
+    1920,
+    1080
+   ],
+   "file": "images/screens/screen_16x9_moire_grid.png",
+   "kind": "no-card",
+   "quad": null,
+   "method": "manifest",
+   "source": "manifest expects a not-a-card reject; no card in frame"
+  },
+  "official_holo_foil": {
+   "frame": [
+    1417,
+    1920
+   ],
+   "file": "images/synthetic/holo_foil.png",
+   "kind": "card",
+   "quad": [
+    [
+     80,
+     80
+    ],
+    [
+     1337,
+     80
+    ],
+    [
+     1337,
+     1840
+    ],
+    [
+     80,
+     1840
+    ]
+   ],
+   "method": "generator",
+   "source": "physicalCardPng: 1257x1760 card, margin 80"
+  },
+  "official_borderless_full_art": {
+   "frame": [
+    1417,
+    1920
+   ],
+   "file": "images/synthetic/borderless_full_art.png",
+   "kind": "card",
+   "quad": [
+    [
+     80,
+     80
+    ],
+    [
+     1337,
+     80
+    ],
+    [
+     1337,
+     1840
+    ],
+    [
+     80,
+     1840
+    ]
+   ],
+   "method": "generator",
+   "source": "physicalCardPng: 1257x1760 card, margin 80"
+  },
+  "official_dark_border": {
+   "frame": [
+    1417,
+    1920
+   ],
+   "file": "images/synthetic/dark_border.png",
+   "kind": "card",
+   "quad": [
+    [
+     80,
+     80
+    ],
+    [
+     1337,
+     80
+    ],
+    [
+     1337,
+     1840
+    ],
+    [
+     80,
+     1840
+    ]
+   ],
+   "method": "generator",
+   "source": "physicalCardPng: 1257x1760 card, margin 80"
+  },
+  "official_glare": {
+   "frame": [
+    1417,
+    1920
+   ],
+   "file": "images/synthetic/glare.png",
+   "kind": "card",
+   "quad": [
+    [
+     80,
+     80
+    ],
+    [
+     1337,
+     80
+    ],
+    [
+     1337,
+     1840
+    ],
+    [
+     80,
+     1840
+    ]
+   ],
+   "method": "generator",
+   "source": "physicalCardPng: 1257x1760 card, margin 80"
+  },
+  "official_tilt": {
+   "frame": [
+    1737,
+    2240
+   ],
+   "file": "images/synthetic/tilt.png",
+   "kind": "card",
+   "quad": [
+    [
+     279.0,
+     213.4
+    ],
+    [
+     1534.8,
+     268.3
+    ],
+    [
+     1458.0,
+     2026.6
+    ],
+    [
+     202.2,
+     1971.7
+    ]
+   ],
+   "method": "generator",
+   "source": "physicalCardPng: 1257x1760 card, margin 240, rotated 2.5 deg about the frame centre (sign checked against the pixel mask)"
+  },
+  "official_cream_vintage": {
+   "frame": [
+    1417,
+    1920
+   ],
+   "file": "images/synthetic/cream_vintage.png",
+   "kind": "card",
+   "quad": [
+    [
+     80,
+     80
+    ],
+    [
+     1337,
+     80
+    ],
+    [
+     1337,
+     1840
+    ],
+    [
+     80,
+     1840
+    ]
+   ],
+   "method": "generator",
+   "source": "physicalCardPng: 1257x1760 card, margin 80"
+  },
+  "official_etched_foil": {
+   "frame": [
+    1417,
+    1920
+   ],
+   "file": "images/synthetic/etched_foil.png",
+   "kind": "card",
+   "quad": [
+    [
+     80,
+     80
+    ],
+    [
+     1337,
+     80
+    ],
+    [
+     1337,
+     1840
+    ],
+    [
+     80,
+     1840
+    ]
+   ],
+   "method": "generator",
+   "source": "physicalCardPng: 1257x1760 card, margin 80"
+  },
+  "official_standard": {
+   "frame": [
+    1417,
+    1920
+   ],
+   "file": "images/synthetic/standard.png",
+   "kind": "card",
+   "quad": [
+    [
+     80,
+     80
+    ],
+    [
+     1337,
+     80
+    ],
+    [
+     1337,
+     1840
+    ],
+    [
+     80,
+     1840
+    ]
+   ],
+   "method": "generator",
+   "source": "physicalCardPng: 1257x1760 card, margin 80"
+  },
+  "official_reject_not_card_like": {
+   "frame": [
+    1417,
+    1920
+   ],
+   "file": "images/synthetic/reject_not_card_like.png",
+   "kind": "card",
+   "quad": [
+    [
+     80,
+     80
+    ],
+    [
+     1337,
+     80
+    ],
+    [
+     1337,
+     1840
+    ],
+    [
+     80,
+     1840
+    ]
+   ],
+   "method": "generator",
+   "source": "physicalCardPng: 1257x1760 card, margin 80"
+  },
+  "official_reject_screen": {
+   "frame": [
+    1417,
+    1920
+   ],
+   "file": "images/synthetic/reject_screen.png",
+   "kind": "card",
+   "quad": [
+    [
+     80,
+     80
+    ],
+    [
+     1337,
+     80
+    ],
+    [
+     1337,
+     1840
+    ],
+    [
+     80,
+     1840
+    ]
+   ],
+   "method": "generator",
+   "source": "physicalCardPng: 1257x1760 card, margin 80"
+  },
+  "official_reject_screen_grid": {
+   "frame": [
+    1417,
+    1920
+   ],
+   "file": "images/synthetic/reject_screen_grid.png",
+   "kind": "card",
+   "quad": [
+    [
+     80,
+     80
+    ],
+    [
+     1337,
+     80
+    ],
+    [
+     1337,
+     1840
+    ],
+    [
+     80,
+     1840
+    ]
+   ],
+   "method": "generator",
+   "source": "physicalCardPng: 1257x1760 card, margin 80"
+  },
+  "official_reject_holder": {
+   "frame": [
+    1417,
+    1920
+   ],
+   "file": "images/synthetic/reject_holder.png",
+   "kind": "ambiguous",
+   "quad": null,
+   "method": "excluded",
+   "source": "card inside a holder; expected holder retake, outline target is undefined"
+  },
+  "adv_light_screenshot_2p5x3p5": {
+   "frame": [
+    630,
+    880
+   ],
+   "file": "adversarial/adv_light_screenshot_2.5x3.5.png",
+   "kind": "no-card",
+   "quad": null,
+   "method": "manifest",
+   "source": "manifest expects a not-a-card reject; no card in frame"
+  },
+  "adv_cream_paper_2p5x3p5": {
+   "frame": [
+    630,
+    880
+   ],
+   "file": "adversarial/adv_cream_paper_2.5x3.5.png",
+   "kind": "no-card",
+   "quad": null,
+   "method": "manifest",
+   "source": "manifest expects a not-a-card reject; no card in frame"
+  },
+  "adv_t206_printout_filling_frame": {
+   "frame": [
+    630,
+    880
+   ],
+   "file": "adversarial/adv_t206_printout_filling_2.5x3.5_sheet.png",
+   "kind": "ambiguous",
+   "quad": null,
+   "method": "excluded",
+   "source": "printout of a card on a sheet; the card-like object is a picture of a card"
+  },
+  "adv_light_wall_2p5x3p5": {
+   "frame": [
+    630,
+    880
+   ],
+   "file": "adversarial/adv_light_wall_2.5x3.5.png",
+   "kind": "no-card",
+   "quad": null,
+   "method": "manifest",
+   "source": "manifest expects a not-a-card reject; no card in frame"
+  },
+  "adv_light_wall_16x9": {
+   "frame": [
+    1920,
+    1080
+   ],
+   "file": "adversarial/adv_light_wall_16x9.png",
+   "kind": "no-card",
+   "quad": null,
+   "method": "manifest",
+   "source": "manifest expects a not-a-card reject; no card in frame"
+  },
+  "adv_modern_cream_desk_16x9": {
+   "frame": [
+    1920,
+    1080
+   ],
+   "file": "adversarial/adv_modern_cream_desk_16x9.png",
+   "kind": "card",
+   "quad": [
+    [
+     645,
+     100
+    ],
+    [
+     1275,
+     100
+    ],
+    [
+     1275,
+     980
+    ],
+    [
+     645,
+     980
+    ]
+   ],
+   "method": "measured",
+   "source": "axis-aligned bbox of pixels differing from the flat background [200, 200, 195] by >10 (card is upright, +-1 px)"
+  },
+  "adv_t206_cream_desk_16x9": {
+   "frame": [
+    1920,
+    1080
+   ],
+   "file": "adversarial/adv_t206_cream_desk_16x9.png",
+   "kind": "card",
+   "quad": [
+    [
+     666,
+     28
+    ],
+    [
+     1254,
+     28
+    ],
+    [
+     1254,
+     1052
+    ],
+    [
+     666,
+     1052
+    ]
+   ],
+   "method": "measured",
+   "source": "axis-aligned bbox of pixels differing from the flat background [200, 200, 195] by >10 (card is upright, +-1 px)"
+  },
+  "adv_16x9_1600x900_light_content": {
+   "frame": [
+    1600,
+    900
+   ],
+   "file": "adversarial/adv_16x9_1600x900_light_frame.png",
+   "kind": "no-card",
+   "quad": null,
+   "method": "manifest",
+   "source": "manifest expects a not-a-card reject; no card in frame"
+  },
+  "adv_light_screenshot_16x9": {
+   "frame": [
+    1920,
+    1080
+   ],
+   "file": "adversarial/adv_light_screenshot_16x9.png",
+   "kind": "no-card",
+   "quad": null,
+   "method": "manifest",
+   "source": "manifest expects a not-a-card reject; no card in frame"
+  },
+  "gate_rescue_cream_sheet_offcenter_print": {
+   "frame": [
+    630,
+    880
+   ],
+   "file": "adversarial/gates/gate_rescue_cream_sheet_offcenter_print.png",
+   "kind": "no-card",
+   "quad": null,
+   "method": "manifest",
+   "source": "manifest expects a not-a-card reject; no card in frame"
+  },
+  "gate_rescue_screenshot_crop_2p5x3p5": {
+   "frame": [
+    630,
+    880
+   ],
+   "file": "adversarial/gates/gate_rescue_screenshot_crop_2.5x3.5.png",
+   "kind": "no-card",
+   "quad": null,
+   "method": "manifest",
+   "source": "manifest expects a not-a-card reject; no card in frame"
+  },
+  "gate_coverage_just_inside_0p85": {
+   "frame": [
+    650,
+    1003
+   ],
+   "file": "adversarial/gates/gate_coverage_just_inside_0.85.png",
+   "kind": "card",
+   "quad": [
+    [
+     10,
+     10
+    ],
+    [
+     640,
+     10
+    ],
+    [
+     640,
+     890
+    ],
+    [
+     10,
+     890
+    ]
+   ],
+   "method": "measured",
+   "source": "axis-aligned bbox of pixels differing from the flat background [200, 200, 195] by >10 (card is upright, +-1 px)"
+  },
+  "gate_coverage_just_outside_0p85": {
+   "frame": [
+    650,
+    1006
+   ],
+   "file": "adversarial/gates/gate_coverage_just_outside_0.85.png",
+   "kind": "card",
+   "quad": [
+    [
+     10,
+     10
+    ],
+    [
+     640,
+     10
+    ],
+    [
+     640,
+     890
+    ],
+    [
+     10,
+     890
+    ]
+   ],
+   "method": "measured",
+   "source": "axis-aligned bbox of pixels differing from the flat background [200, 200, 195] by >10 (card is upright, +-1 px)"
+  },
+  "gate_margin_just_inside_8pct": {
+   "frame": [
+    748,
+    998
+   ],
+   "file": "adversarial/gates/gate_margin_just_inside_8pct.png",
+   "kind": "card",
+   "quad": [
+    [
+     59,
+     59
+    ],
+    [
+     689,
+     59
+    ],
+    [
+     689,
+     939
+    ],
+    [
+     59,
+     939
+    ]
+   ],
+   "method": "measured",
+   "source": "axis-aligned bbox of pixels differing from the flat background [200, 200, 195] by >10 (card is upright, +-1 px)"
+  },
+  "gate_margin_just_outside_8pct": {
+   "frame": [
+    754,
+    1004
+   ],
+   "file": "adversarial/gates/gate_margin_just_outside_8pct.png",
+   "kind": "card",
+   "quad": [
+    [
+     62,
+     62
+    ],
+    [
+     692,
+     62
+    ],
+    [
+     692,
+     942
+    ],
+    [
+     62,
+     942
+    ]
+   ],
+   "method": "measured",
+   "source": "axis-aligned bbox of pixels differing from the flat background [200, 200, 195] by >10 (card is upright, +-1 px)"
+  },
+  "gate_modern_cream_desk_4x3": {
+   "frame": [
+    1600,
+    1200
+   ],
+   "file": "adversarial/gates/gate_modern_cream_desk_4x3.png",
+   "kind": "card",
+   "quad": [
+    [
+     485,
+     160
+    ],
+    [
+     1115,
+     160
+    ],
+    [
+     1115,
+     1040
+    ],
+    [
+     485,
+     1040
+    ]
+   ],
+   "method": "measured",
+   "source": "axis-aligned bbox of pixels differing from the flat background [200, 200, 195] by >10 (card is upright, +-1 px)"
+  },
+  "gate_white_border_modern_tight": {
+   "frame": [
+    630,
+    880
+   ],
+   "file": "adversarial/gates/gate_white_border_modern_tight.png",
+   "kind": "card",
+   "quad": [
+    [
+     0,
+     0
+    ],
+    [
+     630,
+     0
+    ],
+    [
+     630,
+     880
+    ],
+    [
+     0,
+     880
+    ]
+   ],
+   "method": "assumption",
+   "source": "tight fixture: the card fills the frame (generator or product asset cropped to the card edge). possible print-window locator miss, unverified",
+   "locator_note": "possible print-window locator miss, unverified"
+  },
+  "gate_slack_cap_plus_1p9": {
+   "frame": [
+    630,
+    880
+   ],
+   "file": "adversarial/gates/gate_slack_cap_plus_1p9.png",
+   "kind": "card",
+   "quad": [
+    [
+     80,
+     80
+    ],
+    [
+     471,
+     80
+    ],
+    [
+     471,
+     780
+    ],
+    [
+     80,
+     780
+    ]
+   ],
+   "method": "measured",
+   "source": "axis-aligned bbox of pixels differing from the flat background [200, 200, 195] by >10 (card is upright, +-1 px)"
+  },
+  "gate_slack_cap_plus_2p1": {
+   "frame": [
+    630,
+    880
+   ],
+   "file": "adversarial/gates/gate_slack_cap_plus_2p1.png",
+   "kind": "card",
+   "quad": [
+    [
+     80,
+     80
+    ],
+    [
+     470,
+     80
+    ],
+    [
+     470,
+     780
+    ],
+    [
+     80,
+     780
+    ]
+   ],
+   "method": "measured",
+   "source": "axis-aligned bbox of pixels differing from the flat background [200, 200, 195] by >10 (card is upright, +-1 px)"
+  },
+  "gate_fills_fitted_over_slack": {
+   "frame": [
+    588,
+    1024
+   ],
+   "file": "adversarial/gates/gate_fills_fitted_over_slack.png",
+   "kind": "ambiguous",
+   "quad": null,
+   "method": "excluded",
+   "source": "off-shape print filling the frame; expected not_card_like, no defined card"
+  }
+ }
+}

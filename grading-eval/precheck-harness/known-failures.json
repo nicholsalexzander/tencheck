@@ -1,0 +1,83 @@
+{
+ "description": "Rows whose confident outline is currently wrong against ground truth at 8530d2c2 (first run 2026-12-07). The 0.97 hard rule is unchanged: a confident outline with IoU < 0.97 still fails the cell. Listed cells are reported as [known] rather than a surprise, but the run exits 1 if the list and the run disagree: a new unlisted failure, a new cell on a listed row, a listed cell that now passes (remove the entry), or a listed IoU that moved by more than iou_tolerance (0.01, inclusive). Do not weaken the rule; remove an entry only when the locator fix lands.",
+ "iou_tolerance": 0.01,
+ "checked_ref": "8530d2c24293de1e73a09bd33bdfd31b00a829bc",
+ "checked_date": "2026-12-07",
+ "known": [
+  {
+   "case_id": "t206_billy_light_cream_12pct",
+   "reason": "JPEG noise flips a card_not_found into a confident wrong box (the lower half of the card) on app72 only. The orig and app85_72 columns retake correctly (not confident). Billy is 19.6% off standard shape; enclosedByObject cannot see the faint cream edge (jpeg-harness 12/7). Ground truth is generator-exact (12% margin composite), not a fill-the-frame assumption.",
+   "cells": {
+    "app72": {
+     "iou": 0.39696503643821535
+    }
+   }
+  },
+  {
+   "case_id": "t206_billy_busy_12pct",
+   "reason": "Located sub-window of an off-size T206 on a busy background (IoU ~0.84) in every column. Ground truth is generator-exact (12% margin composite), not a fill-the-frame assumption.",
+   "cells": {
+    "orig": {
+     "iou": 0.8402857987952036
+    },
+    "app72": {
+     "iou": 0.8390459155722794
+    },
+    "app85_72": {
+     "iou": 0.8349395968761452
+    }
+   }
+  },
+  {
+   "case_id": "modern_2p5x3p5_tight",
+   "reason": "Tight crop with no background: the locator confidently outlines what looks like the print window (IoU ~0.73) in every column. Ground truth assumes the card fills the frame.",
+   "locator_note": "possible print-window locator miss, unverified",
+   "ground_truth_method": "assumption",
+   "cells": {
+    "orig": {
+     "iou": 0.7334883207454508
+    },
+    "app72": {
+     "iou": 0.7341315125784391
+    },
+    "app85_72": {
+     "iou": 0.7336983720906805
+    }
+   }
+  },
+  {
+   "case_id": "sample_card_back",
+   "reason": "Tight product asset: fitted outline on the inner frame (IoU ~0.85) in every column. orig already retakes as holder; app72 and app85_72 pass the precheck. Ground truth assumes the card fills the frame.",
+   "locator_note": "possible print-window locator miss, unverified",
+   "ground_truth_method": "assumption",
+   "cells": {
+    "orig": {
+     "iou": 0.8506114718614719
+    },
+    "app72": {
+     "iou": 0.8506114718614719
+    },
+    "app85_72": {
+     "iou": 0.8506114718614719
+    }
+   }
+  },
+  {
+   "case_id": "gate_white_border_modern_tight",
+   "reason": "Tight card with a flat white border: located art window (IoU ~0.65) in every column. orig passes the precheck; app72 and app85_72 retake as holder. Ground truth assumes the card fills the frame.",
+   "locator_note": "possible print-window locator miss, unverified",
+   "ground_truth_method": "assumption",
+   "cells": {
+    "orig": {
+     "iou": 0.6554248810648773
+    },
+    "app72": {
+     "iou": 0.6541927295069117
+    },
+    "app85_72": {
+     "iou": 0.6550278666183893
+    }
+   }
+  }
+ ]
+}
