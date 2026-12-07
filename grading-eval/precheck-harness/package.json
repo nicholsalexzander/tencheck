@@ -1,0 +1,25 @@
+{
+  "name": "tencheck-precheck-harness",
+  "private": true,
+  "type": "module",
+  "description": "Read-only runner for the real TypeScript CV prechecks on the must-pass set, plus the app-encoded column.",
+  "scripts": {
+    "run": "tsx src/run.ts",
+    "gen-synthetics": "tsx src/gen-synthetics.ts",
+    "app-encoded": "tsx src/app-encoded.ts",
+    "determinism": "tsx src/determinism.ts",
+    "test": "tsx --test test/*.test.ts"
+  },
+  "dependencies": {
+    "jpeg-js": "^0.4.4",
+    "pngjs": "^7.0.0",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.1",
+    "@types/pngjs": "^6.0.5",
+    "sharp": "^0.35.5",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.3"
+  }
+}
