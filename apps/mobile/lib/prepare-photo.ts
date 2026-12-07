@@ -6,6 +6,34 @@ import {
   downscaleSize,
 } from "@tencheck/shared";
 
+/** Portrait 3:4 is 0.75. iOS full-screen preview crop was ~0.46. */
+export const TALL_CAPTURE_ASPECT = 0.6;
+
+export type CaptureAspectWarning = "tall_preview_crop";
+
+export function captureAspectWarning(
+  width?: number,
+  height?: number,
+): CaptureAspectWarning | undefined {
+  if (!width || !height || width <= 0 || height <= 0) return undefined;
+  if (width / height < TALL_CAPTURE_ASPECT) return "tall_preview_crop";
+  return undefined;
+}
+
+export function logCaptureAspectWarning(width?: number, height?: number): CaptureAspectWarning | undefined {
+  const warning = captureAspectWarning(width, height);
+  if (!warning) return undefined;
+  console.warn(
+    JSON.stringify({
+      capture_aspect_warning: warning,
+      width,
+      height,
+      aspect: width && height ? width / height : undefined,
+    }),
+  );
+  return warning;
+}
+
 export type ManipulateAction = { resize: { width?: number; height?: number } };
 
 export type ManipulateOpts = {
@@ -140,9 +168,16 @@ export async function prepareScanPhoto(
     manipulate?: ManipulateFn;
     sizeOf?: (uri: string) => Promise<number | null>;
   },
-): Promise<{ uri: string; width?: number; height?: number; bytes?: number | null }> {
+): Promise<{
+  uri: string;
+  width?: number;
+  height?: number;
+  bytes?: number | null;
+  capture_aspect_warning?: CaptureAspectWarning;
+}> {
   const manipulate = opts?.manipulate ?? defaultManipulate;
   const sizeOf = opts?.sizeOf ?? defaultSizeOf;
+  const capture_aspect_warning = logCaptureAspectWarning(opts?.width, opts?.height);
   const actions = manipulatorActionsFor(opts?.width, opts?.height);
   const result = await manipulate(uri, actions, {
     compress: SCAN_JPEG_QUALITY,
@@ -168,9 +203,21 @@ export async function prepareScanPhoto(
       bytes = await sizeOf(last.uri);
       if (bytes == null || bytes <= SCAN_MAX_BYTES_PER_IMAGE) break;
     }
-    return { uri: last.uri, width: last.width, height: last.height, bytes };
+    return {
+      uri: last.uri,
+      width: last.width,
+      height: last.height,
+      bytes,
+      ...(capture_aspect_warning ? { capture_aspect_warning } : {}),
+    };
   }
-  return { uri: result.uri, width: result.width, height: result.height, bytes };
+  return {
+    uri: result.uri,
+    width: result.width,
+    height: result.height,
+    bytes,
+    ...(capture_aspect_warning ? { capture_aspect_warning } : {}),
+  };
 }
 
 export async function prepareScanPhotos(
@@ -186,7 +233,11 @@ export async function prepareScanPhotos(
     manipulate?: ManipulateFn;
     sizeOf?: (uri: string) => Promise<number | null>;
   },
-): Promise<{ frontUri: string; backUri: string | null }> {
+): Promise<{
+  frontUri: string;
+  backUri: string | null;
+  capture_aspect_warning?: CaptureAspectWarning;
+}> {
   const front = await prepareScanPhoto(input.frontUri, {
     width: input.frontWidth,
     height: input.frontHeight,
@@ -199,5 +250,10 @@ export async function prepareScanPhotos(
         ...deps,
       })
     : null;
-  return { frontUri: front.uri, backUri: back?.uri ?? null };
+  const capture_aspect_warning = front.capture_aspect_warning ?? back?.capture_aspect_warning;
+  return {
+    frontUri: front.uri,
+    backUri: back?.uri ?? null,
+    ...(capture_aspect_warning ? { capture_aspect_warning } : {}),
+  };
 }

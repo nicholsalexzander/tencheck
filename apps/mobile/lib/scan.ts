@@ -44,16 +44,7 @@ import { scanPayloadFromApiJson } from "./scan-payload";
 import type { LocalPlan, ScanDraft, ScanPayload, StoredEvent } from "./types";
 
 export { scanPayloadFromApiJson } from "./scan-payload";
-
-let draft: ScanDraft | null = null;
-
-export function setScanDraft(next: ScanDraft | null) {
-  draft = next;
-}
-
-export function getScanDraft(): ScanDraft | null {
-  return draft;
-}
+export { clearScanDraft, getScanDraft, setScanDraft } from "./scan-draft";
 
 export class PaywallNeededError extends Error {
   constructor(public entitlement: ReturnType<typeof computeEntitlement>) {
@@ -191,7 +182,7 @@ export async function createRemoteScan(
   opts?: { signal?: AbortSignal },
 ): Promise<ScanPayload> {
   const grader = resolveGrader(input.grader, await loadDefaultGrader());
-  let prepared: { frontUri: string; backUri: string | null };
+  let prepared: { frontUri: string; backUri: string | null; capture_aspect_warning?: string };
   try {
     prepared = await prepareScanPhotos(input);
   } catch (err) {
@@ -204,7 +195,14 @@ export async function createRemoteScan(
     const start = await api("/api/scans", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ action: "start", cardId: input.cardId, grader }),
+      body: JSON.stringify({
+        action: "start",
+        cardId: input.cardId,
+        grader,
+        ...(prepared.capture_aspect_warning
+          ? { capture_aspect_warning: prepared.capture_aspect_warning }
+          : {}),
+      }),
       signal: opts?.signal,
     });
     started = parseScanResponseBody(await start.text()) as { scan_id?: string };
@@ -219,6 +217,7 @@ export async function createRemoteScan(
       grader,
       scanId: started.scan_id,
       parts,
+      capture_aspect_warning: prepared.capture_aspect_warning,
     });
     // 55s > 45s Gemini budget (18s + 18s attempts = 36s worst hang) so the
     // client receives grading_busy JSON instead of aborting first.

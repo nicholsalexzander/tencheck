@@ -174,7 +174,9 @@ describe("single-grader capture contract", () => {
     expect(screenSrc).toContain("GraderPicker");
     expect(screenSrc).toContain("setPreferredGrader");
     expect(screenSrc).not.toContain("showGrader");
-    expect(scanSrc).toContain("body: JSON.stringify({ action: \"start\", cardId: input.cardId, grader })");
+    expect(scanSrc).toContain('action: "start"');
+    expect(scanSrc).toContain("cardId: input.cardId");
+    expect(scanSrc).toContain("grader,");
     expect(resultSrc).not.toContain("Compare all three");
     expect(resultSrc).not.toContain("GraderPicker");
   });

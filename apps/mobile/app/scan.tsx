@@ -19,7 +19,7 @@ import { GraderPicker } from "../components/GraderPicker";
 import { Icon } from "../components/icons";
 import { Button, PreviewChip } from "../components/ui";
 import {
-  confirmCapturedPhoto,
+  confirmScanPhotoTap,
   emptyCapture,
   retakeCapturedPhoto,
   reviewCapturedPhoto,
@@ -28,10 +28,16 @@ import { SAMPLE_CARD, SAMPLE_CARD_BACK } from "../lib/fixtures";
 import { tapMedium, tapSuccess } from "../lib/haptics";
 import { useNightvaultInsets } from "../lib/insets";
 import { cameraCaptureOptions, libraryPickerOptions, sizeFromPickerAsset } from "../lib/library-picker";
+import { newId } from "../lib/ids";
 import { getDefaultGrader, setPreferredGrader, setScanDraft } from "../lib/scan";
 import { capturePreviewSource, shouldUseBundledSampleShutter } from "../lib/scan-photos";
 import { useShotMode } from "../lib/shot";
-import { captureFrameWidth } from "../lib/capture-frame";
+import {
+  cameraPreviewSize,
+  cameraPreviewTop,
+  captureFrameWidth,
+  largestFourByThreePictureSize,
+} from "../lib/capture-frame";
 import { CARD_ASPECT, color, fontFamily } from "../lib/theme";
 
 const GUIDES = ["centering", "corners", "edges", "surface"] as const;
@@ -54,6 +60,9 @@ export default function ScanScreen() {
   const [tipIndex, setTipIndex] = useState(0);
   const [guideIndex, setGuideIndex] = useState(0);
   const [grader, setGrader] = useState<GraderId>("PSA");
+  const [pictureSize, setPictureSize] = useState<string | undefined>();
+  const [usePhotoLocked, setUsePhotoLocked] = useState(false);
+  const usePhotoLock = useRef(false);
   const sizesRef = useRef<Record<string, { width: number; height: number }>>({});
 
   function rememberSize(uri: string, width?: number | null, height?: number | null) {
@@ -116,13 +125,17 @@ export default function ScanScreen() {
   }
 
   function confirm() {
+    const next = confirmScanPhotoTap({ locked: usePhotoLock.current, cap });
+    if (!next.accepted) return;
     void tapSuccess();
-    const result = confirmCapturedPhoto(cap);
-    setCap(result.state);
-    if (!result.draft) return;
-    const front = result.draft.frontUri;
-    const back = result.draft.backUri;
+    usePhotoLock.current = next.locked;
+    if (next.locked) setUsePhotoLocked(true);
+    setCap(next.state);
+    if (!next.draft) return;
+    const front = next.draft.frontUri;
+    const back = next.draft.backUri;
     setScanDraft({
+      id: newId("dft"),
       frontUri: front,
       backUri: back,
       frontWidth: sizesRef.current[front]?.width,
@@ -144,10 +157,23 @@ export default function ScanScreen() {
 
   const topPad = insets.top;
   const bottomPad = insets.bottom;
-  const headerHeight = topPad + 52;
-  const bottomHeight = 252 + bottomPad;
-  const previewH = Math.max(220, height - headerHeight - bottomHeight);
-  const frameWidth = captureFrameWidth({ screenWidth: width, previewHeight: previewH, cardAspect: CARD_ASPECT });
+  const preview = cameraPreviewSize(width);
+  const previewTop = cameraPreviewTop(height, preview.height);
+  const frameWidth = captureFrameWidth({
+    previewWidth: preview.width,
+    previewHeight: preview.height,
+    cardAspect: CARD_ASPECT,
+  });
+
+  async function onCameraReady() {
+    try {
+      const sizes = await camera.current?.getAvailablePictureSizesAsync();
+      const best = sizes?.length ? largestFourByThreePictureSize(sizes) : undefined;
+      if (best) setPictureSize(best);
+    } catch {
+      /* pictureSize is optional; the 3:4 preview layout is the real iOS fix */
+    }
+  }
 
   return (
     <View style={styles.root}>
@@ -157,7 +183,32 @@ export default function ScanScreen() {
         style={StyleSheet.absoluteFill}
       />
       <Aurora variant="capture" />
-      {liveCamera ? <CameraView ref={camera} style={StyleSheet.absoluteFill} facing="back" /> : null}
+      <View
+        style={[
+          styles.previewBox,
+          { width: preview.width, height: preview.height, top: previewTop },
+        ]}
+      >
+        {liveCamera ? (
+          <CameraView
+            ref={camera}
+            style={{ width: preview.width, height: preview.height }}
+            facing="back"
+            ratio={Platform.OS === "android" ? "4:3" : undefined}
+            pictureSize={pictureSize}
+            onCameraReady={() => void onCameraReady()}
+          />
+        ) : null}
+        <View style={styles.guideLayer} pointerEvents="none">
+          <CardFrame width={frameWidth} guides={shot ? "all" : guide}>
+            {liveCamera || !frameImage ? null : (
+              <View style={styles.cardPad}>
+                <Image source={frameImage} style={styles.cardImg} resizeMode="cover" />
+              </View>
+            )}
+          </CardFrame>
+        </View>
+      </View>
 
       <View style={[styles.header, { top: topPad + 4 }]}>
         <Glass padded={false} intensity={50} style={styles.headerGlass}>
@@ -190,16 +241,6 @@ export default function ScanScreen() {
         </View>
       </View>
 
-      <View style={styles.stage} pointerEvents="none">
-        <CardFrame width={frameWidth} guides={shot ? "all" : guide}>
-          {liveCamera || !frameImage ? null : (
-            <View style={styles.cardPad}>
-              <Image source={frameImage} style={styles.cardImg} resizeMode="cover" />
-            </View>
-          )}
-        </CardFrame>
-      </View>
-
       <View style={[styles.tipWrap, { bottom: 220 + bottomPad }]}>
         <Glass padded={false} intensity={46} style={styles.tip}>
           <View style={styles.tipIcon}>
@@ -223,7 +264,7 @@ export default function ScanScreen() {
         {reviewUri ? (
           <View style={styles.reviewRow}>
             <Button label="Retake" variant="secondary" onPress={() => setCap((s) => retakeCapturedPhoto(s))} />
-            <Button label="Use photo" onPress={confirm} />
+            <Button label="Use photo" onPress={confirm} disabled={usePhotoLocked} />
           </View>
         ) : (
           <>
@@ -336,7 +377,18 @@ const styles = StyleSheet.create({
     backgroundColor: color.mint,
   },
   detectText: { color: color.mint, fontSize: 13, fontWeight: "600", fontFamily },
-  stage: { flex: 1, alignItems: "center", justifyContent: "center", marginTop: 80 },
+  previewBox: {
+    position: "absolute",
+    left: 0,
+    overflow: "hidden",
+    backgroundColor: "#000",
+    zIndex: 1,
+  },
+  guideLayer: {
+    ...StyleSheet.absoluteFill,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   cardPad: { ...StyleSheet.absoluteFill, borderRadius: 12, overflow: "hidden", margin: 6 },
   cardImg: { width: "100%", height: "100%" },
   tipWrap: {

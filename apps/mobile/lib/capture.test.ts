@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   confirmCapturedPhoto,
+  confirmScanPhotoTap,
   emptyCapture,
   retakeCapturedPhoto,
   reviewCapturedPhoto,
@@ -64,5 +65,37 @@ describe("capture flow", () => {
     const { state, draft } = confirmCapturedPhoto(emptyCapture());
     expect(draft).toBeNull();
     expect(state).toEqual(emptyCapture());
+  });
+});
+
+describe("Use photo lock", () => {
+  it("front confirm does not lock so the back photo can still be used", () => {
+    const reviewing = reviewCapturedPhoto(emptyCapture(), "file://front.jpg");
+    const first = confirmScanPhotoTap({ locked: false, cap: reviewing });
+    expect(first.accepted).toBe(true);
+    expect(first.navigate).toBe(false);
+    expect(first.locked).toBe(false);
+    expect(first.draft).toBeNull();
+  });
+
+  it("double-tap on the back review navigates once", () => {
+    const afterFront = confirmCapturedPhoto(
+      reviewCapturedPhoto(emptyCapture(), "file://front.jpg"),
+    ).state;
+    const reviewingBack = reviewCapturedPhoto(afterFront, "file://back.jpg");
+    const first = confirmScanPhotoTap({ locked: false, cap: reviewingBack });
+    expect(first.accepted).toBe(true);
+    expect(first.navigate).toBe(true);
+    expect(first.locked).toBe(true);
+    expect(first.draft).toEqual({
+      frontUri: "file://front.jpg",
+      backUri: "file://back.jpg",
+    });
+
+    const second = confirmScanPhotoTap({ locked: first.locked, cap: reviewingBack });
+    expect(second.accepted).toBe(false);
+    expect(second.navigate).toBe(false);
+    expect(second.draft).toBeNull();
+    expect(second.state).toBe(reviewingBack);
   });
 });

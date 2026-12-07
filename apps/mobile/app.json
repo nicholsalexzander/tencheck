@@ -10,7 +10,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.tencheck.app",
-      "buildNumber": "1",
+      "buildNumber": "16",
       "deploymentTarget": "16.4",
       "infoPlist": {
         "NSCameraUsageDescription": "TenCheck uses the camera to photograph the front and back of a card.",

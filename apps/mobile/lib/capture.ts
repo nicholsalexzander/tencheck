@@ -43,3 +43,25 @@ export function confirmCapturedPhoto(state: CaptureState): {
     draft: { frontUri, backUri: uri },
   };
 }
+
+/**
+ * "Use photo" on the back review navigates to grading. A second tap on the same
+ * screen must not set another draft or replace to /grading again. Front confirm
+ * only advances the capture and does not lock.
+ */
+export function confirmScanPhotoTap(input: { locked: boolean; cap: CaptureState }): {
+  locked: boolean;
+  accepted: boolean;
+  navigate: boolean;
+  state: CaptureState;
+  draft: CaptureDraft | null;
+} {
+  if (input.locked) {
+    return { locked: true, accepted: false, navigate: false, state: input.cap, draft: null };
+  }
+  const result = confirmCapturedPhoto(input.cap);
+  if (!result.draft) {
+    return { locked: false, accepted: true, navigate: false, state: result.state, draft: null };
+  }
+  return { locked: true, accepted: true, navigate: true, state: result.state, draft: result.draft };
+}
