@@ -2,6 +2,7 @@ import {
   GRADE_RULES,
   HYBRID_MODEL_VERSION,
   HYBRID_PRECHECK_MODEL,
+  cheapCvRetakeReasons,
   cvPrechecks,
   estimateFromEngine,
   evaluateFindings,
@@ -12,7 +13,7 @@ import {
   type PhotoQualityImage,
 } from "@tencheck/shared";
 import { inspectCardImageSafe, precheckFaceLog, visionPrecheckBlock, type RegionCrop } from "./cv/card-vision";
-import { recordPrecheckLog } from "../scan-request-log";
+import { recordPrecheckLog, recordRetakeReasons } from "../scan-request-log";
 import {
   applyGeminiToFindings,
   estimateGeminiCostUsd,
@@ -30,8 +31,8 @@ import {
   type GradeOutput,
   type GradingProvider,
 } from "./provider";
-import { emptyVisionFindings, findingsFromVision } from "./vision-findings";
-export { findingsCategory, findingsFromVision } from "./vision-findings";
+import { emptyVisionFindings, findingsForCheapCvSkip, findingsFromVision } from "./vision-findings";
+export { findingsCategory, findingsForCheapCvSkip, findingsFromVision } from "./vision-findings";
 
 export type HybridGradingOptions = {
   transport?: GeminiTransport;
@@ -62,18 +63,24 @@ export class HybridGradingProvider implements GradingProvider {
       : { ...emptyVisionFindings(photos, input.cardCategory, precheck) };
 
     const precheckReason = firstFailingReason(precheck, { cv_prechecks: cvPrechecks() });
-    const skipVision = cvPrechecks().skip_vision_call_on_fail && precheckReason != null;
+    const cheapReasons = front.ok && back?.ok ? cheapCvRetakeReasons(photos) : [];
+    const skipVision =
+      cvPrechecks().skip_vision_call_on_fail && (precheckReason != null || cheapReasons.length > 0);
     recordPrecheckLog({
       reason: precheckReason,
       skipped_vision: skipVision,
       faces: back ? [precheckFaceLog(front), precheckFaceLog(back)] : [precheckFaceLog(front)],
     });
-    if (skipVision) return this.finish(input, cvFindings, 0, 0);
+    if (precheckReason != null && skipVision) return this.finish(input, cvFindings, 0, 0);
 
     // No confirmed outline on either face (including every whole-photo outline): retake from the
     // CV findings. Checked before the key so neither Gemini nor the demo stub can grade it.
     if (!front.ok || !back || !back.ok) {
       return this.finish(input, cvFindings, 0, 0);
+    }
+
+    if (cheapReasons.length && skipVision) {
+      return this.finish(input, findingsForCheapCvSkip(cvFindings), 0, 0);
     }
 
     const key = this.opts.apiKey ?? process.env.GEMINI_API_KEY?.trim();
@@ -140,6 +147,7 @@ export class HybridGradingProvider implements GradingProvider {
       cardCategory: input.cardCategory,
     });
     const modelId = model ?? HYBRID_PRECHECK_MODEL;
+    recordRetakeReasons(estimate.retake_reasons);
     return {
       estimate,
       modelVersion: `${HYBRID_MODEL_VERSION}:${modelId}`,

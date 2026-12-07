@@ -51,6 +51,11 @@ export const precheckCardLikeSchema = z
      * outline is not confident. Missing counts as false.
      */
     sleeve_band: z.boolean().optional(),
+    /**
+     * Unused border around the detected quad, as a percent of the short image side.
+     * Same formula as photo_quality.frame_margin_pct. Missing does not count as touching the frame.
+     */
+    frame_margin_pct: z.number().optional(),
   })
   .passthrough();
 export type PrecheckCardLike = z.infer<typeof precheckCardLikeSchema>;
@@ -208,9 +213,38 @@ function numField(m: Record<string, unknown>, key: string, fallback: number): nu
   return typeof v === "number" && Number.isFinite(v) ? v : fallback;
 }
 
+/**
+ * Outline "touches the frame" when unused border is under 1% of the short image side.
+ * Same cutoff as card-vision `FRAME_TOUCH_MARGIN_PCT`. Not a grade-rules threshold.
+ */
+export const CARD_LIKE_FRAME_TOUCH_PCT = 1;
+
+/** Min unused border around a quad, as a percent of min(imageW, imageH). */
+export function frameMarginPctFromQuad(
+  quad: ReadonlyArray<{ x: number; y: number }>,
+  imageW: number,
+  imageH: number,
+): number {
+  if (!quad.length || !(imageW > 0) || !(imageH > 0)) return 0;
+  const xs = quad.map((p) => p.x);
+  const ys = quad.map((p) => p.y);
+  const marginPx = Math.min(
+    Math.min(...xs),
+    Math.min(...ys),
+    imageW - 1 - Math.max(...xs),
+    imageH - 1 - Math.max(...ys),
+  );
+  return (Math.max(0, marginPx) / Math.min(imageW, imageH)) * 100;
+}
+
 /** Only an explicit `outline_confident: false` is a shape failure. Port of card_like_shape_failed. */
 export function cardLikeShapeFailed(m: Record<string, unknown>): boolean {
   return m.outline_confident === false;
+}
+
+/** True when the measured outline runs to the photo edge (margin < 1%). Missing field is false. */
+export function cardLikeTouchesFrame(m: Record<string, unknown>): boolean {
+  return numField(m, "frame_margin_pct", 999) < CARD_LIKE_FRAME_TOUCH_PCT;
 }
 
 /** An unconfirmed outline that the sleeve-band rule rejected. Port of card_like_sleeve_band. */
@@ -264,9 +298,11 @@ export function firstFailingReason(precheck: unknown, rules: { cv_prechecks: CvP
   if (!isRecord(precheck)) return section.missing_block.reason_id;
   const cmap = asCheckMap(section);
   const order = section.order?.length ? section.order : section.checks.map((c) => c.id);
-  // An unconfirmed outline on an otherwise card-like photo is "couldn't find the card edges"
-  // (shape_reason_id), reported only after every other check passes: a screen or a card in a
-  // holder keeps its own reason, and a non-card shape keeps not_card_like.
+  // An unconfirmed outline that runs to the frame edge (frame_margin_pct < 1) is
+  // "couldn't find the card edges" (shape_reason_id), even when aspect/print would
+  // also fail. A non-card or monitor with space around the outline keeps not_card_like
+  // (measure fails first). A screen or a card in a holder still keeps its own reason
+  // after card_like. Missing outline_confident or frame_margin_pct keeps stored goldens.
   let deferred: string | null = null;
   for (const cid of order) {
     const check = cmap[cid];
@@ -275,12 +311,24 @@ export function firstFailingReason(precheck: unknown, rules: { cv_prechecks: CvP
     if (!isRecord(block)) return check.reason_id;
     if (cid === "card_like") {
       const shapeId = typeof check.shape_reason_id === "string" ? check.shape_reason_id : null;
-      if (cardLikeMeasureFails(block, check)) return check.reason_id;
-      if (cardLikeShapeFailed(block)) {
+      const sleeveId = typeof check.sleeve_reason_id === "string" ? check.sleeve_reason_id : null;
+      const shapeFailed = cardLikeShapeFailed(block);
+      const deferShape = () => {
         if (!shapeId) return check.reason_id;
         deferred = shapeId;
-        const sleeveId = typeof check.sleeve_reason_id === "string" ? check.sleeve_reason_id : null;
         if (sleeveId && cardLikeSleeveBand(block)) deferred = sleeveId;
+        return null;
+      };
+      // Frame-touching unconfirmed outline: edges wording wins over not_card_like.
+      if (shapeFailed && cardLikeTouchesFrame(block)) {
+        const early = deferShape();
+        if (early) return early;
+        continue;
+      }
+      if (cardLikeMeasureFails(block, check)) return check.reason_id;
+      if (shapeFailed) {
+        const early = deferShape();
+        if (early) return early;
       }
       continue;
     }
@@ -343,6 +391,8 @@ export function combinePrechecks(blocks: FindingsPrecheck[]): FindingsPrecheck {
   const confidences = cards.map((c) => c.outline_confident).filter((v): v is boolean => typeof v === "boolean");
   if (confidences.length) card_like.outline_confident = confidences.every(Boolean);
   if (cards.some((c) => c.sleeve_band === true)) card_like.sleeve_band = true;
+  const margins = cards.map((c) => c.frame_margin_pct).filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+  if (margins.length) card_like.frame_margin_pct = Math.min(...margins);
   return {
     card_like,
     screen_moire: { grid_score: Math.max(...screens.map((s) => s.grid_score)) },

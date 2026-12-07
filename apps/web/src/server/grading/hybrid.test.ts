@@ -448,9 +448,17 @@ describe("HybridGradingProvider", () => {
       const logged = JSON.parse(String(info.mock.calls.at(-1)?.[0]));
       expect(logged.precheck.reason).toBe("precheck_not_card_like");
       expect(logged.precheck.skipped_vision).toBe(true);
+      expect(logged.retake_reasons).toEqual(["precheck_not_card_like"]);
       expect(logged.precheck.faces).toHaveLength(1);
       expect(logged.precheck.faces[0]).toMatchObject({ face: "front", ok: false, outline_confident: false });
       expect(typeof logged.precheck.faces[0].image_w).toBe("number");
+      expect(typeof logged.precheck.faces[0].quad_fit_residual_px).toBe("number");
+      expect(logged.precheck.faces[0].outline_fit_residual_px).toMatchObject({
+        top: expect.any(Number),
+        right: expect.any(Number),
+        bottom: expect.any(Number),
+        left: expect.any(Number),
+      });
     } finally {
       info.mockRestore();
     }

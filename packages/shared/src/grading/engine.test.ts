@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { GRADE_RULES, cvPrechecks, parseGradeRules, retakeFallbackUserMessage, retakeUserMessage } from "./grade-rules";
 import { FAIL_CLOSED_PRECHECK, PASSING_PRECHECK } from "./cv-prechecks";
 import { defaultFindings, passingPhoto, type GradeFindings } from "./findings";
-import { RULES_ENGINE, evaluateFindings, estimateFromEngine, rulesIdFor, toCompany } from "./engine";
+import { RULES_ENGINE, cheapCvRetakeReasons, evaluateFindings, estimateFromEngine, rulesIdFor, toCompany } from "./engine";
 import { provenanceObjects } from "./grade-rules";
 import bundled from "./grade-rules.json";
 import { readFileSync } from "node:fs";
@@ -1353,6 +1353,18 @@ describe("resolution floor at a 2400 px upload (Grading Lead probe: a true 1200 
     const r = (id: string) => GRADE_RULES.retake_rules.find((x) => x.id === id)?.threshold;
     expect(r("resolution")).toBe(1200);
     expect(r("native_density")).toBe(13.49);
+  });
+
+  it("cheapCvRetakeReasons matches the engine subset for resolution/density/occlusion", () => {
+    const small = withCard(1100, 1100 / 88.9);
+    expect(cheapCvRetakeReasons(small.photo_quality)).toEqual(["native_density", "resolution"]);
+    expect(cheapCvRetakeReasons(small.photo_quality)).toEqual(
+      RULES_ENGINE.retakeReasons(small).filter((r) => r === "resolution" || r === "native_density" || r === "occlusion"),
+    );
+    const occluded = withCard(1600, 18);
+    occluded.photo_quality[0]!.occlusion = true;
+    expect(cheapCvRetakeReasons(occluded.photo_quality)).toEqual(["occlusion"]);
+    expect(cheapCvRetakeReasons(defaultFindings().photo_quality)).toEqual([]);
   });
 });
 

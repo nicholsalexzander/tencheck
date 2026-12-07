@@ -8,6 +8,7 @@ import {
   geminiUsageFromResponse,
   logScanRequest,
   recordPrecheckLog,
+  recordRetakeReasons,
   recordScanId,
   type PrecheckScanLog,
   requestIdFrom,
@@ -707,6 +708,8 @@ describe("precheck numbers on scans log", () => {
         image_h: 1200,
         card_long_side_px: 1600,
         frame_margin_pct: 0,
+        quad_fit_residual_px: 0.8,
+        outline_fit_residual_px: { top: 0.4, right: 0.6, bottom: 0.5, left: 3.2 },
       },
     ],
   };
@@ -736,5 +739,41 @@ describe("precheck numbers on scans log", () => {
 
   it("recordPrecheckLog is a no-op outside a request context", () => {
     expect(() => recordPrecheckLog(sample)).not.toThrow();
+  });
+
+  it("adds final retake reason codes to the JSON line, never image bytes or secrets", () => {
+    const line = scanRequestLogLine({
+      requestId: "r",
+      status: 200,
+      durationMs: 1,
+      appVersion: null,
+      precheck: sample,
+      retakeReasons: ["precheck_card_not_found"],
+    });
+    const logged = JSON.parse(line) as {
+      retake_reasons?: string[];
+      precheck?: PrecheckScanLog;
+    };
+    expect(logged.retake_reasons).toEqual(["precheck_card_not_found"]);
+    expect(logged.precheck?.faces[0]?.outline_fit_residual_px).toEqual({
+      top: 0.4,
+      right: 0.6,
+      bottom: 0.5,
+      left: 3.2,
+    });
+    expect(line).not.toMatch(/AIza|png|base64|inlineData/i);
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    try {
+      withScanLogContext(() => {
+        recordPrecheckLog(sample);
+        recordRetakeReasons(["occlusion", "resolution"]);
+        logScanRequest(new Request("http://localhost/api/scans"), 200, Date.now());
+      });
+      const printed = JSON.parse(String(info.mock.calls.at(-1)?.[0]));
+      expect(printed.retake_reasons).toEqual(["occlusion", "resolution"]);
+    } finally {
+      info.mockRestore();
+    }
+    expect(() => recordRetakeReasons(["resolution"])).not.toThrow();
   });
 });

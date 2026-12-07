@@ -140,6 +140,8 @@ export type LocatedCard = {
   quad: Quad;
   support: SideSupport;
   residualPx: number;
+  /** Per-side RMS residual, TL-TR / TR-BR / BR-BL / BL-TL of the ordered quad. */
+  residualPxBySide: [number, number, number, number];
   width: number;
   height: number;
 };
@@ -816,8 +818,38 @@ function holdsCardInside(work: Raster, s: number, outer: Candidate, scaleMin: nu
   );
 }
 
+function remapSideResiduals(from: Quad, to: Quad, rms: number[]): [number, number, number, number] {
+  const dir = (a: Pt, b: Pt) => {
+    const x = b.x - a.x;
+    const y = b.y - a.y;
+    const n = Math.hypot(x, y) || 1;
+    return { x: x / n, y: y / n };
+  };
+  const out: [number, number, number, number] = [99, 99, 99, 99];
+  const used = new Set<number>();
+  for (let i = 0; i < 4; i++) {
+    const d = dir(to[i]!, to[(i + 1) % 4]!);
+    let best = -1;
+    let bestDot = -Infinity;
+    for (let j = 0; j < 4; j++) {
+      if (used.has(j)) continue;
+      const s = dir(from[j]!, from[(j + 1) % 4]!);
+      const dot = Math.abs(d.x * s.x + d.y * s.y);
+      if (dot > bestDot) {
+        bestDot = dot;
+        best = j;
+      }
+    }
+    if (best >= 0) {
+      used.add(best);
+      out[i] = rms[best] ?? 99;
+    }
+  }
+  return out;
+}
+
 /** Refine each side on the working raster: strongest gradient along the normal, least-squares line. */
-function refine(work: Raster, q: Quad): { quad: Quad; residualPx: number } {
+function refine(work: Raster, q: Quad): { quad: Quad; residualPx: number; residualPxBySide: [number, number, number, number] } {
   const lum = (x: number, y: number) => {
     const xi = Math.max(0, Math.min(work.width - 1, Math.round(x)));
     const yi = Math.max(0, Math.min(work.height - 1, Math.round(y)));
@@ -828,7 +860,9 @@ function refine(work: Raster, q: Quad): { quad: Quad; residualPx: number } {
   const lines: Array<{ x: number; y: number; dx: number; dy: number }> = [];
   const residuals: number[] = [];
   const allDev: number[] = [];
+  const sideRms: number[] = [];
   let maxGap = 0;
+  const rmsOf = (v: number[]) => Math.sqrt(v.reduce((s, d) => s + d * d, 0) / Math.max(1, v.length));
   const strongestAlong = (px: number, py: number, nx: number, ny: number, o0: number, o1: number) => {
     let bestO = o0, bestG = -1;
     for (let o = o0; o <= o1; o++) {
@@ -878,21 +912,32 @@ function refine(work: Raster, q: Quad): { quad: Quad; residualPx: number } {
     const dist2 = (p: Pt) => Math.abs(line2.dx * (p.y - line2.y) - line2.dy * (p.x - line2.x));
     const keep2 = [...near].sort((p1, p2) => dist2(p1) - dist2(p2)).slice(0, Math.max(8, Math.round(near.length * 0.75)));
     line2 = fitLine(keep2);
-    for (const p of keep2) residuals.push(dist2(p));
+    const keepDevs: number[] = [];
+    for (const p of keep2) {
+      const d = dist2(p);
+      residuals.push(d);
+      keepDevs.push(d);
+    }
+    const gap = longestRun(devs.map((d) => d > OCCLUDED_DEV_PX)) / Math.max(1, devs.length);
+    sideRms.push(Math.round((gap >= OCCLUDED_FRAC ? rmsOf(devs) : rmsOf(keepDevs)) * 100) / 100);
     lines.push(line2);
   }
   const corners: Pt[] = [];
   for (let i = 0; i < 4; i++) {
     const l1 = lines[(i + 3) % 4]!, l2 = lines[i]!;
     const det = l1.dx * l2.dy - l1.dy * l2.dx;
-    if (Math.abs(det) < 1e-9) return { quad: q, residualPx: 99 };
+    if (Math.abs(det) < 1e-9) return { quad: q, residualPx: 99, residualPxBySide: [99, 99, 99, 99] };
     const t = ((l2.x - l1.x) * l2.dy - (l2.y - l1.y) * l2.dx) / det;
     corners.push({ x: l1.x + t * l1.dx, y: l1.y + t * l1.dy });
   }
-  const rmsOf = (v: number[]) => Math.sqrt(v.reduce((s, d) => s + d * d, 0) / Math.max(1, v.length));
   // Straight sides report the robust fit; a side with a bite reports the full residual so occlusion fires.
   const rms = maxGap >= OCCLUDED_FRAC ? rmsOf(allDev) : rmsOf(residuals);
-  return { quad: orderQuad(corners), residualPx: Math.round(rms * 100) / 100 };
+  const ordered = orderQuad(corners);
+  return {
+    quad: ordered,
+    residualPx: Math.round(rms * 100) / 100,
+    residualPxBySide: remapSideResiduals(q, ordered, sideRms),
+  };
 }
 
 /** Longest run of true values, bridging single false samples inside a run. */
@@ -1104,5 +1149,11 @@ export function locateCard(work: Raster, det = detectionEdges(work), opts: Locat
   const quad = check.ok ? refined.quad : coarse;
   const support = check.ok ? check.support : best.support;
   const dims = quadDims(quad);
-  return { quad, support, residualPx: check.ok ? refined.residualPx : 99, ...dims };
+  return {
+    quad,
+    support,
+    residualPx: check.ok ? refined.residualPx : 99,
+    residualPxBySide: check.ok ? refined.residualPxBySide : [99, 99, 99, 99],
+    ...dims,
+  };
 }

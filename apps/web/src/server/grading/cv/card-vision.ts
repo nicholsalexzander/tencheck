@@ -15,7 +15,9 @@ import {
   axisFromBorders,
   combinePrechecks,
   cvPrechecks,
+  CARD_LIKE_FRAME_TOUCH_PCT,
   firstFailingReason,
+  frameMarginPctFromQuad,
   glareOpeningRuleMm,
   ratioFromLargerPercent,
   retakeRule,
@@ -28,7 +30,7 @@ import {
 } from "@tencheck/shared";
 import { decodeImage, encodePng, lumaAt, toGray, type Raster } from "./image";
 import { failClosedPrecheck, measureFindingsPrecheck } from "./prechecks";
-import type { PrecheckFaceLog } from "../../scan-request-log";
+import type { OutlineFitResidualSides, PrecheckFaceLog } from "../../scan-request-log";
 import type { Quad } from "./card-locator";
 import { detectionEdges, enclosedVetoFloorActive, locateCard, quadArea, quadIoU, SAME_OBJECT_IOU, sleeveBandHit, validateOutline } from "./card-locator";
 
@@ -68,6 +70,8 @@ export type VisionDiagnostics = {
   image_h: number;
   outline_confident: boolean;
   edge_support_min: number | null;
+  quad_fit_residual_px?: number | null;
+  outline_fit_residual_px?: OutlineFitResidualSides | null;
 };
 
 export type CardVisionRetake = {
@@ -169,7 +173,7 @@ const LOCATED_AGREE_IOU = 0.9;
 /** A located quad replaces a whole-photo outline only when it is clearly smaller than the photo. */
 const FRAME_LOCATED_AREA_MAX = 0.8;
 /** A fitted outline this close to a photo edge is the photo edge, not a verified card edge. */
-const FRAME_TOUCH_MARGIN_PCT = 1;
+const FRAME_TOUCH_MARGIN_PCT = CARD_LIKE_FRAME_TOUCH_PCT;
 /** CV runs on at most this long edge; the warp samples the full-size upload. */
 export const WORK_LONG_PX = 1600;
 
@@ -273,6 +277,16 @@ export function visionPrecheckBlock(
 const round2 = (v: unknown): number | null =>
   typeof v === "number" && Number.isFinite(v) ? Math.round(v * 100) / 100 : null;
 
+function roundSideResidual(v: OutlineFitResidualSides | null | undefined): OutlineFitResidualSides | null {
+  if (!v) return null;
+  const top = round2(v.top);
+  const right = round2(v.right);
+  const bottom = round2(v.bottom);
+  const left = round2(v.left);
+  if (top == null || right == null || bottom == null || left == null) return null;
+  return { top, right, bottom, left };
+}
+
 /** Per-face numbers for the scans log line (why a photo passed or failed the CV pre-checks). */
 export function precheckFaceLog(result: CardVisionResult): PrecheckFaceLog {
   const pre = result.precheck;
@@ -297,6 +311,8 @@ export function precheckFaceLog(result: CardVisionResult): PrecheckFaceLog {
     image_h: result.diagnostics?.image_h ?? null,
     card_long_side_px: round2(result.photo.card_long_side_px),
     frame_margin_pct: round2(result.photo.frame_margin_pct),
+    quad_fit_residual_px: round2(result.photo.quad_fit_residual_px),
+    outline_fit_residual_px: roundSideResidual(result.diagnostics?.outline_fit_residual_px),
   };
 }
 
@@ -776,17 +792,60 @@ function orderQuad(pts: Point[]): [Point, Point, Point, Point] {
 
 export type OutlineFit = {
   residualPx: number;
+  /** Per-side RMS residual, TL-TR / TR-BR / BR-BL / BL-TL of the fitted quad. */
+  residualPxBySide?: [number, number, number, number];
   fittedQuad: [Point, Point, Point, Point];
   width: number;
   height: number;
 };
 
 /** Full-image rectangle used when flood-filling the border would eat card stock. */
+function sideResidualRecord(v: [number, number, number, number] | undefined): OutlineFitResidualSides | null {
+  if (!v) return null;
+  return { top: v[0], right: v[1], bottom: v[2], left: v[3] };
+}
+
+function rmsOf(samples: number[]): number {
+  if (!samples.length) return 99;
+  return Math.round(Math.sqrt(samples.reduce((s, v) => s + v * v, 0) / samples.length) * 100) / 100;
+}
+
+/** Per-side RMS distance of contour samples to the ordered (TL,TR,BR,BL) quad. */
+function residualPxByOrderedSide(
+  quad: [Point, Point, Point, Point],
+  points: Point[],
+  cornerSkipPx: number,
+): [number, number, number, number] {
+  const grouped: number[][] = [[], [], [], []];
+  for (const p of points) {
+    let best = 0;
+    let bestD = Infinity;
+    let bestT = 0;
+    let bestLen = 1;
+    for (let i = 0; i < 4; i++) {
+      const a = quad[i]!;
+      const b = quad[(i + 1) % 4]!;
+      const d = distToLine(p, a, b);
+      if (d < bestD) {
+        bestD = d;
+        best = i;
+        bestT = projectT(p, a, b);
+        bestLen = Math.hypot(b.x - a.x, b.y - a.y);
+      }
+    }
+    const t0 = bestLen > 0 ? cornerSkipPx / bestLen : 0;
+    if (bestT < t0 || bestT > 1 - t0) continue;
+    grouped[best]!.push(bestD);
+  }
+  return grouped.map((s) => rmsOf(s)) as [number, number, number, number];
+}
+
 export function frameOutlineFit(raster: Raster): OutlineFit {
   const w = raster.width;
   const h = raster.height;
   return {
     residualPx: 0,
+    residualPxBySide: [0, 0, 0, 0],
     fittedQuad: [
       { x: 0, y: 0 },
       { x: w - 1, y: 0 },
@@ -952,6 +1011,7 @@ export function fitCardOutline(raster: Raster, bg: number, delta: number, longSi
     rawCorners.push(hit ?? corners[(i + 1) % 4]!);
   }
   const fittedQuad = orderQuad(rawCorners);
+  const residualPxBySide = residualPxByOrderedSide(fittedQuad, contour, r);
   const top = distPts(fittedQuad[0], fittedQuad[1]);
   const right = distPts(fittedQuad[1], fittedQuad[2]);
   const bottom = distPts(fittedQuad[2], fittedQuad[3]);
@@ -960,6 +1020,7 @@ export function fitCardOutline(raster: Raster, bg: number, delta: number, longSi
   const b = (left + right) / 2;
   return {
     residualPx,
+    residualPxBySide,
     fittedQuad,
     width: Math.min(a, b),
     height: Math.max(a, b),
@@ -1008,6 +1069,7 @@ function aabbOutline(box: { minX: number; minY: number; maxX: number; maxY: numb
   const cardH = box.maxY - box.minY + 1;
   return {
     residualPx: 99,
+    residualPxBySide: [99, 99, 99, 99],
     fittedQuad: [
       { x: box.minX, y: box.minY },
       { x: box.maxX, y: box.minY },
@@ -1058,19 +1120,6 @@ export function chooseCardOutline(
     return { outline: frame, source: "frame" };
   }
   return { outline: fittedOutline, source: "fitted" };
-}
-
-/** Unused border around the chosen quad. Frame path is 0 (image rectangle). */
-function frameMarginPctFromQuad(quad: [Point, Point, Point, Point], w: number, h: number): number {
-  const xs = quad.map((p) => p.x);
-  const ys = quad.map((p) => p.y);
-  const marginPx = Math.min(
-    Math.min(...xs),
-    Math.min(...ys),
-    w - 1 - Math.max(...xs),
-    h - 1 - Math.max(...ys),
-  );
-  return (Math.max(0, marginPx) / Math.min(w, h)) * 100;
 }
 
 export function isGlarePixel(raster: Raster, x: number, y: number): boolean {
@@ -1386,6 +1435,7 @@ function inspectCardImageUncached(buf: Buffer, face: "front" | "back"): CardVisi
       chosen = {
         outline: {
           residualPx: bitten ? Math.max(located.residualPx, biteBlob!.residualPx) : located.residualPx,
+          residualPxBySide: located.residualPxBySide,
           fittedQuad: located.quad as [Point, Point, Point, Point],
           width: located.width,
           height: located.height,
@@ -1414,7 +1464,14 @@ function inspectCardImageUncached(buf: Buffer, face: "front" | "back"): CardVisi
       reason: reasonOf("quad", "Card outline must be found to rectify and measure."),
       photo: emptyPhoto(face, { card_long_side_px: Math.max(source.width, source.height) }),
       precheck: failClosedPrecheck(),
-      diagnostics: { image_w: source.width, image_h: source.height, outline_confident: false, edge_support_min: null },
+      diagnostics: {
+        image_w: source.width,
+        image_h: source.height,
+        outline_confident: false,
+        edge_support_min: null,
+        quad_fit_residual_px: 99,
+        outline_fit_residual_px: { top: 99, right: 99, bottom: 99, left: 99 },
+      },
     };
   }
   const { outline, source: quadSource } = chosen;
@@ -1473,17 +1530,18 @@ function inspectCardImageUncached(buf: Buffer, face: "front" | "back"): CardVisi
     quadSource,
   });
   // The precheck still answers "is this a card-shaped printed object?" from the best outline we
-  // have (a 16:9 screen or a 12%-off printout stays not_card_like). A non-confident outline never
-  // grades: ok:false below stops findings and the Gemini call.
-  // A card-like photo whose outline is not confirmed retakes as precheck_card_not_found ("we
-  // couldn't find all four edges"), never as framing or not_a_card.
+  // have. A non-confident outline never grades: ok:false below stops findings and the Gemini call.
+  // Edges wording (card_not_found) only when that outline also runs to the frame (margin < 1%).
   precheck.card_like.outline_confident = confident;
+  precheck.card_like.frame_margin_pct = frameMarginPct;
   if (sleeveBand) precheck.card_like.sleeve_band = true;
   const diagnostics = {
     image_w: source.width,
     image_h: source.height,
     outline_confident: confident,
     edge_support_min: edgeSupportMin == null ? null : Math.round(edgeSupportMin * 100) / 100,
+    quad_fit_residual_px: residual,
+    outline_fit_residual_px: sideResidualRecord(outline.residualPxBySide),
   };
   if (!confident) {
     // Never measure or grade from an outline that image edges do not confirm (this includes

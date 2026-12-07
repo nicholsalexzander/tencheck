@@ -203,7 +203,7 @@ describe("card-stock background fallback (T206 / cream desk)", () => {
     expect(cardLikeFails(ok.precheck.card_like, CARD_LIKE)).toBe(false);
   });
 
-  it("a 16:9 screen-sized frame is not a card outline: not card-like, never graded", () => {
+  it("a 16:9 screen-sized frame is not a card outline: card_not_found, never graded", () => {
     expect(aspectErrorPct(9, 16)).toBeCloseTo(21.25, 2);
     expect(aspectErrorPct(9, 16)).toBeGreaterThan(20);
 
@@ -215,7 +215,8 @@ describe("card-stock background fallback (T206 / cream desk)", () => {
     expect(result.ok).toBe(false);
     expect(result.precheck?.card_like.outline_confident).not.toBe(true);
     expect(cardLikeFails(result.precheck!.card_like, CARD_LIKE)).toBe(true);
-    expect(firstFailingReason(result.precheck, { cv_prechecks: cvPrechecks() })).toBe("precheck_not_card_like");
+    expect(firstFailingReason(result.precheck, { cv_prechecks: cvPrechecks() })).toBe("precheck_card_not_found");
+    expect(result.precheck?.card_like.frame_margin_pct).toBeLessThan(1);
   });
 
   it("does not take the frame fallback on a busy/high-texture surround", () => {
@@ -321,6 +322,7 @@ describe("card-stock background fallback (T206 / cream desk)", () => {
     expect(result.precheck?.card_like.outline_confident).not.toBe(true);
     expect(result.precheck?.card_like.aspect_error_pct).toBeGreaterThan(22);
     expect(cardLikeFails(result.precheck!.card_like, CARD_LIKE)).toBe(true);
+    expect(result.precheck?.card_like.frame_margin_pct).toBeGreaterThanOrEqual(2.7);
     expect(firstFailingReason(result.precheck, { cv_prechecks: cvPrechecks() })).toBe("precheck_not_card_like");
   });
 
@@ -358,6 +360,7 @@ describe("card-stock background fallback (T206 / cream desk)", () => {
     expect(result.precheck?.card_like.outline_confident).not.toBe(true);
     expect(result.precheck?.card_like.aspect_error_pct).toBeGreaterThan(22);
     expect(cardLikeFails(result.precheck!.card_like, CARD_LIKE)).toBe(true);
+    expect(result.precheck?.card_like.frame_margin_pct).toBeGreaterThanOrEqual(2.7);
     expect(firstFailingReason(result.precheck, { cv_prechecks: cvPrechecks() })).toBe("precheck_not_card_like");
   });
 });

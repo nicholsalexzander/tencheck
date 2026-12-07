@@ -1,4 +1,4 @@
-import type { AxisFinding, FindingsPrecheck, GradeFindings, PhotoQualityImage } from "@tencheck/shared";
+import { defaultFindings, type AxisFinding, type FindingsPrecheck, type GradeFindings, type PhotoQualityImage } from "@tencheck/shared";
 import type { CardVisionOk } from "./cv/card-vision";
 
 function axisFinding(axis: { larger_percent: number | null; confidence: number }, longSide: number): AxisFinding {
@@ -83,5 +83,33 @@ export function emptyVisionFindings(
     },
     photo_quality: photos,
     ...(precheck ? { precheck } : {}),
+  };
+}
+
+/**
+ * When cheap CV photo-quality retakes already fail, skip Gemini. Seed the Gemini-gated
+ * fields so the engine still evaluates photo-quality (same reason codes as a clean
+ * Gemini response on the same photos). Does not invent defect grades.
+ */
+export function findingsForCheapCvSkip(cv: GradeFindings): GradeFindings {
+  const seed = defaultFindings();
+  return {
+    ...cv,
+    is_trading_card: seed.is_trading_card,
+    centering: {
+      ...cv.centering,
+      design_borderless: { value: false, confidence: 0.95 },
+    },
+    corners: seed.corners,
+    edges: seed.edges,
+    surface: seed.surface,
+    surface_scan_confidence: seed.surface_scan_confidence,
+    cut: seed.cut,
+    flags: {
+      ...cv.flags,
+      holder_present: false,
+      multiple_cards_or_slab: false,
+      alteration_suspected: seed.flags.alteration_suspected,
+    },
   };
 }

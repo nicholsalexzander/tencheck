@@ -130,6 +130,30 @@ function clone<T>(value: T): T {
   return structuredClone(value);
 }
 
+/** Photo-quality retakes that are fully determined by CV (no Gemini). Hybrid skips the vision call. */
+export const CHEAP_CV_RETAKE_IDS = ["resolution", "native_density", "occlusion"] as const;
+export type CheapCvRetakeId = (typeof CHEAP_CV_RETAKE_IDS)[number];
+
+/**
+ * Same formulas as {@link RulesEngine.retakeReasons} for resolution / native_density / occlusion.
+ * Hybrid runs these in the precheck stage so a doomed scan never calls Gemini.
+ */
+export function cheapCvRetakeReasons(
+  photos: GradeFindings["photo_quality"] | undefined,
+  rules: GradeRulesFile = GRADE_RULES,
+): string[] {
+  const R: Record<string, number | boolean | null> = {};
+  for (const x of rules.retake_rules) R[x.id] = x.threshold;
+  const out: string[] = [];
+  for (const p of photos ?? []) {
+    // Round to whole pixels first: a true 1200 px card measures 1199.6-1199.99 after warping.
+    if (Math.round(p.card_long_side_px) < Number(R.resolution)) out.push("resolution");
+    if (p.native_px_per_mm < Number(R.native_density)) out.push("native_density");
+    if (p.occlusion) out.push("occlusion");
+  }
+  return [...new Set(out)].sort();
+}
+
 export class RulesEngine {
   readonly r: GradeRulesFile;
   readonly sev: string[];
