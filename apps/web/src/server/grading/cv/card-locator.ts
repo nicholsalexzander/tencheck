@@ -931,11 +931,13 @@ export type SleeveBandParams = {
 };
 
 /**
- * Sleeve-band rule (round 5, ON by default; numbers come from grade-rules.json `sleeve_band`, an
+ * Sleeve-band rule (round 5-6, ON by default; numbers come from grade-rules.json `sleeve_band`, an
  * assumption measured on synthetic images only). Given a trusted outline `quad` (working-raster
  * coordinates), is there a clean card-shaped quad inside it at scale_min..scale_max linear, with a
- * uniform light band between the two on all four sides? A sleeve, a toploader or a very light flat
- * border all look like that, so the caller makes the outline non-confident.
+ * uniform light band between the two on all four sides? Candidates come from the whole-photo list
+ * and from a second search on a crop inside the outline (same as holdsCardInside). A sleeve, a
+ * toploader or a very light flat border all look like that, so the caller makes the outline
+ * non-confident.
  */
 export function sleeveBandHit(
   work: Raster,
@@ -952,6 +954,31 @@ export function sleeveBandHit(
     if (!supportOk(c.support) || extendedEnds(det.em, c.quad) !== 0) continue;
     if (fullLengthSupport(det.em, c.quad) < HELD_CARD_FULL_SUPPORT) continue;
     const inner = c.quad.map((p) => ({ x: p.x / det.s, y: p.y / det.s })) as Quad;
+    if (uniformLightBand(work, quad, inner, k, params)) return true;
+  }
+  // Second, inside-only candidate search (same crop as holdsCardInside): a crisp sleeve's
+  // card edge is often missing from the whole-photo candidate list.
+  const xs = quad.map((p) => p.x), ys = quad.map((p) => p.y);
+  const w0 = Math.max(...xs) - Math.min(...xs), h0 = Math.max(...ys) - Math.min(...ys);
+  const x0 = Math.max(0, Math.round(Math.min(...xs) + w0 * HELD_CROP_INSET));
+  const y0 = Math.max(0, Math.round(Math.min(...ys) + h0 * HELD_CROP_INSET));
+  const x1 = Math.min(work.width, Math.round(Math.max(...xs) - w0 * HELD_CROP_INSET));
+  const y1 = Math.min(work.height, Math.round(Math.max(...ys) - h0 * HELD_CROP_INSET));
+  const cw = x1 - x0, ch = y1 - y0;
+  if (cw < 32 || ch < 32) return false;
+  const data = new Uint8ClampedArray(cw * ch * 4);
+  for (let y = 0; y < ch; y++) {
+    const from = ((y0 + y) * work.width + x0) * 4;
+    data.set(work.data.subarray(from, from + cw * 4), y * cw * 4);
+  }
+  const d2 = detectionEdges({ width: cw, height: ch, data });
+  const outerWork = quadArea(quad);
+  for (const c of cachedCandidates(d2.em)) {
+    const inner = c.quad.map((p) => ({ x: p.x / d2.s + x0, y: p.y / d2.s + y0 })) as Quad;
+    const k = Math.sqrt(outerWork / quadArea(inner));
+    if (k < params.scale_min || k > params.scale_max) continue;
+    if (aspectErr(c.quad) > HELD_CARD_ASPECT_PCT || !supportOk(c.support) || extendedEnds(d2.em, c.quad) !== 0) continue;
+    if (fullLengthSupport(d2.em, c.quad) < HELD_CARD_FULL_SUPPORT) continue;
     if (uniformLightBand(work, quad, inner, k, params)) return true;
   }
   return false;
