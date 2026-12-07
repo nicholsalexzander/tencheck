@@ -49,6 +49,10 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       ...config.extra,
       apiBaseUrl,
       priceProvider: process.env.EXPO_PUBLIC_PRICE_PROVIDER || process.env.TENCHECK_PRICE_PROVIDER || "sample",
+      /** Live card detector. Defaults off. Rebuild with EXPO_PUBLIC_LIVE_CARD_DETECTOR=1 to enable. */
+      liveCardDetector: ["1", "true", "yes", "on"].includes(
+        (process.env.EXPO_PUBLIC_LIVE_CARD_DETECTOR || "").trim().toLowerCase(),
+      ),
     },
   };
 };
