@@ -1,0 +1,15 @@
+{
+  "name": "live-card-detector",
+  "version": "0.1.0",
+  "private": true,
+  "description": "On-device live trading-card quad detector (Android). Guidance only; never crops or warps the upload.",
+  "main": "index.ts",
+  "types": "index.ts",
+  "keywords": ["react-native", "expo", "live-card-detector"],
+  "license": "UNLICENSED",
+  "peerDependencies": {
+    "expo": "*",
+    "react": "*",
+    "react-native": "*"
+  }
+}
