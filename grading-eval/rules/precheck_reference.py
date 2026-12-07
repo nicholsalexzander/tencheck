@@ -7,6 +7,10 @@ on labeled photos. A false reject of a real card is worse than a missed
 non-card, because Gemini's is_trading_card gate still backs this up.
 
 This module is labeled uncalibrated. It is not a grade and never invents a score.
+
+enclosedByObject (card-locator.ts) is not ported here. The veto-only enclosing floor of 0.75
+(assumption, Grading Lead 2026-12-07) is OFF by default; TENCHECK_ENCLOSED_VETO_FLOOR =
+1/on/true/yes turns it on. See grade-rules.json `enclosed_veto_floor`.
 """
 from __future__ import annotations
 
@@ -616,8 +620,11 @@ def _double_outline_and_outer(
 def _specular_bands(
     rgb: np.ndarray, quad: list[tuple[float, float]], min_side: float
 ) -> bool:
-    v, s = _hsv_v_s(rgb)
-    glare = (v >= 250) & (s <= 25)
+    _, s = _hsv_v_s(rgb)
+    # Brightness on Rec.601 luma, not HSV V = max(R,G,B): JPEG ringing and 4:2:0 chroma bleed beside a
+    # strong print edge push one channel of a near-white border past 250, but barely move luma.
+    y = luma(rgb)
+    glare = (y >= 250) & (s <= 25)
     cx = sum(p[0] for p in quad) / 4.0
     cy = sum(p[1] for p in quad) / 4.0
     band_sides = 0

@@ -43,6 +43,9 @@ describe("cv_prechecks from grade-rules.json", () => {
     });
     expect(byId.holder_plastic?.measurement.toLowerCase()).toMatch(/outside the fitted card/);
     expect(byId.holder_plastic?.measurement).toMatch(/require_outer_or_label/);
+    expect(byId.holder_plastic?.measurement).toMatch(/Rec\.601 luma >= 250/);
+    expect(byId.holder_plastic?.measurement).toMatch(/isGlarePixel is unchanged/);
+    expect(byId.holder_plastic?.measurement).not.toMatch(/same definition as card-vision\.ts isGlarePixel/);
     expect(byId.card_like?.threshold).toEqual({
       aspect_error_pct_max: 20,
       print_energy_min: 1.5,
@@ -199,5 +202,14 @@ describe("cv_prechecks from grade-rules.json", () => {
     const merged = combinePrechecks([PASSING_PRECHECK, band({ outline_confident: false, sleeve_band: true })]);
     expect(merged.card_like.sleeve_band).toBe(true);
     expect(combinePrechecks([PASSING_PRECHECK, PASSING_PRECHECK]).card_like.sleeve_band).toBeUndefined();
+  });
+
+  it("enclosed veto floor is an off-by-default assumption", () => {
+    const g = GRADE_RULES.enclosed_veto_floor;
+    expect(g?.enabled).toBe(false);
+    expect(g?.full_support).toBe(0.75);
+    expect(g?.status).toBe("assumption");
+    expect(g?.notes).toContain("TENCHECK_ENCLOSED_VETO_FLOOR");
+    expect(g?.notes).toMatch(/default OFF/i);
   });
 });

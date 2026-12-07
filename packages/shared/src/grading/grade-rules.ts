@@ -295,6 +295,15 @@ export const gradeRulesFileSchema = z
       })
       .passthrough()
       .optional(),
+    enclosed_veto_floor: z
+      .object({
+        enabled: z.boolean(),
+        full_support: z.number(),
+        status: z.enum(["published", "assumption"]).optional(),
+        notes: z.string().optional(),
+      })
+      .passthrough()
+      .optional(),
   })
   .passthrough();
 
