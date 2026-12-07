@@ -149,12 +149,12 @@ def clean(front=50.3, back=50.4, conf=0.95):
 def raw_id_pattern(all_ids):
     """Matches a rule id in user copy: any id with an underscore, or a one-word id as a word in a
     sentence (case-insensitive). "holder" is also English, so it only counts when not after
-    or/a/the/any ("sleeve or holder" is fine copy; "Reason holder." is a leaked id)."""
+    or/a/the/any/its ("sleeve or holder" / "its holder" is fine copy; "Reason holder." is a leaked id)."""
     under = sorted(i for i in all_ids if "_" in i)
     words = sorted(i for i in all_ids if "_" not in i and i != "holder")
     parts = [r"\b(?:" + "|".join(under) + r")\b", r"\b(?:" + "|".join(words) + r")\b"]
     if "holder" in all_ids:
-        parts.append(r"(?<!\bor )(?<!\ba )(?<!\bthe )(?<!\bany )\bholder\b")
+        parts.append(r"(?<!\bor )(?<!\ba )(?<!\bthe )(?<!\bany )(?<!\bits )\bholder\b")
     return re.compile("|".join(parts), re.IGNORECASE)
 
 
@@ -468,7 +468,11 @@ class RetakeCopy(unittest.TestCase):
         # sentence; "holder" only as plain English ("sleeve or holder", "a holder").
         for bad in ("Retake: quad", "Please fix the skew.", "aspect", "Reason holder.", "precheck_holder", "x Framing x"):
             self.assertIsNotNone(pat.search(bad), bad)
-        for ok in ("Take it out of any stand, sleeve or holder, and retake.", "Remove the card from a holder."):
+        for ok in (
+            "Take it out of any stand, sleeve or holder, and retake.",
+            "Remove the card from a holder.",
+            "Remove the card from its holder or sleeve and retake.",
+        ):
             self.assertIsNone(pat.search(ok), ok)
         copy_ = RULES["retake_copy"]
         for r in RULES["retake_rules"]:
@@ -495,7 +499,29 @@ class RetakeCopy(unittest.TestCase):
         self.assertEqual(by["glare_critical"]["user_message"], glare)
         self.assertTrue(by["aspect"]["user_message"].startswith("This card size isn't supported yet."))
         self.assertLess(by["framing"]["message_priority"], by["glare_global"]["message_priority"])
+        self.assertLess(by["resolution"]["message_priority"], by["occlusion"]["message_priority"])
+        self.assertLess(by["native_density"]["message_priority"], by["occlusion"]["message_priority"])
         self.assertIn("model_output_invalid", copy_["priority"])
+        self.assertEqual(
+            copy_["extra_user_messages"]["holder_sleeve"],
+            "Remove the card from its holder or sleeve and retake.",
+        )
+        too_small = by["resolution"]["user_message"]
+        self.assertEqual(retake_user_message(["occlusion", "resolution"], RULES), too_small)
+        self.assertEqual(
+            retake_user_message(["occlusion"], RULES, hints={"holder_signal_count": 1}),
+            copy_["extra_user_messages"]["holder_sleeve"],
+        )
+        self.assertEqual(
+            retake_user_message(
+                ["occlusion"], RULES, hints={"quad_fit_residual_px": 52, "max_side_residual_px": 0.41}
+            ),
+            copy_["extra_user_messages"]["holder_sleeve"],
+        )
+        self.assertEqual(
+            retake_user_message(["occlusion", "resolution"], RULES, hints={"holder_signal_count": 1}),
+            too_small,
+        )
 
 
 class GlareOpening(unittest.TestCase):

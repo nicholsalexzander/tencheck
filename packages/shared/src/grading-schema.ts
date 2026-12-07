@@ -88,6 +88,10 @@ export const photoQualitySchema = z.object({
   holder_present: z.boolean().optional(),
   missing_back: z.boolean().optional(),
   capture_guidance: z.array(z.string()).optional(),
+  /** Message hints only. Copied from CV; never used as a decision input. */
+  holder_signal_count: z.number().optional(),
+  quad_fit_residual_px: z.number().optional(),
+  max_side_residual_px: z.number().optional(),
 });
 
 /**

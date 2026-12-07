@@ -48,22 +48,113 @@ export function guideLongFraction(opts: {
 }
 
 /**
- * Pick the largest WxH size whose aspect is 4:3 (or 3:4). Labels like "Photo" /
- * "High" are ignored — pictureSize is optional and the 3:4 preview is the real fix.
+ * iOS expo-camera `getAvailablePictureSizesAsync` returns AVCaptureSession
+ * presets, not sensor pixel sizes. The only numeric 4:3 entry is VGA.
  */
-export function largestFourByThreePictureSize(sizes: readonly string[]): string | undefined {
+export const IOS_AVCAPTURE_PICTURE_PRESETS = [
+  "3840x2160",
+  "1920x1080",
+  "1280x720",
+  "640x480",
+  "352x288",
+  "Photo",
+  "High",
+  "Medium",
+  "Low",
+] as const;
+
+/** Ignore numeric presets smaller than a 12MP 3:4 still (3024 long side). */
+export const MIN_NUMERIC_PICTURE_LONG_SIDE = 3024;
+
+function parseNumericPictureSize(size: string): { a: number; b: number; long: number; short: number } | null {
+  const match = /^(\d+)\s*x\s*(\d+)$/i.exec(size.trim());
+  if (!match) return null;
+  const a = Number(match[1]);
+  const b = Number(match[2]);
+  if (!Number.isFinite(a) || !Number.isFinite(b) || a < 1 || b < 1) return null;
+  return { a, b, long: Math.max(a, b), short: Math.min(a, b) };
+}
+
+function namedPhotoPreset(sizes: readonly string[]): string | undefined {
+  return sizes.find((size) => size.trim().toLowerCase() === "photo");
+}
+
+/**
+ * Pick the largest WxH size whose aspect is 4:3 (or 3:4). Labels like "Photo" /
+ * "High" are ignored. Numeric sizes below `minLongSide` are skipped so iOS VGA
+ * (`640x480`) is never chosen.
+ */
+export function largestFourByThreePictureSize(
+  sizes: readonly string[],
+  minLongSide = MIN_NUMERIC_PICTURE_LONG_SIDE,
+): string | undefined {
   let best: { size: string; pixels: number } | undefined;
   for (const size of sizes) {
-    const match = /^(\d+)\s*x\s*(\d+)$/i.exec(size.trim());
-    if (!match) continue;
-    const a = Number(match[1]);
-    const b = Number(match[2]);
-    if (!Number.isFinite(a) || !Number.isFinite(b) || a < 1 || b < 1) continue;
-    const short = Math.min(a, b);
-    const long = Math.max(a, b);
-    if (Math.abs(long / short - 4 / 3) > 0.04) continue;
-    const pixels = a * b;
+    const parsed = parseNumericPictureSize(size);
+    if (!parsed) continue;
+    if (parsed.long < minLongSide) continue;
+    if (Math.abs(parsed.long / parsed.short - 4 / 3) > 0.04) continue;
+    const pixels = parsed.a * parsed.b;
     if (!best || pixels > best.pixels) best = { size, pixels };
   }
   return best?.size;
+}
+
+/**
+ * iOS: never select a numeric preset unless its long side is >= 3024; otherwise
+ * use the "Photo" preset (or omit so the default Photo preset is used).
+ * Android: keep the largest 4:3 size, with the same 3024 floor, else default.
+ */
+export function choosePictureSize(
+  sizes: readonly string[],
+  platform: "ios" | "android" | string,
+): string | undefined {
+  const numeric = largestFourByThreePictureSize(sizes);
+  if (numeric) return numeric;
+  if (platform === "ios") return namedPhotoPreset(sizes);
+  return undefined;
+}
+
+/** Device-console event that proves the real capture size. Grep this name. */
+export const CAPTURE_PHOTO_SIZE_EVENT = "capture_photo_size";
+
+export type CapturePhotoSizeLog = {
+  /** `picture_size` = camera ready; `raw` = takePictureAsync; `upload` = after downscale. */
+  stage?: "picture_size" | "raw" | "upload";
+  face?: "front" | "back";
+  pictureSize?: string;
+  availablePictureSizes?: readonly string[];
+  width?: number;
+  height?: number;
+  refused?: boolean;
+};
+
+/** Canonical JSON line for Metro / Xcode / Expo device logs. */
+export function capturePhotoSizeLogLine(input: CapturePhotoSizeLog): string {
+  return JSON.stringify({
+    event: CAPTURE_PHOTO_SIZE_EVENT,
+    stage: input.stage ?? "raw",
+    face: input.face ?? null,
+    picture_size: input.pictureSize ?? null,
+    available_picture_sizes: [...(input.availablePictureSizes ?? [])],
+    width: input.width ?? null,
+    height: input.height ?? null,
+    refused: input.refused === true,
+  });
+}
+
+export function logCapturePhotoSize(input: CapturePhotoSizeLog): void {
+  console.info(capturePhotoSizeLogLine(input));
+}
+
+export function logPictureSizeChoice(input: {
+  platform: string;
+  available: readonly string[];
+  chosen?: string;
+}): void {
+  logCapturePhotoSize({
+    stage: "picture_size",
+    pictureSize: input.chosen,
+    availablePictureSizes: input.available,
+  });
 }

@@ -312,12 +312,48 @@ if __name__ == "__main__":
     print(json.dumps(Engine(rules).grade(sys.argv[1], f), indent=2))
 
 
-def retake_user_message(reasons, rules, fallback=None):
+HOLDER_SLEEVE_RETAKE_MESSAGE = "Remove the card from its holder or sleeve and retake."
+_BITE_INHERIT_QUAD_RESIDUAL_PX = 3
+_BITE_INHERIT_SIDE_RESIDUAL_PX = 1
+
+
+def should_show_holder_sleeve_message(reasons, hints=None):
+    """Message-only: holder signals >= 1, or occlusion bite-inheritance misfire.
+
+    Resolution / native_density still win. Does not change the decision vector.
+    """
+    reasons = reasons or []
+    if "resolution" in reasons or "native_density" in reasons:
+        return False
+    if "precheck_holder" in reasons:
+        return True
+    if not hints:
+        return False
+    if (hints.get("holder_signal_count") or 0) >= 1:
+        return True
+    max_side = hints.get("max_side_residual_px")
+    if (
+        "occlusion" in reasons
+        and (hints.get("quad_fit_residual_px") or 0) > _BITE_INHERIT_QUAD_RESIDUAL_PX
+        and max_side is not None
+        and max_side <= _BITE_INHERIT_SIDE_RESIDUAL_PX
+    ):
+        return True
+    return False
+
+
+def retake_user_message(reasons, rules, fallback=None, hints=None):
     """The one message the user sees for a retake: same order as grade-rules.ts retakeUserMessage.
 
     CV pre-check copy first (missing block, then a check's shape copy, then its own copy), then the
     not_a_card copy, then the first reason by retake_copy.priority that has copy, else the fallback.
+    `hints` only remap the message; they do not change reasons.
     """
+    copy_ = rules.get("retake_copy", {})
+    extra = copy_.get("extra_user_messages", {})
+    holder_copy = extra.get("holder_sleeve") or HOLDER_SLEEVE_RETAKE_MESSAGE
+    size_first = "resolution" in (reasons or []) or "native_density" in (reasons or [])
+    holder_override = should_show_holder_sleeve_message(reasons, hints) and not size_first
     cv = rules["cv_prechecks"]
     for rid in reasons or []:
         if rid == cv["missing_block"]["reason_id"] and (cv["missing_block"].get("user_message") or "").strip():
@@ -327,14 +363,16 @@ def retake_user_message(reasons, rules, fallback=None):
             return shape["shape_user_message"].strip()
         check = next((c for c in cv["checks"] if c["reason_id"] == rid or c["id"] == rid), None)
         if check and (check.get("user_message") or "").strip():
+            if holder_override and rid in (check.get("reason_id"), "precheck_holder"):
+                return holder_copy
             return check["user_message"].strip()
     by = {r["id"]: r for r in rules["retake_rules"]}
     if "not_a_card" in (reasons or []) and (by.get("not_a_card", {}).get("user_message") or "").strip():
         return by["not_a_card"]["user_message"].strip()
-    copy_ = rules.get("retake_copy", {})
+    if holder_override:
+        return holder_copy
     prio = copy_.get("priority", [])
     rank = lambda i: prio.index(i) if i in prio else len(prio) + 10**6
-    extra = copy_.get("extra_user_messages", {})
     for rid in sorted(reasons or [], key=rank):
         msg = (by.get(rid, {}).get("user_message") or extra.get(rid) or "").strip()
         if msg:

@@ -1,10 +1,13 @@
 import {
+  PhotoTooSmallError,
   SCAN_JPEG_QUALITY,
   SCAN_MAX_BYTES_PER_IMAGE,
   SCAN_MAX_LONG_EDGE_PX,
   SCAN_OVERSIZE_LADDER,
   downscaleSize,
+  uploadPixelsTooSmall,
 } from "@tencheck/shared";
+import { logCapturePhotoSize } from "./capture-frame";
 
 /** Portrait 3:4 is 0.75. iOS full-screen preview crop was ~0.46. */
 export const TALL_CAPTURE_ASPECT = 0.6;
@@ -47,6 +50,29 @@ export type ManipulateFn = (
   actions: ManipulateAction[],
   opts: ManipulateOpts,
 ) => Promise<{ uri: string; width?: number; height?: number }>;
+
+export function assertUploadPixels(
+  width?: number,
+  height?: number,
+  meta?: {
+    face?: "front" | "back";
+    pictureSize?: string;
+    availablePictureSizes?: readonly string[];
+  },
+): void {
+  if (uploadPixelsTooSmall(width, height) && width != null && height != null) {
+    logCapturePhotoSize({
+      stage: "upload",
+      face: meta?.face,
+      pictureSize: meta?.pictureSize,
+      availablePictureSizes: meta?.availablePictureSizes,
+      width,
+      height,
+      refused: true,
+    });
+    throw new PhotoTooSmallError(width, height);
+  }
+}
 
 type ManipulatorContext = {
   resize: (size: { width?: number; height?: number }) => ManipulatorContext;
@@ -165,6 +191,9 @@ export async function prepareScanPhoto(
   opts?: {
     width?: number;
     height?: number;
+    face?: "front" | "back";
+    pictureSize?: string;
+    availablePictureSizes?: readonly string[];
     manipulate?: ManipulateFn;
     sizeOf?: (uri: string) => Promise<number | null>;
   },
@@ -177,7 +206,22 @@ export async function prepareScanPhoto(
 }> {
   const manipulate = opts?.manipulate ?? defaultManipulate;
   const sizeOf = opts?.sizeOf ?? defaultSizeOf;
+  const captureLog = {
+    face: opts?.face,
+    pictureSize: opts?.pictureSize,
+    availablePictureSizes: opts?.availablePictureSizes,
+  };
   const capture_aspect_warning = logCaptureAspectWarning(opts?.width, opts?.height);
+  if (opts?.width && opts?.height) {
+    logCapturePhotoSize({
+      stage: "raw",
+      ...captureLog,
+      width: opts.width,
+      height: opts.height,
+      refused: uploadPixelsTooSmall(opts.width, opts.height),
+    });
+    assertUploadPixels(opts.width, opts.height, captureLog);
+  }
   const actions = manipulatorActionsFor(opts?.width, opts?.height);
   const result = await manipulate(uri, actions, {
     compress: SCAN_JPEG_QUALITY,
@@ -193,6 +237,7 @@ export async function prepareScanPhoto(
     let last: { uri: string; width?: number; height?: number } = result;
     for (const step of SCAN_OVERSIZE_LADDER) {
       const tighter = downscaleSize(opts?.width ?? result.width ?? step.maxLongEdge, opts?.height ?? result.height ?? step.maxLongEdge, step.maxLongEdge);
+      if (uploadPixelsTooSmall(tighter.width, tighter.height)) continue;
       last = await manipulate(
         uri,
         tighter.width >= tighter.height
@@ -203,6 +248,14 @@ export async function prepareScanPhoto(
       bytes = await sizeOf(last.uri);
       if (bytes == null || bytes <= SCAN_MAX_BYTES_PER_IMAGE) break;
     }
+    logCapturePhotoSize({
+      stage: "upload",
+      ...captureLog,
+      width: last.width,
+      height: last.height,
+      refused: uploadPixelsTooSmall(last.width, last.height),
+    });
+    assertUploadPixels(last.width, last.height, captureLog);
     return {
       uri: last.uri,
       width: last.width,
@@ -211,6 +264,14 @@ export async function prepareScanPhoto(
       ...(capture_aspect_warning ? { capture_aspect_warning } : {}),
     };
   }
+  logCapturePhotoSize({
+    stage: "upload",
+    ...captureLog,
+    width: result.width,
+    height: result.height,
+    refused: uploadPixelsTooSmall(result.width, result.height),
+  });
+  assertUploadPixels(result.width, result.height, captureLog);
   return {
     uri: result.uri,
     width: result.width,
@@ -228,6 +289,8 @@ export async function prepareScanPhotos(
     frontHeight?: number;
     backWidth?: number;
     backHeight?: number;
+    pictureSize?: string;
+    availablePictureSizes?: readonly string[];
   },
   deps?: {
     manipulate?: ManipulateFn;
@@ -238,15 +301,23 @@ export async function prepareScanPhotos(
   backUri: string | null;
   capture_aspect_warning?: CaptureAspectWarning;
 }> {
+  const sizeMeta = {
+    pictureSize: input.pictureSize,
+    availablePictureSizes: input.availablePictureSizes,
+  };
   const front = await prepareScanPhoto(input.frontUri, {
     width: input.frontWidth,
     height: input.frontHeight,
+    face: "front",
+    ...sizeMeta,
     ...deps,
   });
   const back = input.backUri
     ? await prepareScanPhoto(input.backUri, {
         width: input.backWidth,
         height: input.backHeight,
+        face: "back",
+        ...sizeMeta,
         ...deps,
       })
     : null;

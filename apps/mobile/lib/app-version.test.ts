@@ -21,12 +21,12 @@ describe("appVersionFromConstants", () => {
 });
 
 describe("shipped native build number", () => {
-  it("is iOS build 16 in app.json (Android versionCode is not tracked there)", () => {
+  it("is iOS build 18 in app.json (Android versionCode is not tracked there)", () => {
     const appJsonPath = join(dirname(fileURLToPath(import.meta.url)), "..", "app.json");
     const app = JSON.parse(readFileSync(appJsonPath, "utf8")) as {
       expo: { ios?: { buildNumber?: string }; android?: { versionCode?: number } };
     };
-    expect(app.expo.ios?.buildNumber).toBe("16");
+    expect(app.expo.ios?.buildNumber).toBe("18");
     expect(app.expo.android?.versionCode).toBeUndefined();
   });
 });

@@ -108,7 +108,7 @@ _R = [
 ]
 # Plain-language retake copy for every retake rule (2026-12-06, PR #27 round 3). The user never sees
 # a raw rule id. When several reasons fire, the app shows the message of the reason that comes first in
-# _MESSAGE_PRIORITY (most actionable first: wrong object/holder, framing and size, outline, angle,
+# _MESSAGE_PRIORITY (most actionable first: wrong object/holder, size, occlusion, framing, outline, angle,
 # glare, blur, then the model-side checks). Copy is TenCheck product copy (assumption).
 _TOO_SMALL = ("The card is too small in the photo. Move closer so the card fills most of the frame, "
               "with a little space around all four edges.")
@@ -142,8 +142,9 @@ _PHOTO_USER_MESSAGES = {
                        "the card filling most of the frame."),
 }
 # Most actionable first. not_a_card and the CV pre-checks are always shown first (engine returns them alone).
+# resolution / native_density rank ahead of occlusion so a too-small photo is not described as covered.
 _MESSAGE_PRIORITY = [
-    "not_a_card", "missing_face", "holder", "multi", "occlusion", "framing", "resolution", "native_density",
+    "not_a_card", "missing_face", "holder", "multi", "resolution", "native_density", "occlusion", "framing",
     "quad", "aspect", "skew", "glare_critical", "glare_global", "blur_global", "blur_corner",
     "centering_confidence", "centering_uncertainty", "finding_confidence", "missing_finding",
     "range_too_wide", "model_output_invalid",
@@ -153,13 +154,14 @@ RETAKE_COPY = {
     "priority": _MESSAGE_PRIORITY,
     "extra_user_messages": {
         "model_output_invalid": "Something went wrong while reading this photo. Please try again.",
+        "holder_sleeve": "Remove the card from its holder or sleeve and retake.",
     },
     "fallback_user_message": "We couldn't grade this photo. Retake it on a plain background in even light.",
     "status": "assumption",
     "interpretation": True,
     "source_url": None,
-    "checked_date": "2026-12-06",
-    "notes": "TenCheck product copy and display order (PR #27 round 3). No rule id is ever shown to the user.",
+    "checked_date": "2026-12-07",
+    "notes": "TenCheck product copy and display order. resolution/native_density rank ahead of occlusion. No rule id is ever shown to the user.",
 }
 
 # Glare-peak opening (PR #27 round 4). ON by default: enabled per Alex 2026-12-06.

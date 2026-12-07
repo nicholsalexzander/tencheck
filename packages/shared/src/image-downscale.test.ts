@@ -9,6 +9,8 @@ import {
   SCAN_MAX_CONTENT_LENGTH,
   SCAN_MAX_FILE_BYTES,
   SCAN_MAX_LONG_EDGE_PX,
+  SCAN_MIN_UPLOAD_LONG_PX,
+  SCAN_MIN_UPLOAD_SHORT_PX,
   SCAN_MULTIPART_BUDGET_BYTES,
   SCAN_ROUTE_MAX_DURATION_SECONDS,
   VERCEL_BODY_LIMIT_BYTES,
@@ -20,6 +22,7 @@ import {
   isUploadOverLimit,
   multipartWithinBudget,
   parseContentLength,
+  uploadPixelsTooSmall,
 } from "./image-downscale";
 
 describe("image downscale planning", () => {
@@ -36,6 +39,20 @@ describe("image downscale planning", () => {
 
   it("leaves an already-small photo alone", () => {
     expect(downscaleSize(1200, 900)).toEqual({ width: 1200, height: 900, didScale: false });
+  });
+});
+
+describe("upload pixel floor", () => {
+  it("accepts a 3:4 1800x2400 upload and rejects VGA / the old tall crop", () => {
+    expect(SCAN_MIN_UPLOAD_SHORT_PX).toBe(1800);
+    expect(SCAN_MIN_UPLOAD_LONG_PX).toBe(SCAN_MAX_LONG_EDGE_PX);
+    expect(uploadPixelsTooSmall(1800, 2400)).toBe(false);
+    expect(uploadPixelsTooSmall(2400, 1800)).toBe(false);
+    expect(uploadPixelsTooSmall(480, 640)).toBe(true);
+    expect(uploadPixelsTooSmall(1105, 2400)).toBe(true);
+    expect(uploadPixelsTooSmall(1799, 2400)).toBe(true);
+    expect(uploadPixelsTooSmall(1800, 2399)).toBe(true);
+    expect(uploadPixelsTooSmall(undefined, undefined)).toBe(false);
   });
 });
 

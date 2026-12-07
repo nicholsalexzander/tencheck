@@ -15,6 +15,7 @@ import {
   unidentifiedSampleValues,
   backCenteringDisplayLabel,
   computeVerdict,
+  retakeMessageHintsFromPhotoQuality,
   retakeUserMessage,
   displayValuesFor,
   mapPredictedRange,
@@ -42,6 +43,7 @@ type ScanEstimateFields = Pick<
   | "ungradable_risk"
   | "retake_reasons"
   | "company_predictions"
+  | "photo_quality"
 >;
 
 export type ScanLike = {
@@ -165,7 +167,10 @@ function rangeOrNull(estimate: ScanLike["estimate"]): { low: number; high: numbe
 
 function safeEstimate(
   scan: ScanLike,
-): Pick<GradeEstimate, "grade_range" | "reshoot_required" | "confidence" | "ungradable_risk" | "retake_reasons"> {
+): Pick<
+  GradeEstimate,
+  "grade_range" | "reshoot_required" | "confidence" | "ungradable_risk" | "retake_reasons"
+> & { photo_quality?: GradeEstimate["photo_quality"] } {
   const estimate = scan.estimate ?? { reshoot_required: true };
   const range = rangeOrNull(estimate);
   const confidence =
@@ -177,6 +182,7 @@ function safeEstimate(
     confidence,
     ungradable_risk: estimate.ungradable_risk,
     retake_reasons: estimate.retake_reasons,
+    ...(estimate.photo_quality ? { photo_quality: estimate.photo_quality } : {}),
     reshoot_required:
       estimate.reshoot_required === true || (!range && estimate.ungradable_risk?.flagged !== true),
   };
@@ -270,7 +276,12 @@ export function viewForScan(scan: ScanLike, graderOverride?: GraderId): ResultVi
         ? "Cannot grade — suspected alteration"
         : unavailable
           ? GRADE_UNAVAILABLE_LABEL
-          : retakeUserMessage(estimate.retake_reasons, undefined, "No grade"),
+          : retakeUserMessage(
+              estimate.retake_reasons,
+              undefined,
+              "No grade",
+              retakeMessageHintsFromPhotoQuality(scan.estimate?.photo_quality),
+            ),
     low: mapped?.low ?? null,
     high: mapped?.high ?? null,
     confidence: mapped ? (ui.confidence ?? scan.grade?.confidence ?? null) : null,

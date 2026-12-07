@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SCAN_JPEG_QUALITY, SCAN_MAX_LONG_EDGE_PX, downscaleSize } from "@tencheck/shared";
+import {
+  FRIENDLY_PHOTO_TOO_SMALL,
+  PhotoTooSmallError,
+  SCAN_JPEG_QUALITY,
+  SCAN_MAX_LONG_EDGE_PX,
+  downscaleSize,
+} from "@tencheck/shared";
 import {
   captureAspectWarning,
   manipulatorActionsFor,
@@ -26,7 +32,7 @@ describe("on-device downscale", () => {
       sizeOf: async () => 380_000,
       manipulate: async (uri, actions, opts) => {
         calls.push({ uri, actions, opts });
-        return { uri: "file://camera-front-small.jpg", width: 1600, height: 1200 };
+        return { uri: "file://camera-front-small.jpg", width: 2400, height: 1800 };
       },
     });
     expect(out.uri).toBe("file://camera-front-small.jpg");
@@ -46,7 +52,7 @@ describe("on-device downscale", () => {
       manipulate: async (uri, actions, opts) => {
         calls.push({ uri, opts });
         if (!opts.maxLongEdge) throw new Error(`File '${uri}' is not readable`);
-        return { uri: "file:///tmp/IMG_4820.jpg", width: 1600, height: 1200 };
+        return { uri: "file:///tmp/IMG_4820.jpg", width: 2400, height: 1800 };
       },
     });
     expect(heic.uri).toBe("file:///tmp/IMG_4820.jpg");
@@ -95,7 +101,7 @@ describe("on-device downscale", () => {
         sizeOf: async () => 300_000,
         manipulate: async (uri) => {
           n += 1;
-          return { uri: `${uri}.out`, width: 1600, height: 1200 };
+          return { uri: `${uri}.out`, width: 2400, height: 1800 };
         },
       },
     );
@@ -108,7 +114,7 @@ describe("on-device downscale", () => {
 
   it("when over the byte budget, lowers quality before shrinking, each step from the original", async () => {
     const calls: { uri: string; opts: { compress: number; maxLongEdge?: number } }[] = [];
-    const sizes = [1_500_000, 1_300_000, 900_000];
+    const sizes = [1_500_000, 900_000];
     let n = 0;
     const out = await prepareScanPhoto("file://cam.jpg", {
       width: 4032,
@@ -116,17 +122,19 @@ describe("on-device downscale", () => {
       sizeOf: async () => sizes[Math.min(n++, sizes.length - 1)] ?? null,
       manipulate: async (uri, _actions, opts) => {
         calls.push({ uri, opts });
-        return { uri: `file://step${calls.length}.jpg`, width: opts.maxLongEdge, height: 1 };
+        const long = opts.maxLongEdge ?? SCAN_MAX_LONG_EDGE_PX;
+        return { uri: `file://step${calls.length}.jpg`, width: long, height: Math.round((long * 3) / 4) };
       },
     });
     expect(calls.map((c) => [c.opts.maxLongEdge, c.opts.compress])).toEqual([
       [SCAN_MAX_LONG_EDGE_PX, SCAN_JPEG_QUALITY],
       [2400, 0.6],
-      [2000, 0.6],
     ]);
     expect(calls.slice(1).every((c) => c.uri === "file://cam.jpg")).toBe(true);
-    expect(out.uri).toBe("file://step3.jpg");
+    expect(out.uri).toBe("file://step2.jpg");
     expect(out.bytes).toBe(900_000);
+    expect(out.width).toBe(2400);
+    expect(out.height).toBe(1800);
   });
 });
 
@@ -140,23 +148,61 @@ describe("capture aspect warning", () => {
     expect(captureAspectWarning(1800, 2400)).toBeUndefined();
   });
 
-  it("warns on the old tall iOS preview crop without blocking prepare", async () => {
+  it("warns on the old tall iOS preview crop and then refuses the too-small upload", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     expect(captureAspectWarning(1860, 4032)).toBe("tall_preview_crop");
     expect(captureAspectWarning(1105, 2400)).toBe("tall_preview_crop");
-    const out = await prepareScanPhoto("file://tall.jpg", {
-      width: 1860,
-      height: 4032,
-      sizeOf: async () => 380_000,
-      manipulate: async () => ({ uri: "file://tall-out.jpg", width: 1107, height: 2400 }),
-    });
-    expect(out.uri).toBe("file://tall-out.jpg");
-    expect(out.capture_aspect_warning).toBe("tall_preview_crop");
+    await expect(
+      prepareScanPhoto("file://tall.jpg", {
+        width: 1860,
+        height: 4032,
+        sizeOf: async () => 380_000,
+        manipulate: async () => ({ uri: "file://tall-out.jpg", width: 1107, height: 2400 }),
+      }),
+    ).rejects.toBeInstanceOf(PhotoTooSmallError);
     expect(warn).toHaveBeenCalled();
     const logged = JSON.parse(String(warn.mock.calls[0]?.[0]));
     expect(logged.capture_aspect_warning).toBe("tall_preview_crop");
     expect(logged.width).toBe(1860);
     expect(logged.height).toBe(4032);
+  });
+});
+
+describe("upload size guard", () => {
+  it("does not upload VGA or any final size under 1800x2400", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    await expect(
+      prepareScanPhoto("file://vga.jpg", {
+        width: 480,
+        height: 640,
+        sizeOf: async () => 80_000,
+        manipulate: async () => ({ uri: "file://vga-out.jpg", width: 480, height: 640 }),
+      }),
+    ).rejects.toMatchObject({
+      name: "PhotoTooSmallError",
+      message: FRIENDLY_PHOTO_TOO_SMALL,
+      width: 480,
+      height: 640,
+    });
+    await expect(
+      prepareScanPhoto("file://ok.jpg", {
+        width: 3024,
+        height: 4032,
+        sizeOf: async () => 380_000,
+        manipulate: async () => ({ uri: "file://ok-out.jpg", width: 1800, height: 2400 }),
+      }),
+    ).resolves.toMatchObject({ uri: "file://ok-out.jpg", width: 1800, height: 2400 });
+    const refused = info.mock.calls
+      .map((c) => {
+        try {
+          return JSON.parse(String(c[0])) as { event?: string; refused?: boolean; width?: number };
+        } catch {
+          return null;
+        }
+      })
+      .find((row) => row?.event === "capture_photo_size" && row.refused === true);
+    expect(refused).toMatchObject({ event: "capture_photo_size", width: 480, refused: true });
+    info.mockRestore();
   });
 });
 

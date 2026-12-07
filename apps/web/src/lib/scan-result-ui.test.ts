@@ -75,7 +75,7 @@ describe("not_a_card retake copy", () => {
       /Photo quality/,
     );
     expect(retakeUserMessage(["precheck_screen"])).toMatch(/screen/i);
-    expect(retakeUserMessage(["precheck_holder"])).toMatch(/toploader|slab/i);
+    expect(retakeUserMessage(["precheck_holder"])).toMatch(/holder or sleeve/i);
     expect(retakeUserMessage(["precheck_not_card_like"])).toMatch(/trading card/i);
     expect(retakeUserMessage(["precheck_missing"])).toMatch(/check the photo/i);
     expect(retakeUserMessage(["precheck_screen"])).not.toMatch(/PSA/i);

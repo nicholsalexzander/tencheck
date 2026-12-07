@@ -1,10 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { SCAN_MAX_LONG_EDGE_PX, downscaleSize } from "@tencheck/shared";
 import {
+  CAPTURE_PHOTO_SIZE_EVENT,
+  IOS_AVCAPTURE_PICTURE_PRESETS,
   MIN_GUIDE_LONG_FRACTION,
+  MIN_NUMERIC_PICTURE_LONG_SIDE,
   cameraPreviewSize,
   cameraPreviewTop,
   captureFrameWidth,
+  capturePhotoSizeLogLine,
+  choosePictureSize,
   guideLongFraction,
   largestFourByThreePictureSize,
 } from "./capture-frame";
@@ -93,7 +98,8 @@ describe("3:4 camera preview geometry", () => {
 });
 
 describe("largestFourByThreePictureSize", () => {
-  it("picks the largest 4:3 WxH and ignores 16:9 and named presets", () => {
+  it("picks the largest 4:3 WxH at or above 3024 and ignores 16:9 and named presets", () => {
+    expect(MIN_NUMERIC_PICTURE_LONG_SIDE).toBe(3024);
     expect(
       largestFourByThreePictureSize([
         "3840x2160",
@@ -106,12 +112,74 @@ describe("largestFourByThreePictureSize", () => {
     ).toBe("4032x3024");
   });
 
-  it("accepts portrait 3:4 labels", () => {
+  it("accepts portrait 3:4 labels at or above 3024", () => {
     expect(largestFourByThreePictureSize(["3024x4032", "640x480"])).toBe("3024x4032");
   });
 
   it("returns undefined when no numeric 4:3 size exists", () => {
     expect(largestFourByThreePictureSize(["3840x2160", "Photo", "High"])).toBeUndefined();
+  });
+
+  it("never chooses iOS VGA 640x480 from the real AVCaptureSession preset list", () => {
+    expect([...IOS_AVCAPTURE_PICTURE_PRESETS]).toEqual([
+      "3840x2160",
+      "1920x1080",
+      "1280x720",
+      "640x480",
+      "352x288",
+      "Photo",
+      "High",
+      "Medium",
+      "Low",
+    ]);
+    expect(largestFourByThreePictureSize(IOS_AVCAPTURE_PICTURE_PRESETS)).toBeUndefined();
+    expect(choosePictureSize(IOS_AVCAPTURE_PICTURE_PRESETS, "ios")).toBe("Photo");
+    expect(choosePictureSize(IOS_AVCAPTURE_PICTURE_PRESETS, "ios")).not.toBe("640x480");
+  });
+
+  it("on Android keeps the largest 4:3 size only when the long side is >= 3024", () => {
+    expect(choosePictureSize(["4032x3024", "1920x1440", "640x480"], "android")).toBe("4032x3024");
+    expect(choosePictureSize(["640x480", "1920x1080", "Photo"], "android")).toBeUndefined();
+  });
+
+  it("on iOS allows a numeric size only when the long side is >= 3024, else Photo", () => {
+    expect(choosePictureSize(["4032x3024", "640x480", "Photo"], "ios")).toBe("4032x3024");
+    expect(choosePictureSize(["640x480", "High"], "ios")).toBeUndefined();
+  });
+
+  it("emits one capture_photo_size line with pictureSize, available sizes, WxH, and refusal", () => {
+    const line = capturePhotoSizeLogLine({
+      stage: "raw",
+      face: "front",
+      pictureSize: "Photo",
+      availablePictureSizes: IOS_AVCAPTURE_PICTURE_PRESETS,
+      width: 3024,
+      height: 4032,
+      refused: false,
+    });
+    const logged = JSON.parse(line) as Record<string, unknown>;
+    expect(logged.event).toBe(CAPTURE_PHOTO_SIZE_EVENT);
+    expect(logged.event).toBe("capture_photo_size");
+    expect(logged.picture_size).toBe("Photo");
+    expect(logged.available_picture_sizes).toEqual([...IOS_AVCAPTURE_PICTURE_PRESETS]);
+    expect(logged.width).toBe(3024);
+    expect(logged.height).toBe(4032);
+    expect(logged.face).toBe("front");
+    expect(logged.refused).toBe(false);
+    const refused = JSON.parse(
+      capturePhotoSizeLogLine({
+        stage: "raw",
+        face: "front",
+        pictureSize: "640x480",
+        availablePictureSizes: IOS_AVCAPTURE_PICTURE_PRESETS,
+        width: 480,
+        height: 640,
+        refused: true,
+      }),
+    ) as Record<string, unknown>;
+    expect(refused.refused).toBe(true);
+    expect(refused.width).toBe(480);
+    expect(refused.height).toBe(640);
   });
 });
 

@@ -1503,6 +1503,7 @@ function inspectCardImageUncached(buf: Buffer, face: "front" | "back"): CardVisi
     }),
   );
   const glare = glareOnCornersOrEdges(warped);
+  const outlineSides = sideResidualRecord(outline.residualPxBySide);
   const photo: PhotoQualityImage = {
     face,
     card_long_side_px: longSide,
@@ -1518,6 +1519,7 @@ function inspectCardImageUncached(buf: Buffer, face: "front" | "back"): CardVisi
     frame_margin_pct: frameMarginPct,
     occlusion,
     quad_source: quadSource,
+    ...(outlineSides ? { outline_fit_residual_px: outlineSides } : {}),
   };
   const centering = measureCentering(warped);
   const precheck = measureFindingsPrecheck({
