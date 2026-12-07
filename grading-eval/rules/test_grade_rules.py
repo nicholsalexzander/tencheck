@@ -518,7 +518,7 @@ SLEEVE_COPY = "If the card is in a sleeve or holder, take it out. Otherwise, try
 
 
 class SleeveBand(unittest.TestCase):
-    """PR #27 round 5: the sleeve-band rule is a rules value, ON by default (Alex, 2026-12-06)."""
+    """PR #27 round 5-6: the sleeve-band rule is a rules value, ON by default (Alex, 2026-12-06)."""
 
     def _card_like(self):
         return [c for c in RULES["cv_prechecks"]["checks"] if c["id"] == "card_like"][0]
@@ -530,9 +530,11 @@ class SleeveBand(unittest.TestCase):
         self.assertEqual(g["status"], "assumption")
         self.assertIs(g["interpretation"], True)
         self.assertRegex(g["checked_date"], DATE)
-        self.assertEqual(g["checked_date"], "2026-12-06")
+        self.assertEqual(g["checked_date"], "2026-12-07")
         self.assertTrue(g["derivation"].strip())
-        self.assertIn("6 of 18", g["derivation"])
+        self.assertIn("6 of 9", g["derivation"])
+        self.assertIn("10 of 36", g["derivation"])
+        self.assertIn("1.03x", g["derivation"])
         self.assertEqual(
             sorted(g["threshold"]),
             ["band_trim", "luma_min", "scale_max", "scale_min", "side_spread_max", "tone_tolerance",
