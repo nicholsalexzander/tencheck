@@ -216,6 +216,7 @@ describe("card-stock background fallback (T206 / cream desk)", () => {
     expect(result.precheck?.card_like.outline_confident).not.toBe(true);
     expect(cardLikeFails(result.precheck!.card_like, CARD_LIKE)).toBe(true);
     expect(firstFailingReason(result.precheck, { cv_prechecks: cvPrechecks() })).toBe("precheck_card_not_found");
+    expect(result.precheck?.card_like.frame_margin_pct).toBeLessThan(1);
   });
 
   it("does not take the frame fallback on a busy/high-texture surround", () => {
@@ -321,7 +322,8 @@ describe("card-stock background fallback (T206 / cream desk)", () => {
     expect(result.precheck?.card_like.outline_confident).not.toBe(true);
     expect(result.precheck?.card_like.aspect_error_pct).toBeGreaterThan(22);
     expect(cardLikeFails(result.precheck!.card_like, CARD_LIKE)).toBe(true);
-    expect(firstFailingReason(result.precheck, { cv_prechecks: cvPrechecks() })).toBe("precheck_card_not_found");
+    expect(result.precheck?.card_like.frame_margin_pct).toBeGreaterThanOrEqual(2.7);
+    expect(firstFailingReason(result.precheck, { cv_prechecks: cvPrechecks() })).toBe("precheck_not_card_like");
   });
 
   it("does not rescue a 2.5x3.5 screenshot crop (fitted well over the cap)", () => {
@@ -358,6 +360,7 @@ describe("card-stock background fallback (T206 / cream desk)", () => {
     expect(result.precheck?.card_like.outline_confident).not.toBe(true);
     expect(result.precheck?.card_like.aspect_error_pct).toBeGreaterThan(22);
     expect(cardLikeFails(result.precheck!.card_like, CARD_LIKE)).toBe(true);
-    expect(firstFailingReason(result.precheck, { cv_prechecks: cvPrechecks() })).toBe("precheck_card_not_found");
+    expect(result.precheck?.card_like.frame_margin_pct).toBeGreaterThanOrEqual(2.7);
+    expect(firstFailingReason(result.precheck, { cv_prechecks: cvPrechecks() })).toBe("precheck_not_card_like");
   });
 });

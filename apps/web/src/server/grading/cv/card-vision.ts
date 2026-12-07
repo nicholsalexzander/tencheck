@@ -15,7 +15,9 @@ import {
   axisFromBorders,
   combinePrechecks,
   cvPrechecks,
+  CARD_LIKE_FRAME_TOUCH_PCT,
   firstFailingReason,
+  frameMarginPctFromQuad,
   glareOpeningRuleMm,
   ratioFromLargerPercent,
   retakeRule,
@@ -171,7 +173,7 @@ const LOCATED_AGREE_IOU = 0.9;
 /** A located quad replaces a whole-photo outline only when it is clearly smaller than the photo. */
 const FRAME_LOCATED_AREA_MAX = 0.8;
 /** A fitted outline this close to a photo edge is the photo edge, not a verified card edge. */
-const FRAME_TOUCH_MARGIN_PCT = 1;
+const FRAME_TOUCH_MARGIN_PCT = CARD_LIKE_FRAME_TOUCH_PCT;
 /** CV runs on at most this long edge; the warp samples the full-size upload. */
 export const WORK_LONG_PX = 1600;
 
@@ -1120,19 +1122,6 @@ export function chooseCardOutline(
   return { outline: fittedOutline, source: "fitted" };
 }
 
-/** Unused border around the chosen quad. Frame path is 0 (image rectangle). */
-function frameMarginPctFromQuad(quad: [Point, Point, Point, Point], w: number, h: number): number {
-  const xs = quad.map((p) => p.x);
-  const ys = quad.map((p) => p.y);
-  const marginPx = Math.min(
-    Math.min(...xs),
-    Math.min(...ys),
-    w - 1 - Math.max(...xs),
-    h - 1 - Math.max(...ys),
-  );
-  return (Math.max(0, marginPx) / Math.min(w, h)) * 100;
-}
-
 export function isGlarePixel(raster: Raster, x: number, y: number): boolean {
   const o = (y * raster.width + x) * 4;
   const r = raster.data[o] ?? 0;
@@ -1542,9 +1531,9 @@ function inspectCardImageUncached(buf: Buffer, face: "front" | "back"): CardVisi
   });
   // The precheck still answers "is this a card-shaped printed object?" from the best outline we
   // have. A non-confident outline never grades: ok:false below stops findings and the Gemini call.
-  // A photo whose outline is not confirmed retakes as precheck_card_not_found ("we couldn't find
-  // all four edges"), even when the fallback outline is not card-shaped, never as not_a_card.
+  // Edges wording (card_not_found) only when that outline also runs to the frame (margin < 1%).
   precheck.card_like.outline_confident = confident;
+  precheck.card_like.frame_margin_pct = frameMarginPct;
   if (sleeveBand) precheck.card_like.sleeve_band = true;
   const diagnostics = {
     image_w: source.width,

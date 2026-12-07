@@ -605,7 +605,7 @@
         "sleeve_reason_id": "precheck_sleeve_band",
         "sleeve_user_message": "If the card is in a sleeve or holder, take it out. Otherwise, try a darker background.",
         "sleeve_fail_if": "outline_confident is false AND sleeve_band is true: the sleeve-band rule (grade-rules.json `sleeve_band`, ON by default) found a uniform light band between the outline and a clean card-shaped quad inside it, which a sleeve, toploader or a very light flat border all look like. Reported like shape_reason_id (after every other check passes) but with sleeve_user_message, never as 'not a trading card' and never graded. A missing sleeve_band field counts as false.",
-        "shape_fail_if": "outline_confident is false: card-vision could not confirm a card outline with image edges on all four sides (or an edge runs on past the card's corners, e.g. the lip of a stand covering part of the card). The photo is retaken with shape_user_message, never reported as 'not a trading card' and never graded, because every measurement would come from a wrong outline. A missing outline_confident field counts as true so stored findings and goldens are unchanged. An unconfirmed outline (quad_source fitted and outline_confident false, including a fallback outline that runs to the frame edge) wins over reason_id (not card-like), even when aspect or print would also fail. If screen_moire or holder_plastic fails, that check's reason is returned. Only a photo that passes those later checks gets shape_reason_id (or sleeve_reason_id).",
+        "shape_fail_if": "outline_confident is false: card-vision could not confirm a card outline with image edges on all four sides (or an edge runs on past the card's corners, e.g. the lip of a stand covering part of the card). The photo is retaken with shape_user_message, never reported as 'not a trading card' and never graded, because every measurement would come from a wrong outline. A missing outline_confident field counts as true so stored findings and goldens are unchanged. An unconfirmed outline wins over reason_id (not card-like) only when it also touches the frame (frame_margin_pct < 1, including a fallback outline that runs to the image edge). A non-card or monitor with unused border of 1% or more keeps reason_id. If screen_moire or holder_plastic fails, that check's reason is returned. Only a photo that passes those later checks gets shape_reason_id (or sleeve_reason_id).",
         "overlap": "The card size 63.5 x 88.9 mm is shared with retake_rules.aspect. The tight photo-quality thresholds retake_rules.aspect (1.5% after the fitted quad) and retake_rules.quad (residual 2.0 px or not detected) are NOT reused as card_like fail limits, so they do not conflict or steal each other's reason codes. card_like only asks 'is this roughly a printed card-shaped object?': it requires quad_detected and allows 20% aspect error so slight perspective still passes. A 16:9 frame (short/long = 0.5625) is just outside 20% (0.571). Framing and occlusion stay photo-quality retakes and are not part of card_like. PR #15 card-vision.ts already reads those tight limits via retakeNum(); leave them there for the later photo-quality pass, and compute card_like from this section.",
         "status": "assumption",
         "interpretation": true,
@@ -693,7 +693,8 @@
           "aspect_error_pct",
           "print_energy",
           "colorfulness",
-          "outline_confident"
+          "outline_confident",
+          "frame_margin_pct"
         ],
         "screen_moire": [
           "grid_score"

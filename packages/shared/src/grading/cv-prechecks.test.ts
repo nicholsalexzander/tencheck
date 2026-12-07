@@ -3,9 +3,11 @@ import {
   CV_PRECHECK_MUST_NOT_REJECT,
   CV_PRECHECK_REASON_IDS,
   PASSING_PRECHECK,
+  CARD_LIKE_FRAME_TOUCH_PCT,
   combinePrechecks,
   cvPrecheckUserMessage,
   firstFailingReason,
+  frameMarginPctFromQuad,
   parseCvPrechecks,
 } from "./cv-prechecks";
 import { GRADE_RULES, cvPrechecks, enclosedVetoFloorEnabled, retakeUserMessage } from "./grade-rules";
@@ -19,7 +21,14 @@ describe("cv_prechecks from grade-rules.json", () => {
     expect(cfg.normalization.luma_weights).toEqual([0.299, 0.587, 0.114]);
     expect(cfg.normalization.card_mm).toEqual({ width: 63.5, height: 88.9 });
     expect(cfg.input.path).toBe("findings.precheck");
-    expect(cfg.input.fields?.card_like).toEqual(["quad_detected", "aspect_error_pct", "print_energy", "colorfulness", "outline_confident"]);
+    expect(cfg.input.fields?.card_like).toEqual([
+      "quad_detected",
+      "aspect_error_pct",
+      "print_energy",
+      "colorfulness",
+      "outline_confident",
+      "frame_margin_pct",
+    ]);
     expect(cfg.missing_block.reason_id).toBe("precheck_missing");
     expect(cfg.missing_block.user_message).toBeTruthy();
     expect(cfg.policy.toLowerCase()).toMatch(/false reject of a real card is worse/);
@@ -154,10 +163,20 @@ describe("cv_prechecks from grade-rules.json", () => {
   it("reports an unconfirmed outline only after the other checks (exact reasons)", () => {
     const rules = { cv_prechecks: cvPrechecks() };
     const unsure = { ...PASSING_PRECHECK.card_like, outline_confident: false };
-    // Unconfirmed outline that is also not card-shaped: card_not_found wins over not_card_like.
-    expect(firstFailingReason({ ...PASSING_PRECHECK, card_like: { ...unsure, aspect_error_pct: 30 } }, rules)).toBe(
-      "precheck_card_not_found",
-    );
+    // Unconfirmed + not card-shaped, but not on the frame: keep not_card_like.
+    expect(
+      firstFailingReason(
+        { ...PASSING_PRECHECK, card_like: { ...unsure, aspect_error_pct: 30, frame_margin_pct: 2.7 } },
+        rules,
+      ),
+    ).toBe("precheck_not_card_like");
+    // Frame-touching unconfirmed outline that is also not card-shaped: edges wording.
+    expect(
+      firstFailingReason(
+        { ...PASSING_PRECHECK, card_like: { ...unsure, aspect_error_pct: 30, frame_margin_pct: 0.24 } },
+        rules,
+      ),
+    ).toBe("precheck_card_not_found");
     // A screen with an unconfirmed outline is still a screen.
     expect(
       firstFailingReason({ ...PASSING_PRECHECK, card_like: unsure, screen_moire: { grid_score: 0.5 } }, rules),
@@ -169,7 +188,7 @@ describe("cv_prechecks from grade-rules.json", () => {
     expect(retakeUserMessage(["precheck_card_not_found"])).toMatch(/keep the whole card in the frame with a little space around all four edges\.$/);
   });
 
-  it("fitted unconfirmed fallback (Scan A: 1105x2400, aspect 41.87%) is card_not_found, not not_card_like", () => {
+  it("fitted unconfirmed fallback that touches the frame (Scan A: 0.24%) is card_not_found", () => {
     const rules = { cv_prechecks: cvPrechecks() };
     const scanA = {
       ...PASSING_PRECHECK,
@@ -179,7 +198,7 @@ describe("cv_prechecks from grade-rules.json", () => {
         aspect_error_pct: 41.87,
         quad_source: "fitted" as const,
         outline_confident: false,
-        // Scan A photo was 1105×2400 with frame_margin 0.24%; those do not change the reason.
+        frame_margin_pct: 0.24,
       },
     };
     expect(firstFailingReason(scanA, rules)).toBe("precheck_card_not_found");
@@ -195,6 +214,50 @@ describe("cv_prechecks from grade-rules.json", () => {
     expect(
       firstFailingReason({ ...PASSING_PRECHECK, card_like: { ...PASSING_PRECHECK.card_like, aspect_error_pct: 41.87 } }, rules),
     ).toBe("precheck_not_card_like");
+  });
+
+  it("a non-card or monitor with unused margin of 2.7% or more stays not_card_like", () => {
+    const rules = { cv_prechecks: cvPrechecks() };
+    const monitor = {
+      ...PASSING_PRECHECK,
+      card_like: {
+        ...PASSING_PRECHECK.card_like,
+        quad_detected: true,
+        aspect_error_pct: 41.87,
+        quad_source: "fitted" as const,
+        outline_confident: false,
+        frame_margin_pct: 2.7,
+      },
+    };
+    expect(firstFailingReason(monitor, rules)).toBe("precheck_not_card_like");
+    expect(retakeUserMessage(["precheck_not_card_like"])).toMatch(/doesn't look like a trading card/);
+    expect(
+      firstFailingReason(
+        { ...monitor, card_like: { ...monitor.card_like, frame_margin_pct: 16 } },
+        rules,
+      ),
+    ).toBe("precheck_not_card_like");
+  });
+
+  it("frame_margin_pct is the unused border around the quad as a percent of the short side", () => {
+    expect(CARD_LIKE_FRAME_TOUCH_PCT).toBe(1);
+    expect(frameMarginPctFromQuad([{ x: 0, y: 0 }, { x: 1104, y: 0 }, { x: 1104, y: 2399 }, { x: 0, y: 2399 }], 1105, 2400)).toBe(0);
+    const inset = 0.0024 * 1105;
+    expect(
+      frameMarginPctFromQuad(
+        [
+          { x: inset, y: inset },
+          { x: 1104 - inset, y: inset },
+          { x: 1104 - inset, y: 2399 - inset },
+          { x: inset, y: 2399 - inset },
+        ],
+        1105,
+        2400,
+      ),
+    ).toBeCloseTo(0.24, 2);
+    const a = { ...PASSING_PRECHECK, card_like: { ...PASSING_PRECHECK.card_like, frame_margin_pct: 0.24 } };
+    const b = { ...PASSING_PRECHECK, card_like: { ...PASSING_PRECHECK.card_like, frame_margin_pct: 8 } };
+    expect(combinePrechecks([a, b]).card_like.frame_margin_pct).toBe(0.24);
   });
 
   it("combines outline_confident conservatively and reports a located source", () => {

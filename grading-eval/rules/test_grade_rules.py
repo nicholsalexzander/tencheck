@@ -552,12 +552,15 @@ class SleeveBand(unittest.TestCase):
         f["precheck"]["card_like"]["sleeve_band"] = True
         self.assertEqual(first_failing_reason(f["precheck"], RULES), "precheck_sleeve_band")
         self._assert_only_reason(f, "precheck_sleeve_band")
-        # A screen keeps its own reason; an unconfirmed outline wins over not_card_like.
+        # A screen keeps its own reason.
         f2 = copy.deepcopy(f)
         f2["precheck"]["screen_moire"]["grid_score"] = 0.5
         self.assertEqual(first_failing_reason(f2["precheck"], RULES), "precheck_screen")
         f3 = copy.deepcopy(f)
         f3["precheck"]["card_like"]["aspect_error_pct"] = 30.0
+        # Not on the frame: measure fails first (not_card_like). Frame-touching: sleeve still wins.
+        self.assertEqual(first_failing_reason(f3["precheck"], RULES), "precheck_not_card_like")
+        f3["precheck"]["card_like"]["frame_margin_pct"] = 0.24
         self.assertEqual(first_failing_reason(f3["precheck"], RULES), "precheck_sleeve_band")
 
     def test_band_flag_without_unconfirmed_outline_changes_nothing(self):
@@ -696,11 +699,18 @@ class CvPrecheck(unittest.TestCase):
         self._assert_only(f, "precheck_card_not_found")
 
     def test_unconfirmed_outline_is_reported_after_the_other_checks(self):
-        # Unconfirmed outline AND not card-shaped: card_not_found wins over not_card_like.
+        # Unconfirmed + not card-shaped, inset 2.7%: keep not_card_like.
         f = clean()
         f["precheck"]["card_like"] = {
             "quad_detected": True, "aspect_error_pct": 30.0, "print_energy": 9.0, "colorfulness": 20.0,
-            "outline_confident": False,
+            "outline_confident": False, "frame_margin_pct": 2.7,
+        }
+        self.assertEqual(first_failing_reason(f["precheck"], RULES), "precheck_not_card_like")
+        # Frame-touching unconfirmed outline that is also not card-shaped: edges wording.
+        f = clean()
+        f["precheck"]["card_like"] = {
+            "quad_detected": True, "aspect_error_pct": 30.0, "print_energy": 9.0, "colorfulness": 20.0,
+            "outline_confident": False, "frame_margin_pct": 0.24,
         }
         self.assertEqual(first_failing_reason(f["precheck"], RULES), "precheck_card_not_found")
         # Unconfirmed outline on a screen: the screen reason wins.
@@ -728,7 +738,7 @@ class CvPrecheck(unittest.TestCase):
         f = clean()
         f["precheck"]["card_like"] = {
             "quad_detected": True, "aspect_error_pct": 41.87, "print_energy": 15.0, "colorfulness": 25.0,
-            "quad_source": "fitted", "outline_confident": False,
+            "quad_source": "fitted", "outline_confident": False, "frame_margin_pct": 0.24,
         }
         self.assertEqual(first_failing_reason(f["precheck"], RULES), "precheck_card_not_found")
         self._assert_only(f, "precheck_card_not_found")
@@ -739,6 +749,14 @@ class CvPrecheck(unittest.TestCase):
         missing = clean()
         missing["precheck"]["card_like"]["aspect_error_pct"] = 41.87
         self.assertEqual(first_failing_reason(missing["precheck"], RULES), "precheck_not_card_like")
+        # Non-card / monitor with unused margin of 2.7% or more stays not_card_like.
+        inset = clean()
+        inset["precheck"]["card_like"] = {
+            "quad_detected": True, "aspect_error_pct": 41.87, "print_energy": 15.0, "colorfulness": 25.0,
+            "quad_source": "fitted", "outline_confident": False, "frame_margin_pct": 2.7,
+        }
+        self.assertEqual(first_failing_reason(inset["precheck"], RULES), "precheck_not_card_like")
+        self._assert_only(inset, "precheck_not_card_like")
 
     def test_cheap_cv_skip_reasons_match_engine_photo_quality(self):
         f = clean()

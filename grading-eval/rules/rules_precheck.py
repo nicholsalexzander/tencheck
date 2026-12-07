@@ -98,10 +98,11 @@ CARD_LIKE = {
         "part of the card). The photo is retaken with shape_user_message, never reported as 'not a "
         "trading card' and never graded, because every measurement would come from a wrong outline. "
         "A missing outline_confident field counts as true so stored findings and goldens are unchanged. "
-        "An unconfirmed outline (quad_source fitted and outline_confident false, including a fallback "
-        "outline that runs to the frame edge) wins over reason_id (not card-like), even when aspect or "
-        "print would also fail. If screen_moire or holder_plastic fails, that check's reason is "
-        "returned. Only a photo that passes those later checks gets shape_reason_id (or sleeve_reason_id)."
+        "An unconfirmed outline wins over reason_id (not card-like) only when it also touches the frame "
+        "(frame_margin_pct < 1, including a fallback outline that runs to the image edge). A non-card "
+        "or monitor with unused border of 1% or more keeps reason_id. If screen_moire or holder_plastic "
+        "fails, that check's reason is returned. Only a photo that passes those later checks gets "
+        "shape_reason_id (or sleeve_reason_id)."
     ),
     "overlap": (
         "The card size 63.5 x 88.9 mm is shared with retake_rules.aspect. The tight photo-quality "
@@ -343,7 +344,14 @@ CV_PRECHECKS = {
         "producer": "opencv / card-vision only; the language model never fills this block",
         "required_for_grade": True,
         "fields": {
-            "card_like": ["quad_detected", "aspect_error_pct", "print_energy", "colorfulness", "outline_confident"],
+            "card_like": [
+                "quad_detected",
+                "aspect_error_pct",
+                "print_energy",
+                "colorfulness",
+                "outline_confident",
+                "frame_margin_pct",
+            ],
             "screen_moire": ["grid_score"],
             "holder_plastic": [
                 "rigid_outer_edge",
@@ -383,6 +391,28 @@ def _checks_by_id(section):
 def card_like_shape_failed(m):
     """outline_confident is optional; only an explicit False is a shape failure."""
     return m.get("outline_confident") is False
+
+
+# Same cutoff as card-vision FRAME_TOUCH_MARGIN_PCT / cv-prechecks CARD_LIKE_FRAME_TOUCH_PCT.
+CARD_LIKE_FRAME_TOUCH_PCT = 1
+
+
+def frame_margin_pct_from_quad(quad, image_w, image_h):
+    """Min unused border around a quad, as a percent of min(image_w, image_h)."""
+    if not quad or image_w <= 0 or image_h <= 0:
+        return 0.0
+    xs = [p[0] if isinstance(p, (list, tuple)) else p["x"] for p in quad]
+    ys = [p[1] if isinstance(p, (list, tuple)) else p["y"] for p in quad]
+    margin_px = min(min(xs), min(ys), image_w - 1 - max(xs), image_h - 1 - max(ys))
+    return max(0.0, margin_px) / min(image_w, image_h) * 100.0
+
+
+def card_like_touches_frame(m):
+    """True when the measured outline runs to the photo edge (margin < 1%). Missing field is false."""
+    v = m.get("frame_margin_pct")
+    if not isinstance(v, (int, float)):
+        return False
+    return v < CARD_LIKE_FRAME_TOUCH_PCT
 
 
 def card_like_sleeve_band(m):
@@ -461,10 +491,11 @@ def first_failing_reason(precheck, rules):
         return section["missing_block"]["reason_id"]
     cmap = _checks_by_id(section)
     order = section.get("order") or [c["id"] for c in section["checks"]]
-    # An unconfirmed outline is "couldn't find the card edges" (shape_reason_id). A screen or a
-    # card in a holder still keeps its own reason. When the outline is not confident (including a
-    # fitted fallback that runs to the frame edge), shape_reason_id wins over not_card_like even
-    # if aspect/print would also fail — the measurements came from the wrong outline.
+    # An unconfirmed outline that runs to the frame edge (frame_margin_pct < 1) is
+    # "couldn't find the card edges" (shape_reason_id), even when aspect/print would
+    # also fail. A non-card or monitor with space around the outline keeps not_card_like
+    # (measure fails first). A screen or a card in a holder still keeps its own reason
+    # after card_like. Missing outline_confident or frame_margin_pct keeps stored goldens.
     deferred = None
     for cid in order:
         check = cmap[cid]
@@ -472,15 +503,28 @@ def first_failing_reason(precheck, rules):
         if not isinstance(block, dict):
             return check["reason_id"]
         if cid == "card_like":
-            if card_like_shape_failed(block):
+            shape_failed = card_like_shape_failed(block)
+
+            def defer_shape():
+                nonlocal deferred
                 if not check.get("shape_reason_id"):
                     return check["reason_id"]
                 deferred = check["shape_reason_id"]
                 if card_like_sleeve_band(block) and check.get("sleeve_reason_id"):
                     deferred = check["sleeve_reason_id"]
+                return None
+
+            if shape_failed and card_like_touches_frame(block):
+                early = defer_shape()
+                if early:
+                    return early
                 continue
             if card_like_measure_fails(block, check):
                 return check["reason_id"]
+            if shape_failed:
+                early = defer_shape()
+                if early:
+                    return early
             continue
         if _TESTERS[cid](block, check):
             return check["reason_id"]
