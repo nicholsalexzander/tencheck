@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_GEMINI_FALLBACK_MODEL, DEFAULT_GEMINI_MODEL, GEMINI_ATTEMPT_TIMEOUT_MS } from "@tencheck/shared";
-import { geminiUpstreamFrom, requestGeminiFindings } from "./grading/gemini";
+import { estimateGeminiCostUsd, geminiUpstreamFrom, requestGeminiFindings } from "./grading/gemini";
 import {
   appVersionFrom,
   GEMINI_LOG_MESSAGE_MAX,
@@ -511,8 +511,15 @@ describe("gemini usageMetadata on scans log", () => {
       model: DEFAULT_GEMINI_MODEL,
       status: 200,
       outcome: "ok",
-      usage: EXAMPLE_USAGE,
+      usage: {
+        ...EXAMPLE_USAGE,
+        cost_usd: estimateGeminiCostUsd(1842, 256, 128),
+      },
     });
+    expect(attempts[0]?.usage?.promptTokenCount).toBe(1842);
+    expect(attempts[0]?.usage?.candidatesTokenCount).toBe(256);
+    expect(attempts[0]?.usage?.thoughtsTokenCount).toBe(128);
+    expect(attempts[0]?.usage?.cost_usd).toBe(estimateGeminiCostUsd(1842, 256, 128));
     expect(typeof attempts[0]?.latency_ms).toBe("number");
     expectPrivateScanLog(line);
   });

@@ -13,7 +13,12 @@ import {
   type GradeFindings,
   type SurfaceItem,
 } from "@tencheck/shared";
-import { geminiUsageFromResponse, recordGeminiAttempt, sanitizeGeminiLogText } from "../scan-request-log";
+import {
+  geminiUsageFromResponse,
+  recordGeminiAttempt,
+  sanitizeGeminiLogText,
+  type GeminiUsageLog,
+} from "../scan-request-log";
 import { GradingBusyError, GradingUnavailableError, type GeminiUpstreamInfo } from "./provider";
 import { z } from "zod";
 import type { RegionCrop } from "./cv/card-vision";
@@ -504,7 +509,7 @@ function rememberGeminiCall(
     latencyMs: extra?.latencyMs,
     quotaMetric,
     retryDelayMs,
-    usage: geminiUsageFromResponse(json),
+    usage: geminiUsageLogWithCost(geminiUsageFromResponse(json)),
   });
   return {
     ...upstream,
@@ -581,13 +586,14 @@ async function withAttemptTimeout<T>(promise: Promise<T>, timeoutMs: number): Pr
 function extractText(payload: unknown): { text: string; prompt: number; completion: number } {
   const p = payload as {
     candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
   };
   const text = p.candidates?.[0]?.content?.parts?.map((part) => part.text ?? "").join("") ?? "";
+  const usage = geminiUsageTokensFromJson(payload);
   return {
     text,
-    prompt: p.usageMetadata?.promptTokenCount ?? 0,
-    completion: p.usageMetadata?.candidatesTokenCount ?? 0,
+    prompt: usage.promptTokens,
+    // Google bills thinking tokens as output. Missing thoughts count as 0.
+    completion: geminiBilledOutputTokens(usage.candidatesTokens, usage.thoughtsTokens),
   };
 }
 
@@ -821,7 +827,23 @@ export async function requestGeminiFindings(input: {
   const attemptTimeoutMs = input.attemptTimeoutMs ?? resolveGeminiAttemptTimeoutMs();
   const clock = input.clock ?? defaultRetryClock;
   const startedAt = input.startedAt ?? clock.now();
-  const transport = input.transport ?? defaultGeminiTransport;
+  const usageTotals = { promptTokens: 0, completionTokens: 0 };
+  const innerTransport = input.transport ?? defaultGeminiTransport;
+  const transport: GeminiTransport = async (body, model, key, opts) => {
+    const result = await innerTransport(body, model, key, opts);
+    const usage = geminiUsageTokensFromJson(result.json);
+    usageTotals.promptTokens += usage.promptTokens;
+    usageTotals.completionTokens += geminiBilledOutputTokens(
+      usage.candidatesTokens,
+      usage.thoughtsTokens,
+    );
+    return result;
+  };
+  const withUsageTotals = (result: GeminiCallResult): GeminiCallResult => ({
+    ...result,
+    promptTokens: usageTotals.promptTokens,
+    completionTokens: usageTotals.completionTokens,
+  });
   const { cropIds, body } = geminiFindingsBody(input.cardName, input.crops);
 
   const remaining = () => budgetMs - (clock.now() - startedAt);
@@ -888,7 +910,7 @@ export async function requestGeminiFindings(input: {
   };
 
   try {
-    return await runWithRetries(model, maxRetries);
+    return withUsageTotals(await runWithRetries(model, maxRetries));
   } catch (err) {
     if (isGeminiAbortError(err)) {
       throw new GradingBusyError(503, FRIENDLY_GRADING_BUSY, { model, timedOut: true });
@@ -905,7 +927,7 @@ export async function requestGeminiFindings(input: {
     const fallback = await runAttempt(fallbackModel, 0, fallbackTimeoutMs);
     const unavailable = unavailableFromFallback(fallback);
     if (unavailable) throw unavailable;
-    return fallback;
+    return withUsageTotals(fallback);
   }
 }
 
@@ -1051,10 +1073,74 @@ export function geminiFlagConfidences(gemini: GeminiFindingsResponse): number[] 
   ];
 }
 
+/**
+ * Standard paid-tier rates for Gemini 3.8 Flash and 3.6 Flash
+ * (https://ai.google.dev/gemini-api/docs/pricing). Both models are $0.75/1M
+ * input and $3.75/1M output through 2026-12-31. Output includes thinking
+ * tokens. Cached-token discounts are not modelled.
+ */
 export const GEMINI_INPUT_USD_PER_TOKEN = 0.75 / 1_000_000;
 export const GEMINI_OUTPUT_USD_PER_TOKEN = 3.75 / 1_000_000;
 
-export function estimateGeminiCostUsd(promptTokens: number, completionTokens: number): number {
-  const usd = promptTokens * GEMINI_INPUT_USD_PER_TOKEN + completionTokens * GEMINI_OUTPUT_USD_PER_TOKEN;
+function finiteUsageCount(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
+/** Token counts copied from Gemini `usageMetadata`. Missing fields are 0. */
+export function geminiUsageTokensFromJson(json: unknown): {
+  promptTokens: number;
+  candidatesTokens: number;
+  thoughtsTokens: number;
+} {
+  if (!json || typeof json !== "object") {
+    return { promptTokens: 0, candidatesTokens: 0, thoughtsTokens: 0 };
+  }
+  const meta = (json as { usageMetadata?: unknown }).usageMetadata;
+  if (!meta || typeof meta !== "object") {
+    return { promptTokens: 0, candidatesTokens: 0, thoughtsTokens: 0 };
+  }
+  const rec = meta as {
+    promptTokenCount?: unknown;
+    candidatesTokenCount?: unknown;
+    thoughtsTokenCount?: unknown;
+  };
+  return {
+    promptTokens: finiteUsageCount(rec.promptTokenCount),
+    candidatesTokens: finiteUsageCount(rec.candidatesTokenCount),
+    thoughtsTokens: finiteUsageCount(rec.thoughtsTokenCount),
+  };
+}
+
+/** Output tokens Google bills: candidates + thinking. Missing thoughts → 0. */
+export function geminiBilledOutputTokens(candidatesTokens: number, thoughtsTokens = 0): number {
+  return candidatesTokens + thoughtsTokens;
+}
+
+/**
+ * USD for prompt input + billed output. Pass candidates and thoughts
+ * separately, or pass already-billed output as `candidatesTokens` with
+ * `thoughtsTokens` omitted (0).
+ */
+export function estimateGeminiCostUsd(
+  promptTokens: number,
+  candidatesTokens: number,
+  thoughtsTokens = 0,
+): number {
+  const usd =
+    promptTokens * GEMINI_INPUT_USD_PER_TOKEN +
+    geminiBilledOutputTokens(candidatesTokens, thoughtsTokens) * GEMINI_OUTPUT_USD_PER_TOKEN;
   return Math.round(usd * 1e6) / 1e6;
+}
+
+/** Stamp `cost_usd` onto a scans-log usage object. Null usage stays null. */
+export function geminiUsageLogWithCost(usage: GeminiUsageLog | null): GeminiUsageLog | null {
+  if (!usage) return null;
+  return {
+    ...usage,
+    cost_usd: estimateGeminiCostUsd(
+      usage.promptTokenCount ?? 0,
+      usage.candidatesTokenCount ?? 0,
+      usage.thoughtsTokenCount ?? 0,
+    ),
+  };
 }
