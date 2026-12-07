@@ -43,6 +43,7 @@ import { lookupReplicatedScan, replicateScan } from "./scan-store";
 import { recordEvent, recordSandboxPurchase, recordScanCompleted } from "./events";
 import { getGradingProvider, type GradingProvider } from "./grading/index";
 import { newId, nowIso } from "./ids";
+import { recordScanId } from "./scan-request-log";
 import { getPaymentsProvider, type PlanId } from "./payments/index";
 import { receipts, scans, users } from "./schema";
 import { renderShareCardPng } from "./share-card";
@@ -258,6 +259,7 @@ export async function startScanJob(
   const resolved = resolveScanGrader(parsed, user);
   const entitlement = await entitlementFor(handles, user.id, user.plan, user.planExpiresAt);
   const scanId = newId();
+  recordScanId(scanId);
   await recordEvent(handles.db, {
     event_name: "scan_started",
     user_id: user.id,
@@ -304,6 +306,7 @@ export async function createScan(
   const grader = scanGrader.grader;
   const entitlement = await entitlementFor(handles, user.id, user.plan, user.planExpiresAt);
   if (!entitlement.canScan) {
+    recordScanId(input.scanId);
     await recordEvent(handles.db, {
       event_name: "paywall_viewed",
       user_id: user.id,
@@ -315,6 +318,7 @@ export async function createScan(
 
   const requested = input.cardId ? getSampleCard(input.cardId) : undefined;
   const scanId = input.scanId ?? newId();
+  recordScanId(scanId);
   const identity = gradingCardInput(requested);
   const graded = await provider.grade({
     front: input.front,

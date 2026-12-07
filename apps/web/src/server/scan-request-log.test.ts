@@ -4,12 +4,15 @@ import { geminiUpstreamFrom, requestGeminiFindings } from "./grading/gemini";
 import {
   appVersionFrom,
   GEMINI_LOG_MESSAGE_MAX,
+  GEMINI_RPC_STATUS_MAX,
   geminiUsageFromResponse,
   logScanRequest,
   recordPrecheckLog,
+  recordScanId,
   type PrecheckScanLog,
   requestIdFrom,
   sanitizeGeminiLogText,
+  sanitizeGeminiRpcStatus,
   scanRequestLogLine,
   withScanLogContext,
   type GeminiUsageLog,
@@ -33,6 +36,15 @@ describe("scan request log", () => {
       app_version: "8",
     });
     expect(line).not.toMatch(/image|key|token|device/i);
+
+    const withScan = scanRequestLogLine({
+      requestId: "iad1::abc",
+      status: 200,
+      durationMs: 812,
+      appVersion: "8",
+      scanId: "scan-uuid-example",
+    });
+    expect(JSON.parse(withScan).scan_id).toBe("scan-uuid-example");
   });
 
   it("reads x-vercel-id and x-app-version", () => {
@@ -81,9 +93,13 @@ describe("scan request log", () => {
       gemini_status?: number;
       gemini_error?: string;
       gemini_message?: string;
+      primary_upstream_status?: { status?: number; error?: string };
+      gemini_attempt_log?: Array<{ status?: number; error?: string }>;
     };
     expect(logged.gemini_status).toBe(503);
     expect(logged.gemini_error).toBe("UNAVAILABLE");
+    expect(logged.primary_upstream_status).toEqual({ status: 503, error: "UNAVAILABLE" });
+    expect(logged.gemini_attempt_log?.[0]).toMatchObject({ status: 503, error: "UNAVAILABLE" });
     expect(logged.gemini_message).toMatch(/overloaded/i);
     expect(logged.gemini_message?.length).toBeLessThanOrEqual(GEMINI_LOG_MESSAGE_MAX);
     expect(line).not.toContain(FAKE_GEMINI_KEY);
@@ -146,6 +162,9 @@ describe("scan request log", () => {
     expect(parsed.upstreamStatus).toBe(503);
     expect(parsed.upstreamError).toBe("UNAVAILABLE");
     expect(parsed.upstreamMessage).not.toContain(FAKE_GEMINI_KEY);
+    expect(sanitizeGeminiRpcStatus("UNAVAILABLE")).toBe("UNAVAILABLE");
+    expect(sanitizeGeminiRpcStatus(`UNAVAILABLE ?key=${FAKE_GEMINI_KEY}`)).not.toContain(FAKE_GEMINI_KEY);
+    expect(sanitizeGeminiRpcStatus("RESOURCE_EXHAUSTED")?.length).toBeLessThanOrEqual(GEMINI_RPC_STATUS_MAX);
   });
 
   it("logs attempt count, per-attempt model and status, and the model used", async () => {
@@ -215,7 +234,7 @@ describe("scan request log", () => {
         const result = await assertion;
         expect(result.ok).toBe(true);
         expect(result.model).toBe("gemini-3.6-flash");
-        expect(n).toBeGreaterThan(1);
+        expect(n).toBe(2);
         logScanRequest(request, 200, Date.now() - 40);
       });
     } finally {
@@ -226,15 +245,18 @@ describe("scan request log", () => {
       gemini_status?: number;
       gemini_model?: string;
       gemini_attempts?: number;
-      gemini_attempt_log?: Array<{ model: string; status?: number }>;
+      primary_upstream_status?: { status?: number; error?: string };
+      gemini_attempt_log?: Array<{ model: string; status?: number; error?: string }>;
     };
     expect(logged.gemini_model).toBe("gemini-3.6-flash");
     expect(logged.gemini_status).toBe(200);
     expect(logged.gemini_attempts).toBe(logged.gemini_attempt_log?.length);
-    expect(logged.gemini_attempts).toBeGreaterThanOrEqual(2);
+    expect(logged.gemini_attempts).toBe(2);
+    expect(logged.primary_upstream_status).toEqual({ status: 503, error: "UNAVAILABLE" });
     expect(logged.gemini_attempt_log?.[0]).toMatchObject({
       model: "gemini-3.8-flash",
       status: 503,
+      error: "UNAVAILABLE",
       outcome: "busy",
     });
     expect(logged.gemini_attempt_log?.at(-1)).toMatchObject({
@@ -242,8 +264,86 @@ describe("scan request log", () => {
       status: 200,
       outcome: "ok",
     });
+    expect(logged.gemini_attempt_log?.at(-1)?.error).toBeUndefined();
     expect(line).not.toContain(FAKE_GEMINI_KEY);
     expect(line).not.toMatch(/inlineData|image\/png/i);
+    info.mockRestore();
+  });
+
+  it("logs scan_id, primary_upstream_status, and RPC strings, never secrets or prompt text", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const request = new Request("http://localhost/api/scans", {
+      headers: { "x-app-version": "12" },
+    });
+    const SCAN_ID = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    try {
+      await withScanLogContext(async () => {
+        recordScanId(SCAN_ID);
+        const pending = requestGeminiFindings({
+          crops: [{ id: "front_tl", png: SECRET_PNG, width: 1, height: 1 }],
+          cardName: SECRET_CARD,
+          key: FAKE_GEMINI_KEY,
+          model: DEFAULT_GEMINI_MODEL,
+          fallbackModel: DEFAULT_GEMINI_FALLBACK_MODEL,
+          transport: async (_body, model) => {
+            if (model === DEFAULT_GEMINI_MODEL) {
+              return {
+                ok: false,
+                status: 503,
+                json: {
+                  error: {
+                    code: 503,
+                    message: `The model is overloaded. ?key=${FAKE_GEMINI_KEY}`,
+                    status: "UNAVAILABLE",
+                  },
+                },
+              };
+            }
+            return { ok: true, status: 200, json: okGeminiJson(EXAMPLE_USAGE) };
+          },
+        });
+        await vi.advanceTimersByTimeAsync(50);
+        const result = await pending;
+        expect(result.ok).toBe(true);
+        logScanRequest(request, 200, 0);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    const line = String(info.mock.calls[0]?.[0]);
+    const logged = JSON.parse(line) as {
+      event?: string;
+      scan_id?: string;
+      primary_upstream_status?: { status?: number; error?: string };
+      gemini_attempt_log?: Array<{
+        model: string;
+        status?: number;
+        error?: string;
+        outcome?: string;
+        usage: GeminiUsageLog | null;
+      }>;
+    };
+    expect(logged.event).toBe("scans");
+    expect(logged.scan_id).toBe(SCAN_ID);
+    expect(logged.primary_upstream_status).toEqual({ status: 503, error: "UNAVAILABLE" });
+    expect(logged.gemini_attempt_log).toHaveLength(2);
+    expect(logged.gemini_attempt_log?.[0]).toMatchObject({
+      model: DEFAULT_GEMINI_MODEL,
+      status: 503,
+      error: "UNAVAILABLE",
+      outcome: "busy",
+      usage: null,
+    });
+    expect(logged.gemini_attempt_log?.[1]).toMatchObject({
+      model: DEFAULT_GEMINI_FALLBACK_MODEL,
+      status: 200,
+      outcome: "ok",
+      usage: EXAMPLE_USAGE,
+    });
+    expectPrivateScanLog(line);
+    expect(line).not.toMatch(/GEMINI_API_KEY|user_id|email|@|x-goog-api-key/i);
     info.mockRestore();
   });
 });
@@ -528,7 +628,7 @@ describe("gemini usageMetadata on scans log", () => {
           cardName: SECRET_CARD,
           key: FAKE_GEMINI_KEY,
           model: DEFAULT_GEMINI_MODEL,
-          fallbackModel: DEFAULT_GEMINI_FALLBACK_MODEL,
+          fallbackModel: null,
           transport: async (_body, model) => {
             n += 1;
             if (n === 1) {
@@ -565,6 +665,7 @@ describe("gemini usageMetadata on scans log", () => {
     expect(logged.gemini_attempt_log?.[0]).toMatchObject({
       model: DEFAULT_GEMINI_MODEL,
       status: 503,
+      error: "UNAVAILABLE",
       outcome: "busy",
       usage: null,
     });
