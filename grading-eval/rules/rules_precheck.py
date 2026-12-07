@@ -5,6 +5,7 @@ any Gemini call. Thresholds are labeled, uncalibrated TenCheck assumptions.
 A false reject of a real card is worse than a missed non-card, because Gemini's
 is_trading_card gate still backs this up. Calibrate on labeled photos.
 """
+import math
 from rules_common import TENCHECK, prov
 
 D_PRE = "2026-12-02"
@@ -97,9 +98,10 @@ CARD_LIKE = {
         "part of the card). The photo is retaken with shape_user_message, never reported as 'not a "
         "trading card' and never graded, because every measurement would come from a wrong outline. "
         "A missing outline_confident field counts as true so stored findings and goldens are unchanged. "
-        "Checked last (2026-12-05): if card_like also fails on quad_detected, aspect or print, the reason "
-        "is reason_id (not card-like); if screen_moire or holder_plastic fails, that check's reason is "
-        "returned. Only a photo that passes everything else gets shape_reason_id."
+        "An unconfirmed outline (quad_source fitted and outline_confident false, including a fallback "
+        "outline that runs to the frame edge) wins over reason_id (not card-like), even when aspect or "
+        "print would also fail. If screen_moire or holder_plastic fails, that check's reason is "
+        "returned. Only a photo that passes those later checks gets shape_reason_id (or sleeve_reason_id)."
     ),
     "overlap": (
         "The card size 63.5 x 88.9 mm is shared with retake_rules.aspect. The tight photo-quality "
@@ -430,6 +432,28 @@ _TESTERS = {
 }
 
 
+CHEAP_CV_SKIP_IDS = ("resolution", "native_density", "occlusion")
+
+
+def cheap_cv_skip_reasons(photos, rules):
+    """Photo-quality retakes that do not need Gemini.
+
+    Hybrid skips the vision call when any of these fire; reason codes and copy stay
+    the photo-quality ids (resolution, native_density, occlusion), not precheck_*.
+    Formulas match rules_engine.retake_reasons (Math.round via floor(x+0.5)).
+    """
+    thresholds = {x["id"]: x["threshold"] for x in rules["retake_rules"]}
+    out = []
+    for p in photos or []:
+        if math.floor(p["card_long_side_px"] + 0.5) < thresholds["resolution"]:
+            out.append("resolution")
+        if p["native_px_per_mm"] < thresholds["native_density"]:
+            out.append("native_density")
+        if p.get("occlusion"):
+            out.append("occlusion")
+    return sorted(set(out))
+
+
 def first_failing_reason(precheck, rules):
     """Return the first failing pre-check reason_id, precheck_missing, or None if all pass."""
     section = rules["cv_prechecks"]
@@ -437,9 +461,10 @@ def first_failing_reason(precheck, rules):
         return section["missing_block"]["reason_id"]
     cmap = _checks_by_id(section)
     order = section.get("order") or [c["id"] for c in section["checks"]]
-    # An unconfirmed outline on an otherwise card-like photo is "couldn't find the card edges"
-    # (shape_reason_id), reported only after every other check passes: a screen or a card in a
-    # holder keeps its own reason, and a non-card shape keeps not_card_like.
+    # An unconfirmed outline is "couldn't find the card edges" (shape_reason_id). A screen or a
+    # card in a holder still keeps its own reason. When the outline is not confident (including a
+    # fitted fallback that runs to the frame edge), shape_reason_id wins over not_card_like even
+    # if aspect/print would also fail — the measurements came from the wrong outline.
     deferred = None
     for cid in order:
         check = cmap[cid]
@@ -447,14 +472,15 @@ def first_failing_reason(precheck, rules):
         if not isinstance(block, dict):
             return check["reason_id"]
         if cid == "card_like":
-            if card_like_measure_fails(block, check):
-                return check["reason_id"]
             if card_like_shape_failed(block):
                 if not check.get("shape_reason_id"):
                     return check["reason_id"]
                 deferred = check["shape_reason_id"]
                 if card_like_sleeve_band(block) and check.get("sleeve_reason_id"):
                     deferred = check["sleeve_reason_id"]
+                continue
+            if card_like_measure_fails(block, check):
+                return check["reason_id"]
             continue
         if _TESTERS[cid](block, check):
             return check["reason_id"]

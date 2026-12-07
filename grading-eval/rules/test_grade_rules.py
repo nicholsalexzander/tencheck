@@ -2,7 +2,7 @@
 """Validator + golden tests for grade-rules.json.  Run: python3 test_grade_rules.py -v"""
 import copy, json, os, re, unittest
 from rules_engine import Engine, load, retake_user_message
-from rules_precheck import PASSING_PRECHECK, first_failing_reason
+from rules_precheck import PASSING_PRECHECK, cheap_cv_skip_reasons, first_failing_reason
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RULES = load()
@@ -552,13 +552,13 @@ class SleeveBand(unittest.TestCase):
         f["precheck"]["card_like"]["sleeve_band"] = True
         self.assertEqual(first_failing_reason(f["precheck"], RULES), "precheck_sleeve_band")
         self._assert_only_reason(f, "precheck_sleeve_band")
-        # A screen keeps its own reason; a non-card shape keeps not_card_like.
+        # A screen keeps its own reason; an unconfirmed outline wins over not_card_like.
         f2 = copy.deepcopy(f)
         f2["precheck"]["screen_moire"]["grid_score"] = 0.5
         self.assertEqual(first_failing_reason(f2["precheck"], RULES), "precheck_screen")
         f3 = copy.deepcopy(f)
         f3["precheck"]["card_like"]["aspect_error_pct"] = 30.0
-        self.assertEqual(first_failing_reason(f3["precheck"], RULES), "precheck_not_card_like")
+        self.assertEqual(first_failing_reason(f3["precheck"], RULES), "precheck_sleeve_band")
 
     def test_band_flag_without_unconfirmed_outline_changes_nothing(self):
         f = clean()
@@ -696,13 +696,13 @@ class CvPrecheck(unittest.TestCase):
         self._assert_only(f, "precheck_card_not_found")
 
     def test_unconfirmed_outline_is_reported_after_the_other_checks(self):
-        # Unconfirmed outline AND not card-shaped: not_card_like, not card_not_found.
+        # Unconfirmed outline AND not card-shaped: card_not_found wins over not_card_like.
         f = clean()
         f["precheck"]["card_like"] = {
             "quad_detected": True, "aspect_error_pct": 30.0, "print_energy": 9.0, "colorfulness": 20.0,
             "outline_confident": False,
         }
-        self.assertEqual(first_failing_reason(f["precheck"], RULES), "precheck_not_card_like")
+        self.assertEqual(first_failing_reason(f["precheck"], RULES), "precheck_card_not_found")
         # Unconfirmed outline on a screen: the screen reason wins.
         f = clean()
         f["precheck"]["card_like"]["outline_confident"] = False
@@ -722,6 +722,38 @@ class CvPrecheck(unittest.TestCase):
         self.assertNotEqual(G("psa", copy.deepcopy(f))["status"], "retake")
         del f["precheck"]["card_like"]["outline_confident"]
         self.assertIsNone(first_failing_reason(f["precheck"], RULES))
+
+    def test_fitted_unconfirmed_fallback_is_card_not_found(self):
+        # Scan A: front quad fitted, not confident, aspect 41.87%, frame_margin 0.24%, 1105x2400.
+        f = clean()
+        f["precheck"]["card_like"] = {
+            "quad_detected": True, "aspect_error_pct": 41.87, "print_energy": 15.0, "colorfulness": 25.0,
+            "quad_source": "fitted", "outline_confident": False,
+        }
+        self.assertEqual(first_failing_reason(f["precheck"], RULES), "precheck_card_not_found")
+        self._assert_only(f, "precheck_card_not_found")
+        sure = clean()
+        sure["precheck"]["card_like"]["aspect_error_pct"] = 41.87
+        sure["precheck"]["card_like"]["outline_confident"] = True
+        self.assertEqual(first_failing_reason(sure["precheck"], RULES), "precheck_not_card_like")
+        missing = clean()
+        missing["precheck"]["card_like"]["aspect_error_pct"] = 41.87
+        self.assertEqual(first_failing_reason(missing["precheck"], RULES), "precheck_not_card_like")
+
+    def test_cheap_cv_skip_reasons_match_engine_photo_quality(self):
+        f = clean()
+        self.assertEqual(cheap_cv_skip_reasons(f["photo_quality"], RULES), [])
+        f["photo_quality"][0]["card_long_side_px"] = 1100
+        f["photo_quality"][0]["native_px_per_mm"] = 1100 / 88.9
+        self.assertEqual(cheap_cv_skip_reasons(f["photo_quality"], RULES), ["native_density", "resolution"])
+        g = clean()
+        g["photo_quality"][1]["occlusion"] = True
+        self.assertEqual(cheap_cv_skip_reasons(g["photo_quality"], RULES), ["occlusion"])
+        # Same ids the engine would report for those photos (complete findings, is_trading_card true).
+        self.assertEqual(
+            [r for r in E.retake_reasons(f) if r in ("resolution", "native_density", "occlusion")],
+            cheap_cv_skip_reasons(f["photo_quality"], RULES),
+        )
 
     def test_shape_message_is_specific(self):
         card_like = [c for c in RULES["cv_prechecks"]["checks"] if c["id"] == "card_like"][0]

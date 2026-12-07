@@ -63,6 +63,14 @@ export type GeminiScanLog = {
   primary_upstream_status?: GeminiPrimaryUpstreamStatus;
 };
 
+/** Outline-fit residual in pixels for each side of the fitted quad (TL-TR, TR-BR, BR-BL, BL-TL). */
+export type OutlineFitResidualSides = {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+};
+
 /** Card-vision numbers for one face. Measurements only: no pixels, no card text, no personal data. */
 export type PrecheckFaceLog = {
   face: "front" | "back";
@@ -79,17 +87,27 @@ export type PrecheckFaceLog = {
   image_h: number | null;
   card_long_side_px: number | null;
   frame_margin_pct: number | null;
+  /** RMS outline-fit residual for the chosen quad, same units as photo_quality.quad_fit_residual_px. */
+  quad_fit_residual_px: number | null;
+  /** Per-side outline-fit residual/error in pixels. */
+  outline_fit_residual_px: OutlineFitResidualSides | null;
 };
 
 export type PrecheckScanLog = {
   /** First failing CV pre-check reason id, or null when every pre-check passed. */
   reason: string | null;
-  /** True when the Gemini call was skipped because a CV pre-check failed. */
+  /** True when Gemini was skipped (CV pre-check fail or cheap photo-quality reject). */
   skipped_vision: boolean;
   faces: PrecheckFaceLog[];
 };
 
-type ScanLogStore = { gemini?: GeminiScanLog; precheck?: PrecheckScanLog; scanId?: string };
+type ScanLogStore = {
+  gemini?: GeminiScanLog;
+  precheck?: PrecheckScanLog;
+  scanId?: string;
+  /** Final retake reason codes shown to the user (estimate.retake_reasons). */
+  retakeReasons?: string[];
+};
 
 const scanLogAls = new AsyncLocalStorage<ScanLogStore>();
 
@@ -261,6 +279,18 @@ export function precheckScanLogFromStore(): PrecheckScanLog | undefined {
   return scanLogAls.getStore()?.precheck;
 }
 
+/** Keep the user-facing retake reason codes for this request's log line. Never throws. */
+export function recordRetakeReasons(reasons: string[] | null | undefined): void {
+  const store = scanLogAls.getStore();
+  if (!store) return;
+  if (!Array.isArray(reasons)) return;
+  store.retakeReasons = reasons.filter((id) => typeof id === "string" && id.length > 0);
+}
+
+export function retakeReasonsFromStore(): string[] | undefined {
+  return scanLogAls.getStore()?.retakeReasons;
+}
+
 export function geminiScanLogFromStore(): GeminiScanLog | undefined {
   return scanLogAls.getStore()?.gemini;
 }
@@ -288,6 +318,7 @@ export function scanRequestLogLine(input: {
   geminiAttemptLog?: GeminiAttemptLog[];
   primaryUpstreamStatus?: GeminiPrimaryUpstreamStatus;
   precheck?: PrecheckScanLog;
+  retakeReasons?: string[];
 }): string {
   const payload: Record<string, unknown> = {
     event: "scans",
@@ -305,6 +336,7 @@ export function scanRequestLogLine(input: {
   if (input.geminiAttemptLog?.length) payload.gemini_attempt_log = input.geminiAttemptLog;
   if (input.primaryUpstreamStatus) payload.primary_upstream_status = input.primaryUpstreamStatus;
   if (input.precheck) payload.precheck = input.precheck;
+  if (input.retakeReasons?.length) payload.retake_reasons = input.retakeReasons;
   return JSON.stringify(payload);
 }
 
@@ -326,6 +358,7 @@ export function logScanRequest(request: Request, status: number, startedAt: numb
       geminiAttemptLog: gemini?.gemini_attempt_log,
       primaryUpstreamStatus: gemini?.primary_upstream_status,
       precheck,
+      retakeReasons: retakeReasonsFromStore(),
     }),
   );
 }

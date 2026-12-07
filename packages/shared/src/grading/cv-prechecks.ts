@@ -264,9 +264,10 @@ export function firstFailingReason(precheck: unknown, rules: { cv_prechecks: CvP
   if (!isRecord(precheck)) return section.missing_block.reason_id;
   const cmap = asCheckMap(section);
   const order = section.order?.length ? section.order : section.checks.map((c) => c.id);
-  // An unconfirmed outline on an otherwise card-like photo is "couldn't find the card edges"
-  // (shape_reason_id), reported only after every other check passes: a screen or a card in a
-  // holder keeps its own reason, and a non-card shape keeps not_card_like.
+  // An unconfirmed outline is "couldn't find the card edges" (shape_reason_id). A screen or a
+  // card in a holder still keeps its own reason. When the outline is not confident (including a
+  // fitted fallback that runs to the frame edge), shape_reason_id wins over not_card_like even
+  // if aspect/print would also fail — the measurements came from the wrong outline.
   let deferred: string | null = null;
   for (const cid of order) {
     const check = cmap[cid];
@@ -275,13 +276,14 @@ export function firstFailingReason(precheck: unknown, rules: { cv_prechecks: CvP
     if (!isRecord(block)) return check.reason_id;
     if (cid === "card_like") {
       const shapeId = typeof check.shape_reason_id === "string" ? check.shape_reason_id : null;
-      if (cardLikeMeasureFails(block, check)) return check.reason_id;
       if (cardLikeShapeFailed(block)) {
         if (!shapeId) return check.reason_id;
         deferred = shapeId;
         const sleeveId = typeof check.sleeve_reason_id === "string" ? check.sleeve_reason_id : null;
         if (sleeveId && cardLikeSleeveBand(block)) deferred = sleeveId;
+        continue;
       }
+      if (cardLikeMeasureFails(block, check)) return check.reason_id;
       continue;
     }
     const tester = TESTERS[cid];

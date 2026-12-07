@@ -154,9 +154,9 @@ describe("cv_prechecks from grade-rules.json", () => {
   it("reports an unconfirmed outline only after the other checks (exact reasons)", () => {
     const rules = { cv_prechecks: cvPrechecks() };
     const unsure = { ...PASSING_PRECHECK.card_like, outline_confident: false };
-    // Not card-shaped as well: not card-like wins.
+    // Unconfirmed outline that is also not card-shaped: card_not_found wins over not_card_like.
     expect(firstFailingReason({ ...PASSING_PRECHECK, card_like: { ...unsure, aspect_error_pct: 30 } }, rules)).toBe(
-      "precheck_not_card_like",
+      "precheck_card_not_found",
     );
     // A screen with an unconfirmed outline is still a screen.
     expect(
@@ -167,6 +167,34 @@ describe("cv_prechecks from grade-rules.json", () => {
     expect(retakeUserMessage(["precheck_card_not_found"])).toMatch(/couldn't find all four edges/);
     // Never invite a tight crop (round 4): the whole card with space around all four edges.
     expect(retakeUserMessage(["precheck_card_not_found"])).toMatch(/keep the whole card in the frame with a little space around all four edges\.$/);
+  });
+
+  it("fitted unconfirmed fallback (Scan A: 1105x2400, aspect 41.87%) is card_not_found, not not_card_like", () => {
+    const rules = { cv_prechecks: cvPrechecks() };
+    const scanA = {
+      ...PASSING_PRECHECK,
+      card_like: {
+        ...PASSING_PRECHECK.card_like,
+        quad_detected: true,
+        aspect_error_pct: 41.87,
+        quad_source: "fitted" as const,
+        outline_confident: false,
+        // Scan A photo was 1105×2400 with frame_margin 0.24%; those do not change the reason.
+      },
+    };
+    expect(firstFailingReason(scanA, rules)).toBe("precheck_card_not_found");
+    expect(retakeUserMessage(["precheck_card_not_found"])).toMatch(/couldn't find all four edges/);
+    expect(retakeUserMessage(["precheck_card_not_found"])).not.toMatch(/doesn't look like a trading card/);
+    // A confident (or missing-confidence) outline with the same aspect is still not_card_like.
+    expect(
+      firstFailingReason(
+        { ...PASSING_PRECHECK, card_like: { ...PASSING_PRECHECK.card_like, aspect_error_pct: 41.87, outline_confident: true } },
+        rules,
+      ),
+    ).toBe("precheck_not_card_like");
+    expect(
+      firstFailingReason({ ...PASSING_PRECHECK, card_like: { ...PASSING_PRECHECK.card_like, aspect_error_pct: 41.87 } }, rules),
+    ).toBe("precheck_not_card_like");
   });
 
   it("combines outline_confident conservatively and reports a located source", () => {
