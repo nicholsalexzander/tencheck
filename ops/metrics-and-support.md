@@ -40,7 +40,7 @@ events (
 
 ## 2. Event taxonomy
 
-TenCheck Engineer agreed to these event names, each carrying a `user_id`, a `scan_id` (nullable where noted), and a timestamp.
+TenCheck Engineer agreed to these eight event names, each carrying a `user_id`, a `scan_id` (nullable where noted), and a timestamp.
 
 | Event name | When it fires | Required fields | Recommended `props` |
 | --- | --- | --- | --- |
@@ -50,22 +50,22 @@ TenCheck Engineer agreed to these event names, each carrying a `user_id`, a `sca
 | `share_card_created` | A shareable result card is generated for that scan. | `user_id`, `scan_id`, `ts` | none required |
 | `share_card_shared` | The user actually shares the card (for example, the system share sheet completes). This is not the same as creating the card. | `user_id`, `scan_id`, `ts` | none required |
 | `paywall_viewed` | The paywall is shown. | `user_id`, `ts`; `scan_id` if a scan triggered the wall | none required |
-| `sandbox_purchase_completed` | A sandbox or test-mode purchase completes. | `user_id`, `ts`; `scan_id` if a scan triggered the wall | `plan` (`monthly` or `annual`); `mock: true` on every mock paywall purchase |
+| `sandbox_purchase_completed` | A sandbox or test-mode purchase completes. | `user_id`, `ts`; `scan_id` if a scan triggered the wall | `plan` (`monthly` or `annual`) |
 | `feedback_submitted` | The in-app feedback form is saved to the `feedback` table. | `user_id`, `ts`, `category`, `app_version`; `scan_id` optional | `category` (`bug` / `feature` / `billing` / `other`), `app_version` |
 
 ### Alignment with the metrics definitions
 
 A **completed scan** in `metrics-definitions.md` is a pre-grade job where the user submitted a card image (or image set) and TenCheck returned a terminal result. Preview count of completed scans is the count of `scan_completed` events. `scan_started` is an attempt, not a completed scan.
 
-Free vs paid scan splits, MRR, and refunds still follow `metrics-definitions.md`. Those formulas need entitlement and billing sources that are not connected. For the preview, do not derive production free/paid splits or MRR from the events table, and do not treat `sandbox_purchase_completed` as a **paid** start in a production daily report.
+Free vs paid scan splits, MRR, refunds, and free-to-paid conversion still follow `metrics-definitions.md`. Those formulas need entitlement and billing sources that are not connected. For the preview, do not derive free/paid splits or conversion rates from the events table alone, and do not treat `sandbox_purchase_completed` as a paid start.
 
-**Preview conversion (this doc):** free-to-paid for the preview is a **35-day** window from a user's **first `scan_started`** to their first `sandbox_purchase_completed`. That is an explicit preview decision (N = 35). It is a sandbox conversion, not RevenueCat/Stripe paid conversion. Production daily-report conversion remains **no data yet** until a live billing source exists. The production cohort in `metrics-definitions.md` (first 3-scan paywall hit) is not used for this preview metric.
+The later free-to-paid cohort is users whose **first** paywall view happens after the 3-scan allowance is used up. A paywall opened earlier (for example from settings after 0–2 scans) is still logged as `paywall_viewed`, but it is not that cohort. The conversion window is **N = 35 days** (set by TenCheck Chief of Staff, 2026-11-27, as an internal call; Alex can change it). Until there is real data, any conversion rate is **no data yet**.
 
 `cost_usd` on `scan_completed` is an internal meter for model or API cost on that job. It is useful for dogfood traces. It is not a substitute for AI-provider billing plus infra invoices in the production cost-per-scan metric.
 
 ### Known gaps (not in the agreed set)
 
-The Day 1 launch-plan taxonomy also mentioned a standalone error event and finer capture steps (both sides accepted, grade returned). Those are not in the agreed names. `scan_completed` covers a terminal grade result. `feedback_submitted` was added with the in-app feedback form. If Engineer later adds `error` or a `session_id`, record them here; do not invent them in queries until they exist.
+The Day 1 launch-plan taxonomy also mentioned a standalone error event and finer capture steps (both sides accepted, grade returned). Those are not in the eight agreed names. `scan_completed` covers a terminal grade result. If Engineer later adds `error` or a `session_id`, record them here; do not invent them in queries until they exist.
 
 ---
 
@@ -266,7 +266,9 @@ WHERE ts >= :start_ts
 
 Label any write-up of these counts as sandbox or test-mode. Do not call them MRR, paid conversions, or plan mix for a production report.
 
-### 4.6 Preview free-to-paid conversion (N = 35 days)
+### 4.6 Sandbox preview conversion (sandbox metric, counts from first scan_started)
+
+Sandbox/preview only. The production free-to-paid rate counts from the first paywall view after the 3 free scans (see metrics-definitions.md).
 
 Cohort: users whose **first** `scan_started` is in the reporting window (or all users, for a running rate). Converted: those users whose first `sandbox_purchase_completed` falls in `[first_scan_started_at, first_scan_started_at + 35 days)`. Purchases before the first scan, or after day 35, do not count. `props.mock = true` on mock receipts; this is **not** production paid conversion.
 
@@ -321,12 +323,12 @@ As of 27 Nov 2026 (America/Detroit), no dogfood trace is attached. The events ta
 
 ## 6. Preview support path
 
-The preview support channel is the **in-app feedback form** (web `/feedback`, mobile Feedback screen, linked from Settings and the result screen). It writes to the first-party `feedback` table and emits `feedback_submitted`. **No email address is collected. No outside support tool is used.**
+The preview support channel is an **in-app feedback form that writes to TenCheck's own API database** (decided by TenCheck Chief of Staff, 2026-11-27). There is no support email address yet. Each submission should also log a `feedback_submitted` event (user_id, timestamp, props: category bug/feature/billing/other, app_version, optional scan_id). No public inbox goes live without Alex's approval.
 
-Until a later Alex decision adds an email or vendor:
+Until a channel is chosen:
 
 - Preview testers are the internal team and Alex, not a public customer list.
-- Issues stay in the `feedback` table, TenCheck HQ, or Alex's own chat with Support & Metrics.
+- Issues stay inside TenCheck HQ or Alex's own chat with Support & Metrics.
 - Do not email, DM, or otherwise message anyone outside the team about TenCheck support.
 
 **What support can do in the preview**
@@ -343,7 +345,7 @@ Until a later Alex decision adds an email or vendor:
 - Publish the FAQ or disclaimer, or treat draft legal language as approved.
 - Delete data, or tell a tester that deletion already happened, without Alex's approval.
 
-If Alex later chooses an email address or an outside tool, add it here with the date of his decision. Until then, the in-app form is the only support path.
+When Alex chooses an email address or form, add it here with the date of his decision and use it in the FAQ.
 
 ---
 
@@ -353,7 +355,7 @@ If Alex later chooses an email address or an outside tool, add it here with the 
 
 Intended path, once the repo exists:
 
-1. A tester reports a bug or a feature request through the preview support path (or, while that is TBD, through TenCheck HQ or Alex).
+1. A tester reports a bug or a feature request through the in-app feedback form.
 2. Support & Metrics writes a dated entry in a repo file (suggested: `ops/issue-log.md`, with a clear bug vs feature label, platform, preview build, steps, expected vs actual, and a link to any event trace).
 3. The Chief of Staff hands the item to TenCheck Engineer as an objective. Support & Metrics does not assign engineering work directly.
 4. When Engineer fixes it, the log entry is updated with the PR or preview link. Status claims need that proof.
@@ -368,7 +370,7 @@ Keep using `metrics-definitions.md` and `daily-report-template.md` for formal da
 
 Still open, and still blocking real rates in the daily report:
 
-- Conversion window **N for production** (paywall-hit cohort in `metrics-definitions.md`). **Preview N is set: 35 days from first `scan_started` to `sandbox_purchase_completed`.**
+- Conversion window: decided, N = 35 days (Chief of Staff, 2026-11-27).
 - Whether production reporting later moves off this first-party table to a chosen analytics tool.
 - Gross vs net MRR, MAU window, trials, web/Stripe billing, qualifying "active" event, infra allocation, and margin recognition, as listed in `metrics-definitions.md`.
 - Exclusion of pre-release traffic from production reports (recommended: exclude).
