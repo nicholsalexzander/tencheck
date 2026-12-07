@@ -575,6 +575,38 @@ class SleeveBand(unittest.TestCase):
             self.assertEqual(out["reasons"], [reason], grader)
 
 
+class EnclosedVetoFloor(unittest.TestCase):
+    """Veto-only enclosing floor of 0.75, default OFF (assumption, Grading Lead 2026-12-07)."""
+
+    def test_off_by_default_as_a_dated_assumption(self):
+        g = RULES["enclosed_veto_floor"]
+        self.assertIs(g["enabled"], False)
+        self.assertEqual(g["full_support"], 0.75)
+        self.assertEqual(g["status"], "assumption")
+        self.assertIs(g["interpretation"], True)
+        self.assertRegex(g["checked_date"], DATE)
+        self.assertEqual(g["checked_date"], "2026-12-07")
+        self.assertIn("TENCHECK_ENCLOSED_VETO_FLOOR", g["notes"])
+        self.assertIn("0.75", g["definition"])
+        self.assertIn("default OFF", g["notes"])
+        self.assertIn("enclosed_veto_floor.enabled", g["notes"])
+        self.assertIn("unset uses the JSON enabled value", g["notes"])
+        self.assertIn("no Python port", g["notes"])
+        self.assertIn("enclosedByObject", g["definition"])
+        self.assertIn("overrides enabled in both directions", g["definition"])
+
+
+class HolderSpecularLuma(unittest.TestCase):
+    def test_edge_specular_bands_use_luma_not_hsv_v(self):
+        holder = [c for c in RULES["cv_prechecks"]["checks"] if c["id"] == "holder_plastic"][0]
+        m = holder["measurement"]
+        self.assertIn("Rec.601 luma >= 250", m)
+        self.assertIn("isGlarePixel is unchanged", m)
+        self.assertIn("max channel >= 250", m)
+        self.assertNotIn("same definition as card-vision.ts isGlarePixel", m)
+        self.assertNotIn("V=max(R,G,B) in 0-255 and S=0 if V==0 else (V-min)/V*100 (same definition", m)
+
+
 class CvPrecheck(unittest.TestCase):
     """Deterministic CV pre-checks run before is_trading_card and before grading."""
 

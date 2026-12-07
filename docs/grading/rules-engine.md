@@ -110,7 +110,7 @@ Actual `prompt_tokens`, `completion_tokens`, and `cost_usd` are stored on the sc
 
 ## Card vision
 
-OpenCV algorithms (variance of Laplacian, AABB + covariance skew, homography warp, border walk for centering, saturated-blob glare with HSV V≥250 and S≤25) are implemented in TypeScript under `apps/web/src/server/grading/cv/`. `@techstark/opencv-js` was not used: the wasm build is ~8MB, needs a DOM/canvas shim in Node, and fights the Next.js bundler. Names and pipeline match OpenCV so a later swap is localized to that folder.
+OpenCV algorithms (variance of Laplacian, AABB + covariance skew, homography warp, border walk for centering, saturated-blob glare with HSV V≥250 and S≤25) are implemented in TypeScript under `apps/web/src/server/grading/cv/`. `@techstark/opencv-js` was not used: the wasm build is ~8MB, needs a DOM/canvas shim in Node, and fights the Next.js bundler. Names and pipeline match OpenCV so a later swap is localized to that folder. Known gap: `enclosedByObject` (the enclosing-object veto in `card-locator.ts`) has no Python port; `precheck_reference.py` documents that and does not implement it.
 
 **Every photo threshold is read from `retake_rules` by id.** The canonical warp long side is a fixed 1600 px (`CANONICAL_LONG_PX`), not the `resolution` threshold (1200). CV does not early-return a retake for blur/glare/skew; it records `photo_quality` metrics and the engine decides.
 

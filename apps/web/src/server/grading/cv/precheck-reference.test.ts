@@ -11,6 +11,7 @@ import {
   screenMoireFails,
 } from "@tencheck/shared";
 import { decodeImage } from "./image";
+import { isGlarePixel } from "./card-vision";
 import {
   aspectErrorPct,
   colorfulness,
@@ -26,6 +27,7 @@ import {
   resizeLongEdge,
   rgbFromNested,
   rgbFromRaster,
+  specularBands,
   type QuadPoint,
   type RgbF64,
 } from "./precheck-reference";
@@ -315,5 +317,60 @@ describe("precheck_reference.py TypeScript port", () => {
       },
     };
     expect(firstFailingReason(pre, { cv_prechecks: cvPrechecks() })).toBe("precheck_not_card_like");
+  });
+});
+
+describe("holder specular bands use luma; isGlarePixel stays on max channel", () => {
+  /** One channel clipped, S<=25, Rec.601 luma well below 250. */
+  const BLEED = { r: 255, g: 200, b: 200 } as const;
+  const WHITE = { r: 255, g: 255, b: 255 } as const;
+
+  function pixelRaster(r: number, g: number, b: number) {
+    const data = new Uint8ClampedArray([r, g, b, 255]);
+    return { width: 1, height: 1, data };
+  }
+
+  function cardWithEdgeBands(color: { r: number; g: number; b: number }): { rgb: RgbF64; quad: QuadPoint[]; minSide: number } {
+    const w = 200;
+    const h = 280;
+    const data = new Float64Array(h * w * 3);
+    for (let i = 0; i < h * w; i++) {
+      data[i * 3] = 40;
+      data[i * 3 + 1] = 40;
+      data[i * 3 + 2] = 40;
+    }
+    const paint = (x0: number, y0: number, x1: number, y1: number) => {
+      for (let y = y0; y <= y1; y++) {
+        for (let x = x0; x <= x1; x++) {
+          const o = (y * w + x) * 3;
+          data[o] = color.r;
+          data[o + 1] = color.g;
+          data[o + 2] = color.b;
+        }
+      }
+    };
+    // Thick bands along the top and left of a card-filling quad.
+    paint(0, 0, w - 1, 16);
+    paint(0, 0, 16, h - 1);
+    const quad: QuadPoint[] = [
+      [0, 0],
+      [w - 1, 0],
+      [w - 1, h - 1],
+      [0, h - 1],
+    ];
+    return { rgb: { h, w, data }, quad, minSide: w };
+  }
+
+  it("a single-channel-255 pixel is glare for isGlarePixel but not a specular band", () => {
+    const y = 0.299 * BLEED.r + 0.587 * BLEED.g + 0.114 * BLEED.b;
+    expect(y).toBeLessThan(250);
+    expect(isGlarePixel(pixelRaster(BLEED.r, BLEED.g, BLEED.b), 0, 0)).toBe(true);
+    expect(isGlarePixel(pixelRaster(WHITE.r, WHITE.g, WHITE.b), 0, 0)).toBe(true);
+
+    const bleed = cardWithEdgeBands(BLEED);
+    expect(specularBands(bleed.rgb, bleed.quad, bleed.minSide)).toBe(false);
+
+    const white = cardWithEdgeBands(WHITE);
+    expect(specularBands(white.rgb, white.quad, white.minSide)).toBe(true);
   });
 });

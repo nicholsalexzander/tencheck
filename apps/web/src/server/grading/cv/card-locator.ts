@@ -12,6 +12,7 @@
  * does not have edges on all four sides is never returned: the caller retakes
  * the photo instead of measuring a wrong outline.
  */
+import { enclosedVetoFloorEnabled, GRADE_RULES, type GradeRulesFile } from "@tencheck/shared";
 import type { Raster } from "./image";
 
 export type Pt = { x: number; y: number };
@@ -82,13 +83,32 @@ const OFFSHAPE_ADOPT_SLACK = 1.02;
  */
 const ENCLOSING_WINDOW_MIN_RATIO = 0.45;
 /** ...with edges along at least this much of every side (holo foil breaks a border edge up)... */
-const ENCLOSING_FULL_SUPPORT = 0.6;
+export const ENCLOSING_FULL_SUPPORT = 0.6;
 /** ...and an aspect error at least this many points better than the inner box. */
 const ENCLOSING_ASPECT_GAIN_PCT = 0.5;
 /** Weakest side step (0-255) an enclosing quad needs; texture lines in the background are far weaker. */
 const ENCLOSING_MIN_STEP = 30;
 /** An enclosing object must be clearly bigger than the located quad (not the same card edge twice). */
 const ENCLOSED_AREA_MIN = 1.08;
+/**
+ * Veto-only floor for enclosedByObject (assumption, Grading Lead 2026-12-07): the enclosing quad's
+ * weakest side must be an edge over this share of its full length before it can veto a card.
+ * Real enclosing objects measure 0.81-1.0; background-texture phantoms 0.50-0.64 (q72 app encode).
+ * Default is grade-rules.json `enclosed_veto_floor.enabled` (false). Testing override:
+ * TENCHECK_ENCLOSED_VETO_FLOOR = 1/on/true/yes turns it on; 0/off/false/no turns it off;
+ * unset uses the JSON value.
+ */
+export const ENCLOSED_VETO_FULL_SUPPORT = 0.75;
+export const ENCLOSED_VETO_FLOOR_ENV = "TENCHECK_ENCLOSED_VETO_FLOOR";
+export function enclosedVetoFloorActive(
+  env: Record<string, string | undefined> = process.env,
+  rules: GradeRulesFile = GRADE_RULES,
+): boolean {
+  const raw = env[ENCLOSED_VETO_FLOOR_ENV]?.trim().toLowerCase();
+  if (raw === "1" || raw === "on" || raw === "true" || raw === "yes") return true;
+  if (raw === "0" || raw === "off" || raw === "false" || raw === "no") return false;
+  return enclosedVetoFloorEnabled(rules);
+}
 /** Only an inner box this far off the card shape is walked out of (the photo aspect retake is 1.5%). */
 const ENCLOSING_MIN_INNER_ASPECT_PCT = 1.5;
 /** The inner box may poke out of the enclosing quad by a few percent (they share a side). */
@@ -100,7 +120,7 @@ const FULL_T0 = 0.05;
 const EXPAND_MAX_FRAC = 0.1;
 const CARD_ASPECT = 63.5 / 88.9;
 
-type EdgeMap = {
+export type EdgeMap = {
   w: number;
   h: number;
   /** 1 = edge pixel after NMS. */
@@ -588,7 +608,7 @@ export function quadIoU(a: Quad, b: Quad): number {
 /** Same object test for a located quad vs. a card-shaped blob whose edges were not straight. */
 export const SAME_OBJECT_IOU = 0.7;
 
-type Candidate = { quad: Quad; support: SideSupport; score: number; area: number };
+export type Candidate = { quad: Quad; support: SideSupport; score: number; area: number };
 
 function candidates(em: EdgeMap): Candidate[] {
   const lines = houghLines(em);
@@ -627,7 +647,7 @@ function candidates(em: EdgeMap): Candidate[] {
 }
 
 /** Weakest side's edge support over nearly its full length (corner arcs excluded). */
-function fullLengthSupport(em: EdgeMap, q: Quad): number {
+export function fullLengthSupport(em: EdgeMap, q: Quad): number {
   let min = 1;
   for (let i = 0; i < 4; i++) min = Math.min(min, supportAlong(em, q[i]!, q[(i + 1) % 4]!, FULL_T0, 1 - FULL_T0));
   return min;
@@ -713,15 +733,22 @@ function pick(em: EdgeMap, cands: Candidate[], maxAspectPct = ASPECT_SEARCH_MAX_
  * Is `inner` a window inside a bigger quad whose sides are strong object edges end to end and
  * stop at its corners? Such a quad is the real object (of any shape), so `inner` is not the card.
  */
-function enclosedByObject(em: EdgeMap, all: Candidate[], inner: Candidate): boolean {
+export function enclosedByObject(
+  em: EdgeMap,
+  all: Candidate[],
+  inner: Candidate,
+  env: Record<string, string | undefined> = process.env,
+  rules: GradeRulesFile = GRADE_RULES,
+): boolean {
   const loose = scaleQuad(inner.quad, ENCLOSING_CONTAIN_SCALE);
+  const fullMin = enclosedVetoFloorActive(env, rules) ? ENCLOSED_VETO_FULL_SUPPORT : ENCLOSING_FULL_SUPPORT;
   return all.some(
     (c) =>
       c.area > inner.area * ENCLOSED_AREA_MIN &&
       Math.sqrt(inner.area / c.area) >= ENCLOSING_WINDOW_MIN_RATIO &&
       c.support.minStep >= ENCLOSING_MIN_STEP &&
       containsQuad(c.quad, loose) &&
-      fullLengthSupport(em, c.quad) >= ENCLOSING_FULL_SUPPORT &&
+      fullLengthSupport(em, c.quad) >= fullMin &&
       extendedEnds(em, c.quad) === 0,
   );
 }

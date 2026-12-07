@@ -311,6 +311,8 @@ Measurements live on `findings.precheck`, computed by CV, kept apart from vision
 
 Reference algorithms (for identical web and mobile numbers) are in `precheck_reference.py`, labeled uncalibrated.
 
+Known gap: `enclosedByObject` (card-locator.ts, the enclosing-object veto on a located outline) has no Python port. `precheck_reference.py` documents the gap and does not implement it. The veto-only 0.75 floor is `enclosed_veto_floor` in the JSON (`enabled` false by default; env `TENCHECK_ENCLOSED_VETO_FLOOR` overrides in both directions).
+
 ## 13. Change note, 2026-12-02: CV pre-checks
 
 Alex, relayed via Chief: "Can we do all bullets but that?"

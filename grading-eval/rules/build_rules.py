@@ -12,7 +12,7 @@ from rules_common import D1, SEV
 from rules_psa import psa
 from rules_cgc import cgc
 from rules_sgc import sgc
-from rules_schema import FINDINGS, RETAKE, RETAKE_COPY, ALGORITHM, GLARE_OPENING, SLEEVE_BAND
+from rules_schema import FINDINGS, RETAKE, RETAKE_COPY, ALGORITHM, GLARE_OPENING, SLEEVE_BAND, ENCLOSED_VETO_FLOOR
 from rules_precheck import CV_PRECHECKS
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -31,6 +31,7 @@ def main():
       "retake_copy": RETAKE_COPY,
       "glare_opening": GLARE_OPENING,
       "sleeve_band": SLEEVE_BAND,
+      "enclosed_veto_floor": ENCLOSED_VETO_FLOOR,
       "cv_prechecks": CV_PRECHECKS,
       "graders": {"psa": psa(), "cgc": cgc(), "sgc": sgc()},
       "algorithm": ALGORITHM,

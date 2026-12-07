@@ -30,7 +30,7 @@ import { decodeImage, encodePng, lumaAt, toGray, type Raster } from "./image";
 import { failClosedPrecheck, measureFindingsPrecheck } from "./prechecks";
 import type { PrecheckFaceLog } from "../../scan-request-log";
 import type { Quad } from "./card-locator";
-import { detectionEdges, locateCard, quadArea, quadIoU, SAME_OBJECT_IOU, sleeveBandHit, validateOutline } from "./card-locator";
+import { detectionEdges, enclosedVetoFloorActive, locateCard, quadArea, quadIoU, SAME_OBJECT_IOU, sleeveBandHit, validateOutline } from "./card-locator";
 
 export type { QuadSource };
 
@@ -1073,7 +1073,7 @@ function frameMarginPctFromQuad(quad: [Point, Point, Point, Point], w: number, h
   return (Math.max(0, marginPx) / Math.min(w, h)) * 100;
 }
 
-function isGlarePixel(raster: Raster, x: number, y: number): boolean {
+export function isGlarePixel(raster: Raster, x: number, y: number): boolean {
   const o = (y * raster.width + x) * 4;
   const r = raster.data[o] ?? 0;
   const g = raster.data[o + 1] ?? 0;
@@ -1266,9 +1266,14 @@ export function makeCrops(warped: Raster, face: "front" | "back"): RegionCrop[] 
 const INSPECT_CACHE_MAX = 32;
 const inspectCache = new Map<string, CardVisionResult>();
 
-function inspectCacheKey(buf: Buffer, face: string): string {
-  // The glare-peak flag changes the result, so it is part of the key.
-  return `${face}:${glareOpeningRadiusMm() ?? "-"}:${sleeveBandActive() ? "sb" : "-"}:${createHash("sha256").update(buf).digest("hex")}`;
+export function inspectCacheKey(
+  buf: Buffer,
+  face: string,
+  env: Record<string, string | undefined> = process.env,
+  rules: GradeRulesFile = GRADE_RULES,
+): string {
+  // The glare-peak, sleeve-band, and enclosing-veto flags change the result, so they are part of the key.
+  return `${face}:${glareOpeningRadiusMm(env, rules) ?? "-"}:${sleeveBandActive(env, rules) ? "sb" : "-"}:${enclosedVetoFloorActive(env, rules) ? "evf" : "-"}:${createHash("sha256").update(buf).digest("hex")}`;
 }
 
 export function inspectCardImage(buf: Buffer, face: "front" | "back" = "front"): CardVisionResult {

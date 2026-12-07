@@ -947,11 +947,14 @@ function doubleOutlineAndOuter(
   };
 }
 
-function specularBands(rgb: RgbF64, quad: QuadPoint[], minSide: number): boolean {
-  const { v, s } = hsvVS(rgb);
+export function specularBands(rgb: RgbF64, quad: QuadPoint[], minSide: number): boolean {
+  const { s } = hsvVS(rgb);
+  // Brightness on Rec.601 luma, not HSV V = max(R,G,B): JPEG ringing and 4:2:0 chroma bleed beside a
+  // strong print edge push one channel of a near-white border past 250, but barely move luma.
+  const y = luma(rgb);
   const glare = new Uint8Array(rgb.h * rgb.w);
   for (let i = 0; i < glare.length; i++) {
-    glare[i] = (v[i] ?? 0) >= 250 && (s[i] ?? 0) <= 25 ? 1 : 0;
+    glare[i] = (y[i] ?? 0) >= 250 && (s[i] ?? 0) <= 25 ? 1 : 0;
   }
   const cx = quad.reduce((acc, p) => acc + p[0], 0) / 4;
   const cy = quad.reduce((acc, p) => acc + p[1], 0) / 4;

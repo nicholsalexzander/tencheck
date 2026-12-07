@@ -190,6 +190,30 @@ class PrecheckReference(unittest.TestCase):
         # informal 63x88 is close but is not the official target
         self.assertGreater(pr.aspect_error_pct(63.0, 88.0), 0.1)
 
+    def test_specular_bands_use_luma_not_hsv_v(self):
+        h, w = 280, 200
+        bleed = np.zeros((h, w, 3), dtype=np.float64)
+        bleed[:] = 40
+        bleed[:17, :, :] = (255, 200, 200)
+        bleed[:, :17, :] = (255, 200, 200)
+        white = np.zeros((h, w, 3), dtype=np.float64)
+        white[:] = 40
+        white[:17, :, :] = 255
+        white[:, :17, :] = 255
+        quad = [(0.0, 0.0), (w - 1.0, 0.0), (w - 1.0, h - 1.0), (0.0, h - 1.0)]
+        y = 0.299 * 255 + 0.587 * 200 + 0.114 * 200
+        self.assertLess(y, 250)
+        self.assertFalse(pr._specular_bands(bleed, quad, float(w)))
+        self.assertTrue(pr._specular_bands(white, quad, float(w)))
+
+    def test_enclosed_by_object_is_a_documented_gap(self):
+        doc = pr.__doc__ or ""
+        self.assertIn("enclosedByObject", doc)
+        self.assertIn("Known gap", doc)
+        self.assertIn("no Python port", doc)
+        self.assertFalse(hasattr(pr, "enclosed_by_object"))
+        self.assertFalse(hasattr(pr, "enclosedByObject"))
+
     def test_first_failing_reason_order(self):
         pre = {
             "card_like": {"quad_detected": False, "aspect_error_pct": 50, "print_energy": 0, "colorfulness": 0},

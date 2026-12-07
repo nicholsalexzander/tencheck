@@ -295,6 +295,15 @@ export const gradeRulesFileSchema = z
       })
       .passthrough()
       .optional(),
+    enclosed_veto_floor: z
+      .object({
+        enabled: z.boolean(),
+        full_support: z.number(),
+        status: z.enum(["published", "assumption"]).optional(),
+        notes: z.string().optional(),
+      })
+      .passthrough()
+      .optional(),
   })
   .passthrough();
 
@@ -368,6 +377,11 @@ export function sleeveBandRule(rules: GradeRulesFile = GRADE_RULES) {
 /** The band-rule numbers whether or not the rule is enabled (for the env override and tests). */
 export function sleeveBandThreshold(rules: GradeRulesFile = GRADE_RULES) {
   return rules.sleeve_band?.threshold ?? null;
+}
+
+/** JSON `enclosed_veto_floor.enabled`. False when the section is missing (the default). */
+export function enclosedVetoFloorEnabled(rules: GradeRulesFile = GRADE_RULES): boolean {
+  return rules.enclosed_veto_floor?.enabled === true;
 }
 
 /** JSON `retake_copy.fallback_user_message`: plain copy when no reason has its own message. */
