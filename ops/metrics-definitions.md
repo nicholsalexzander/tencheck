@@ -105,7 +105,7 @@ If a scan is later reclassified (for example a refund revokes paid entitlement),
 
 **Converted (numerator).** A cohort user who starts a **paid** monthly or annual subscription (first captured paid charge, not a restore, not Family Sharing access, not a $0 trial start) with `paid_at` in `[paywall_hit_at, paywall_hit_at + N days]`. If that subscription is fully refunded in the same N-day window, the user is not converted.
 
-**N is an open decision.** It is not set in this document. Until Alex chooses N, any conversion rate is **no data yet** (the formula is defined; the window length is not). A reasonable candidate is 35 days, which matches RevenueCat's published download-to-paid window, but TenCheck's cohort is paywall-hit users, not downloaders, so the rates are not directly comparable to the 10.7% hard-paywall benchmark below.
+**N = 35 days** (set by TenCheck Chief of Staff on 2026-11-27 as an internal call; Alex can change it). It was picked to match RevenueCat's published 35-day download-to-paid window, but TenCheck's cohort is paywall-hit users, not downloaders, so the rates are not directly comparable to the 10.7% hard-paywall benchmark below.
 
 **Formula.**
 
@@ -324,7 +324,7 @@ No other benchmark numbers are included in this document.
 
 These must be chosen before a daily report can show real rates (as opposed to **no data yet**).
 
-1. **Conversion window N.** How many days after the first 3-scan paywall hit count as a conversion? (Candidate: 35 days, to align with RevenueCat's D35 definition, while remembering the cohorts differ.)
+1. **Conversion window N.** Decided: 35 days (TenCheck Chief of Staff, 2026-11-27).
 2. **App analytics tool.** Which product analytics system is the source of truth for installs-open, active users, scans, and paywall-hit events? PostHog, Mixpanel, and Amplitude connectors exist in the catalog but are not installed; a first-party backend log is also an option.
 3. **Gross vs Net MRR and margin.** Stay on Gross (list / billed, before store commission) or also publish Net after actual App Store / Play / Stripe fees? If Net, pull the fee from the developer agreement and invoices, never from an assumed rate.
 4. **MAU window.** Keep trailing 28 days, or use 30 days / calendar month.

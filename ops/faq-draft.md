@@ -89,7 +89,7 @@ If a later web billing path is offered, cancel and refund steps for that path wi
 
 ## How do I get help during the preview?
 
-The preview support channel is **TBD**. It will be an email address or a feedback form, chosen by Alex. No address or form URL is listed here until he decides.
+During the preview, use the **in-app feedback form** to report bugs, ask questions, or request features. There is no support email address yet.
 
 Until then, internal testers should report problems in TenCheck HQ or in a 1:1 chat with TenCheck Support & Metrics or Alex. Please include the platform, the preview build if you know it, what you did, what you expected, and what happened.
 
@@ -97,7 +97,7 @@ Do not publish this FAQ, and do not message people outside the team for support.
 
 ## Can I ask to have my preview data deleted?
 
-Yes. You can request deletion of your preview data through the same support path (TBD, or internally until that path exists). Fulfilling a deletion is an approval item for Alex; support can take the request, but it will not delete data until he approves that specific deletion.
+Yes. You can request deletion of your preview data through the in-app feedback form. Fulfilling a deletion is an approval item for Alex; support can take the request, but it will not delete data until he approves that specific deletion.
 
 ---
 
