@@ -8,7 +8,7 @@ import {
   firstFailingReason,
   parseCvPrechecks,
 } from "./cv-prechecks";
-import { GRADE_RULES, cvPrechecks, retakeUserMessage } from "./grade-rules";
+import { GRADE_RULES, cvPrechecks, enclosedVetoFloorEnabled, retakeUserMessage } from "./grade-rules";
 
 describe("cv_prechecks from grade-rules.json", () => {
   it("types skip_vision_call_on_fail, order, normalization, policy, input, missing_block, checks, must_not_reject", () => {
@@ -211,5 +211,13 @@ describe("cv_prechecks from grade-rules.json", () => {
     expect(g?.status).toBe("assumption");
     expect(g?.notes).toContain("TENCHECK_ENCLOSED_VETO_FLOOR");
     expect(g?.notes).toMatch(/default OFF/i);
+    expect(g?.notes).toContain("no Python port");
+    expect(enclosedVetoFloorEnabled()).toBe(false);
+    expect(
+      enclosedVetoFloorEnabled({
+        ...GRADE_RULES,
+        enclosed_veto_floor: { ...GRADE_RULES.enclosed_veto_floor!, enabled: true },
+      }),
+    ).toBe(true);
   });
 });

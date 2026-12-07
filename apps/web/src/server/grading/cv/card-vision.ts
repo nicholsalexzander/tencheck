@@ -1266,9 +1266,14 @@ export function makeCrops(warped: Raster, face: "front" | "back"): RegionCrop[] 
 const INSPECT_CACHE_MAX = 32;
 const inspectCache = new Map<string, CardVisionResult>();
 
-export function inspectCacheKey(buf: Buffer, face: string): string {
+export function inspectCacheKey(
+  buf: Buffer,
+  face: string,
+  env: Record<string, string | undefined> = process.env,
+  rules: GradeRulesFile = GRADE_RULES,
+): string {
   // The glare-peak, sleeve-band, and enclosing-veto flags change the result, so they are part of the key.
-  return `${face}:${glareOpeningRadiusMm() ?? "-"}:${sleeveBandActive() ? "sb" : "-"}:${enclosedVetoFloorActive() ? "evf" : "-"}:${createHash("sha256").update(buf).digest("hex")}`;
+  return `${face}:${glareOpeningRadiusMm(env, rules) ?? "-"}:${sleeveBandActive(env, rules) ? "sb" : "-"}:${enclosedVetoFloorActive(env, rules) ? "evf" : "-"}:${createHash("sha256").update(buf).digest("hex")}`;
 }
 
 export function inspectCardImage(buf: Buffer, face: "front" | "back" = "front"): CardVisionResult {

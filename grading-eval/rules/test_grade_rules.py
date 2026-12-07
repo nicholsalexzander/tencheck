@@ -589,7 +589,11 @@ class EnclosedVetoFloor(unittest.TestCase):
         self.assertIn("TENCHECK_ENCLOSED_VETO_FLOOR", g["notes"])
         self.assertIn("0.75", g["definition"])
         self.assertIn("default OFF", g["notes"])
+        self.assertIn("enclosed_veto_floor.enabled", g["notes"])
+        self.assertIn("unset uses the JSON enabled value", g["notes"])
+        self.assertIn("no Python port", g["notes"])
         self.assertIn("enclosedByObject", g["definition"])
+        self.assertIn("overrides enabled in both directions", g["definition"])
 
 
 class HolderSpecularLuma(unittest.TestCase):

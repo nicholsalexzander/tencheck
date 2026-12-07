@@ -12,6 +12,7 @@
  * does not have edges on all four sides is never returned: the caller retakes
  * the photo instead of measuring a wrong outline.
  */
+import { enclosedVetoFloorEnabled, GRADE_RULES, type GradeRulesFile } from "@tencheck/shared";
 import type { Raster } from "./image";
 
 export type Pt = { x: number; y: number };
@@ -93,13 +94,20 @@ const ENCLOSED_AREA_MIN = 1.08;
  * Veto-only floor for enclosedByObject (assumption, Grading Lead 2026-12-07): the enclosing quad's
  * weakest side must be an edge over this share of its full length before it can veto a card.
  * Real enclosing objects measure 0.81-1.0; background-texture phantoms 0.50-0.64 (q72 app encode).
- * OFF by default; TENCHECK_ENCLOSED_VETO_FLOOR = 1/on/true turns it on.
+ * Default is grade-rules.json `enclosed_veto_floor.enabled` (false). Testing override:
+ * TENCHECK_ENCLOSED_VETO_FLOOR = 1/on/true/yes turns it on; 0/off/false/no turns it off;
+ * unset uses the JSON value.
  */
 export const ENCLOSED_VETO_FULL_SUPPORT = 0.75;
 export const ENCLOSED_VETO_FLOOR_ENV = "TENCHECK_ENCLOSED_VETO_FLOOR";
-export function enclosedVetoFloorActive(env: Record<string, string | undefined> = process.env): boolean {
+export function enclosedVetoFloorActive(
+  env: Record<string, string | undefined> = process.env,
+  rules: GradeRulesFile = GRADE_RULES,
+): boolean {
   const raw = env[ENCLOSED_VETO_FLOOR_ENV]?.trim().toLowerCase();
-  return raw === "1" || raw === "on" || raw === "true" || raw === "yes";
+  if (raw === "1" || raw === "on" || raw === "true" || raw === "yes") return true;
+  if (raw === "0" || raw === "off" || raw === "false" || raw === "no") return false;
+  return enclosedVetoFloorEnabled(rules);
 }
 /** Only an inner box this far off the card shape is walked out of (the photo aspect retake is 1.5%). */
 const ENCLOSING_MIN_INNER_ASPECT_PCT = 1.5;
@@ -725,9 +733,15 @@ function pick(em: EdgeMap, cands: Candidate[], maxAspectPct = ASPECT_SEARCH_MAX_
  * Is `inner` a window inside a bigger quad whose sides are strong object edges end to end and
  * stop at its corners? Such a quad is the real object (of any shape), so `inner` is not the card.
  */
-export function enclosedByObject(em: EdgeMap, all: Candidate[], inner: Candidate): boolean {
+export function enclosedByObject(
+  em: EdgeMap,
+  all: Candidate[],
+  inner: Candidate,
+  env: Record<string, string | undefined> = process.env,
+  rules: GradeRulesFile = GRADE_RULES,
+): boolean {
   const loose = scaleQuad(inner.quad, ENCLOSING_CONTAIN_SCALE);
-  const fullMin = enclosedVetoFloorActive() ? ENCLOSED_VETO_FULL_SUPPORT : ENCLOSING_FULL_SUPPORT;
+  const fullMin = enclosedVetoFloorActive(env, rules) ? ENCLOSED_VETO_FULL_SUPPORT : ENCLOSING_FULL_SUPPORT;
   return all.some(
     (c) =>
       c.area > inner.area * ENCLOSED_AREA_MIN &&

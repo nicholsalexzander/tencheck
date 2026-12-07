@@ -206,6 +206,14 @@ class PrecheckReference(unittest.TestCase):
         self.assertFalse(pr._specular_bands(bleed, quad, float(w)))
         self.assertTrue(pr._specular_bands(white, quad, float(w)))
 
+    def test_enclosed_by_object_is_a_documented_gap(self):
+        doc = pr.__doc__ or ""
+        self.assertIn("enclosedByObject", doc)
+        self.assertIn("Known gap", doc)
+        self.assertIn("no Python port", doc)
+        self.assertFalse(hasattr(pr, "enclosed_by_object"))
+        self.assertFalse(hasattr(pr, "enclosedByObject"))
+
     def test_first_failing_reason_order(self):
         pre = {
             "card_like": {"quad_detected": False, "aspect_error_pct": 50, "print_energy": 0, "colorfulness": 0},

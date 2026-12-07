@@ -260,20 +260,24 @@ ENCLOSED_VETO_FLOOR = {
     "definition": (
         "Veto-only floor for enclosedByObject (card-locator.ts): the enclosing quad's weakest side "
         "must be an edge over full_support of its full length (t 0.05-0.95) before it can veto a "
-        "card. The walk-out path that adopts an enclosing card-shaped quad still uses 0.60. OFF by "
-        "default: the code uses the existing 0.60 enclosing floor (ENCLOSING_FULL_SUPPORT). "
-        "TENCHECK_ENCLOSED_VETO_FLOOR = 1/on/true/yes turns the 0.75 floor on. Real enclosing "
-        "objects measure 0.81-1.0; background-texture phantoms 0.50-0.64 (q72 app encode)."
+        "card. The walk-out path that adopts an enclosing card-shaped quad still uses 0.60. Default "
+        "is this section's enabled flag (false): the code uses the existing 0.60 enclosing floor "
+        "(ENCLOSING_FULL_SUPPORT). TENCHECK_ENCLOSED_VETO_FLOOR, when set, overrides enabled in both "
+        "directions (1/on/true/yes turns the 0.75 floor on; 0/off/false/no off). Real enclosing "
+        "objects measure 0.81-1.0; "
+        "background-texture phantoms 0.50-0.64 (q72 app encode)."
     ),
     "status": "assumption",
     "interpretation": True,
     "source_url": "tencheck:design-assumption",
     "checked_date": "2026-12-07",
     "notes": (
-        "assumption, Grading Lead 2026-12-07. Veto-only floor of 0.75, default OFF. Testing "
-        "override: env TENCHECK_ENCLOSED_VETO_FLOOR = 1/on/true/yes turns it on; unset, empty, 0 or "
-        "off keep today's 0.60 floor. Do not enable in production without a separate owner approval. "
-        "Python reference: enclosedByObject lives only in card-locator.ts (documented gap)."
+        "assumption, Grading Lead 2026-12-07. Veto-only floor of 0.75, default OFF via "
+        "enclosed_veto_floor.enabled (false). Testing override: env TENCHECK_ENCLOSED_VETO_FLOOR = "
+        "1/on/true/yes turns it on, 0/off/false/no turns it off; unset uses the JSON enabled value. "
+        "Do not enable in production without a separate owner approval. Known gap: enclosedByObject "
+        "has no Python port; it lives only in card-locator.ts. The Python reference "
+        "(precheck_reference.py) documents the gap and does not implement it."
     ),
 }
 

@@ -379,6 +379,11 @@ export function sleeveBandThreshold(rules: GradeRulesFile = GRADE_RULES) {
   return rules.sleeve_band?.threshold ?? null;
 }
 
+/** JSON `enclosed_veto_floor.enabled`. False when the section is missing (the default). */
+export function enclosedVetoFloorEnabled(rules: GradeRulesFile = GRADE_RULES): boolean {
+  return rules.enclosed_veto_floor?.enabled === true;
+}
+
 /** JSON `retake_copy.fallback_user_message`: plain copy when no reason has its own message. */
 export function retakeFallbackUserMessage(rules: GradeRulesFile = GRADE_RULES): string {
   return rules.retake_copy?.fallback_user_message ?? "";

@@ -99,3 +99,10 @@ says what is known, the evidence, and the proposed follow-up. Nothing here is bu
   `precheck_card_not_found`. It is still rejected (never graded), just with the edges copy instead of
   the not-a-card copy. Making it not_card_like needs a screenshot cue (UI chrome, perfectly flat
   colour fields) that does not exist yet; not cheap, so documented only.
+
+## 6. enclosedByObject has no Python port (known gap)
+- The enclosing-object veto (`enclosedByObject` in card-locator.ts) lives only in TypeScript. It is
+  not in `precheck_reference.py` or `rules_precheck.py`. The Python reference documents the gap.
+- The veto-only 0.75 floor (`enclosed_veto_floor`, default off via JSON `enabled`) is therefore also
+  TypeScript-only. Env `TENCHECK_ENCLOSED_VETO_FLOOR` overrides the JSON flag in both directions.
+  Merging and turning the floor on each need owner approval.

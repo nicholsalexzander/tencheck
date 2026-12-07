@@ -8,9 +8,11 @@ non-card, because Gemini's is_trading_card gate still backs this up.
 
 This module is labeled uncalibrated. It is not a grade and never invents a score.
 
-enclosedByObject (card-locator.ts) is not ported here. The veto-only enclosing floor of 0.75
-(assumption, Grading Lead 2026-12-07) is OFF by default; TENCHECK_ENCLOSED_VETO_FLOOR =
-1/on/true/yes turns it on. See grade-rules.json `enclosed_veto_floor`.
+Known gap: enclosedByObject (card-locator.ts) has no Python port. It is not implemented here.
+The TypeScript locator uses a veto-only enclosing floor of 0.75 when grade-rules.json
+`enclosed_veto_floor.enabled` is true (default false). TENCHECK_ENCLOSED_VETO_FLOOR, when set,
+overrides that JSON flag in both directions (1/on/true/yes on; 0/off/false/no off).
+See grade-rules.json `enclosed_veto_floor`.
 """
 from __future__ import annotations
 

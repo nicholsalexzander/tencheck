@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { GRADE_RULES, type GradeRulesFile } from "@tencheck/shared";
 import {
   ENCLOSED_VETO_FLOOR_ENV,
   ENCLOSED_VETO_FULL_SUPPORT,
@@ -19,6 +20,13 @@ afterEach(() => {
   if (saved === undefined) delete process.env[ENCLOSED_VETO_FLOOR_ENV];
   else process.env[ENCLOSED_VETO_FLOOR_ENV] = saved;
 });
+
+function rulesWithFloor(enabled: boolean): GradeRulesFile {
+  return {
+    ...GRADE_RULES,
+    enclosed_veto_floor: { ...GRADE_RULES.enclosed_veto_floor!, enabled },
+  };
+}
 
 function support(minStep = 40): SideSupport {
   return { sides: [1, 1, 1, 1], min: 1, mean: 1, continued: false, steady: true, minStep };
@@ -103,43 +111,82 @@ describe("enclosedVetoFloorActive", () => {
     expect(enclosedVetoFloorActive({ [ENCLOSED_VETO_FLOOR_ENV]: "" })).toBe(false);
     expect(enclosedVetoFloorActive({ [ENCLOSED_VETO_FLOOR_ENV]: "0" })).toBe(false);
     expect(enclosedVetoFloorActive({ [ENCLOSED_VETO_FLOOR_ENV]: "off" })).toBe(false);
+    expect(enclosedVetoFloorActive({ [ENCLOSED_VETO_FLOOR_ENV]: "false" })).toBe(false);
+    expect(enclosedVetoFloorActive({ [ENCLOSED_VETO_FLOOR_ENV]: "no" })).toBe(false);
     expect(enclosedVetoFloorActive({ [ENCLOSED_VETO_FLOOR_ENV]: "1" })).toBe(true);
     expect(enclosedVetoFloorActive({ [ENCLOSED_VETO_FLOOR_ENV]: "on" })).toBe(true);
     expect(enclosedVetoFloorActive({ [ENCLOSED_VETO_FLOOR_ENV]: "true" })).toBe(true);
     expect(enclosedVetoFloorActive({ [ENCLOSED_VETO_FLOOR_ENV]: "yes" })).toBe(true);
   });
+
+  it("JSON default false gives the floor off; JSON true with no env gives it on", () => {
+    expect(GRADE_RULES.enclosed_veto_floor?.enabled).toBe(false);
+    expect(enclosedVetoFloorActive({}, GRADE_RULES)).toBe(false);
+    expect(enclosedVetoFloorActive({}, rulesWithFloor(false))).toBe(false);
+    expect(enclosedVetoFloorActive({}, rulesWithFloor(true))).toBe(true);
+  });
+
+  it("env on overrides JSON false; env off overrides JSON true", () => {
+    const jsonOff = rulesWithFloor(false);
+    const jsonOn = rulesWithFloor(true);
+    expect(enclosedVetoFloorActive({ [ENCLOSED_VETO_FLOOR_ENV]: "1" }, jsonOff)).toBe(true);
+    expect(enclosedVetoFloorActive({ [ENCLOSED_VETO_FLOOR_ENV]: "on" }, jsonOff)).toBe(true);
+    expect(enclosedVetoFloorActive({ [ENCLOSED_VETO_FLOOR_ENV]: "true" }, jsonOff)).toBe(true);
+    expect(enclosedVetoFloorActive({ [ENCLOSED_VETO_FLOOR_ENV]: "yes" }, jsonOff)).toBe(true);
+    expect(enclosedVetoFloorActive({ [ENCLOSED_VETO_FLOOR_ENV]: "0" }, jsonOn)).toBe(false);
+    expect(enclosedVetoFloorActive({ [ENCLOSED_VETO_FLOOR_ENV]: "off" }, jsonOn)).toBe(false);
+    expect(enclosedVetoFloorActive({ [ENCLOSED_VETO_FLOOR_ENV]: "false" }, jsonOn)).toBe(false);
+    expect(enclosedVetoFloorActive({ [ENCLOSED_VETO_FLOOR_ENV]: "no" }, jsonOn)).toBe(false);
+  });
 });
 
 describe("enclosedByObject veto floor", () => {
-  it("with the flag off, enclosedByObject uses 0.60", () => {
+  it("JSON default false: enclosedByObject uses 0.60 (unchanged vs current head)", () => {
     expect(ENCLOSING_FULL_SUPPORT).toBe(0.6);
     expect(ENCLOSED_VETO_FULL_SUPPORT).toBe(0.75);
+    expect(GRADE_RULES.enclosed_veto_floor?.enabled).toBe(false);
     delete process.env[ENCLOSED_VETO_FLOOR_ENV];
     expect(enclosedVetoFloorActive()).toBe(false);
 
     const { em, inner, outer } = sceneWithOuterSupport(0.6, 0.75);
     expect(fullLengthSupport(em, outer.quad)).toBeGreaterThanOrEqual(0.6);
     expect(fullLengthSupport(em, outer.quad)).toBeLessThan(0.75);
-    expect(enclosedByObject(em, [inner, outer], inner)).toBe(true);
+    expect(enclosedByObject(em, [inner, outer], inner, {}, GRADE_RULES)).toBe(true);
   });
 
-  it("with the flag on, the same mid-support encloser no longer vetoes", () => {
+  it("JSON true with no env: the same mid-support encloser no longer vetoes", () => {
     const { em, inner, outer } = sceneWithOuterSupport(0.6, 0.75);
-    process.env[ENCLOSED_VETO_FLOOR_ENV] = "1";
-    expect(enclosedVetoFloorActive()).toBe(true);
-    expect(enclosedByObject(em, [inner, outer], inner)).toBe(false);
+    expect(enclosedByObject(em, [inner, outer], inner, {}, rulesWithFloor(true))).toBe(false);
+  });
+
+  it("env on overrides JSON false", () => {
+    const { em, inner, outer } = sceneWithOuterSupport(0.6, 0.75);
+    expect(enclosedByObject(em, [inner, outer], inner, { [ENCLOSED_VETO_FLOOR_ENV]: "1" }, rulesWithFloor(false))).toBe(
+      false,
+    );
+  });
+
+  it("env off overrides JSON true", () => {
+    const { em, inner, outer } = sceneWithOuterSupport(0.6, 0.75);
+    expect(enclosedByObject(em, [inner, outer], inner, { [ENCLOSED_VETO_FLOOR_ENV]: "0" }, rulesWithFloor(true))).toBe(
+      true,
+    );
   });
 });
 
 describe("inspectCacheKey enclosed-veto flag", () => {
-  it("differs by flag state", () => {
+  it("includes the effective floor setting from JSON and env", () => {
     const buf = Buffer.from("enclosed-veto-cache-key");
-    delete process.env[ENCLOSED_VETO_FLOOR_ENV];
-    const off = inspectCacheKey(buf, "front");
-    process.env[ENCLOSED_VETO_FLOOR_ENV] = "1";
-    const on = inspectCacheKey(buf, "front");
-    expect(off).not.toBe(on);
-    expect(on).toContain("evf");
-    expect(off).not.toContain("evf");
+    const jsonOff = inspectCacheKey(buf, "front", {}, rulesWithFloor(false));
+    const jsonOn = inspectCacheKey(buf, "front", {}, rulesWithFloor(true));
+    const envOn = inspectCacheKey(buf, "front", { [ENCLOSED_VETO_FLOOR_ENV]: "1" }, rulesWithFloor(false));
+    const envOff = inspectCacheKey(buf, "front", { [ENCLOSED_VETO_FLOOR_ENV]: "0" }, rulesWithFloor(true));
+    expect(jsonOff).not.toBe(jsonOn);
+    expect(jsonOn).toContain("evf");
+    expect(jsonOff).not.toContain("evf");
+    expect(envOn).toContain("evf");
+    expect(envOff).not.toContain("evf");
+    expect(envOn).toBe(jsonOn);
+    expect(envOff).toBe(jsonOff);
   });
 });
