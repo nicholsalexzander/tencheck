@@ -180,7 +180,7 @@ describe("cv_prechecks from grade-rules.json", () => {
     const copy = "If the card is in a sleeve or holder, take it out. Otherwise, try a darker background.";
     expect(GRADE_RULES.sleeve_band?.enabled).toBe(true);
     expect(GRADE_RULES.sleeve_band?.notes).toContain("enabled per Alex 2026-12-06");
-    expect(GRADE_RULES.sleeve_band?.checked_date).toBe("2026-12-06");
+    expect(GRADE_RULES.sleeve_band?.checked_date).toBe("2026-12-07");
     expect(GRADE_RULES.sleeve_band?.status).toBe("assumption");
     expect(CV_PRECHECK_REASON_IDS).toContain("precheck_sleeve_band");
     const band = (extra: Record<string, unknown>) => ({

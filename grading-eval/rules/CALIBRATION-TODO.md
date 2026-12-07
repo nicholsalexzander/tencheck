@@ -1,4 +1,4 @@
-# Calibration TODO (PR #27 rounds 4-5, 2026-12-06)
+# Calibration TODO (PR #27 rounds 4-6, 2026-12-06 and 2026-12-07)
 
 Open gaps and engineer assumptions that need labeled photos or a Grading Lead decision. Each entry
 says what is known, the evidence, and the proposed follow-up. Nothing here is built yet.
@@ -23,38 +23,48 @@ says what is known, the evidence, and the proposed follow-up. Nothing here is bu
 - Accepted as a known limitation pending Grading Lead sign-off and Alex's OK. Follow-up: a
   contrast-adaptive edge threshold for cream stock on light surfaces, checked on real photos.
 
-## 3. Card in an opaque sleeve 1.03-1.15x (round 5: sleeve-band rule ON, partial)
-- GL sweep (36 opaque synthetics, 1.03-1.18x) on acb9960d: 8 of 18 sleeve images come back confident
-  and wrong (sample 1.03/1.06/1.09, crisp 1.03/1.06/1.09/1.12/1.15; IoU 0.946-0.758). Also in the GL
-  break set: sample and crisp sleeve1.06 (IoU 0.892). The modern-card sleeves are all not found.
+## 3. Card in an opaque sleeve 1.03-1.15x (round 6: inside-crop search)
 - Sleeve-band rule (grade-rules.json `sleeve_band`, rules_schema.SLEEVE_BAND; ON by default, enabled
   per Alex 2026-12-06; env TENCHECK_SLEEVE_BAND=0/off to turn off): a trusted outline with a uniform
   light band (>=75% of band pixels within 12 of each side's median, sides within 5, mean luma >=200)
   between it and a clean card-shaped quad 1.02-1.16x inside it is not confident and retakes as
   precheck_sleeve_band: "If the card is in a sleeve or holder, take it out. Otherwise, try a darker
-  background."
-- Measured (118-image GL/real list, flag off vs on, round4/sbcmp.py, 2026-12-06):
-  - Newly flagged sleeves: sample 1.06, sample 1.09, crisp 1.12 (+ break sample 1.06): 3 of the 9
-    sweep sleeves that were confident. Still confident and wrong with the rule on: sample 1.03,
-    crisp 1.03/1.06/1.09/1.15, modern 1.03 (and break crisp 1.06). The earlier offline 12/12 figure
-    used extra inner candidates (the second inside-only search); the shipped rule uses only the
-    locator's whole-photo candidates.
-  - Known gap: 1.03x sleeves (the band is too thin to measure). Follow-up: widen the centering and
-    edge-crop ranges a little for any card whose outline has a clean quad inside it at 1.02-1.06x, so
-    a sleeve-edge outline cannot give a falsely tight centering score; confirm on real sleeved photos.
-  - Zero new flags on Alex's 6 real photos at 1600 and 2400 (12 runs), the 4 E2 fixtures, the
-    toploaders (0/18 newly flagged; 5 of 18 were confident before and after) and every strict-harness
-    row (identical to flag off).
-- False flags (6 of 18 GL dark plain cards, 4 of 18 GL ratio plain cards; 10 total): synthetic
-  cards with a flat white border (dark white_ctrl x4, 50_50, 58_42; ratio white 1.08-1.16 x4). A flat
-  white border measures like the sleeve band (luma 238 vs 228). Those cards now retake with the sleeve
-  copy instead of being located. Before release this needs REAL white- and yellow-bordered card
-  photos (flat borders are common on real vintage and sports cards) to confirm the rule does not flag
-  them. If it does, raise luma_min or require a thin dark line between the bands, or turn it off.
+  background." Candidates come from the whole-photo list and, as of round 6, from a second search on
+  a crop inside the outline (same as holdsCardInside). Without that second search, a crisp sleeve's
+  card edge is often missing and the sleeve outline stays trusted (card-locator-sleeve-crisp.test.ts
+  on sleeve-crisp1p15.jpg fails if the inside search is removed).
+- Measured (118-image list, flag off vs on, round7/sb_{off,on}.json, 2026-12-07) after the inside-crop
+  search:
+  - Newly flagged sleeves: sample 1.06/1.09, crisp 1.06/1.09/1.12/1.15 (6 of 9 sweep sleeves that were
+    confident with the flag off), plus both break-set sleeves that were confident (sample and crisp
+    1.06). Trusted-wrong sleeves on the sweep (confident, IoU < 0.97) drop from 6 to 3, all 1.03x,
+    IoU 0.946-0.957. The earlier offline 12/12 figure used extra inner candidates; these are the
+    shipped-rule numbers.
+  - **Still trusted, 1.03x sleeves and 1.06x toploaders, IoU 0.946-0.967:** sample sleeve 1.03 (0.946),
+    crisp sleeve 1.03 (0.946), modern sleeve 1.03 (0.957); crisp toploader 1.06 (0.954), sample
+    toploader 1.06 (0.967); also sample toploader 1.03 (0.946). The 1.03x band is too thin to measure.
+    Follow-up: real sleeved and toploader phone photos, then a wider centering/edge-crop range so a
+    sleeve-edge outline cannot give a falsely tight centering score.
+  - **Sleeve regression vs main:** on main (`4be93d95`) the sweep sleeves were not trusted (whole-photo
+    fitted, quad+occlusion retake). At this head a mis-seated card in a sleeve can still get a
+    confident outline (the 1.03x cases above, and any sleeved photo the band misses) and then a
+    **wrong centering subgrade**, because centering is measured from the sleeve outline, not the
+    card. The band reduces that (crisp 1.06/1.09/1.15 now retake instead of grading) but does not
+    close it. Follow-up: never grade centering from a sleeve/holder outline; confirm on real photos.
+  - **False-flag rate on real white borders is unknown.** The rule flags 10 of 36 GL ratio/dark plain
+    synthetic cards with a flat white border (dark white_ctrl x4, 50_50, 58_42; ratio white 1.08-1.16
+    x4; luma ~238 vs sleeve ~228), including the standard test card (hybrid and scan-service tests
+    turn the flag off in-file). It also flags the real 1958 Topps Jim Brown scan (raw9 wood 1000 and
+    1300, precheck_sleeve_band with the flag on; located and confident with the flag off). Until
+    there are more real white- and yellow-bordered card photos (flat borders are common on vintage
+    and sports cards), the real-world false-flag rate is unknown. If it stays high, raise luma_min or
+    require a thin dark line between the bands, or turn the rule off.
+  - **All sleeve-band thresholds stay assumptions** until there are real sleeved phone photos (clear
+    plastic shows the table through the gap, plus a specular stripe). Zero new flags on Alex's 6 real
+    photos at 1600 (list) pending the 1600+2400 official rerun, the 4 E2 fixtures, and the toploaders
+    that were already not flagged (0 newly flagged among the ones that stay confident).
 - The synthetic sleeve/toploader gives precheck_holder signal_count 0, so the holder check does not
   back this up.
-- Follow-up: real sleeved-card photos (clear plastic shows the table through the gap, plus a specular
-  stripe), then a band-transparency test; or a camera-guide prompt to remove sleeves.
 
 ## 4. Held-card cutoff is 1.16x, not the proposed 1.03x cap (round 5 recalibration)
 - A ~1.03x cap is not possible: real cards have their own card-shaped nested frames at 1.04-1.13x
@@ -75,10 +85,11 @@ says what is known, the evidence, and the proposed follow-up. Nothing here is bu
 - Cost:
   - GL ratio 1.20x/1.25x print-window cards (6) are not found. Their windows sit at 1.20/1.25x, which
     is exactly the GL box 1.25 (inner card at 1.255x).
-  - crisp sleeve1.15 went from not found to confident-wrong (IoU 0.758): its inner card sits at
-    1.151x, the same as the dark windows. Not fixed (round 5): the cutoff cannot go back to 1.15x
-    without rejecting the GL dark plain cards again, and the sleeve-band rule does not flag this
-    image. Documented gap, same as item 3.
+  - crisp sleeve1.15 went from not found to confident-wrong (IoU 0.758) at the 1.16x cutoff: its
+    inner card sits at 1.151x, the same as the dark windows. The cutoff cannot go back to 1.15x
+    without rejecting the GL dark plain cards again. Round 6: the sleeve-band inside-crop search
+    now flags this image (precheck_sleeve_band), so it is no longer graded from the sleeve outline.
+    See item 3.
 - 1.16x vs 1.157x: the margin between the GL dark-window cards (1.151-1.157x) and the cutoff is
   0.3-0.9%. It is a synthetic-set calibration; it needs real dark-border cards (black or navy
   borders with a card-shaped inner frame) to confirm or move the 1.16x cutoff.
