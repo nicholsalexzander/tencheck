@@ -509,19 +509,10 @@ class RetakeCopy(unittest.TestCase):
         too_small = by["resolution"]["user_message"]
         self.assertEqual(retake_user_message(["occlusion", "resolution"], RULES), too_small)
         self.assertEqual(
-            retake_user_message(["occlusion"], RULES, hints={"holder_signal_count": 1}),
+            retake_user_message(["precheck_holder"], RULES),
             copy_["extra_user_messages"]["holder_sleeve"],
         )
-        self.assertEqual(
-            retake_user_message(
-                ["occlusion"], RULES, hints={"quad_fit_residual_px": 52, "max_side_residual_px": 0.41}
-            ),
-            copy_["extra_user_messages"]["holder_sleeve"],
-        )
-        self.assertEqual(
-            retake_user_message(["occlusion", "resolution"], RULES, hints={"holder_signal_count": 1}),
-            too_small,
-        )
+        self.assertIn("covering part of the card", retake_user_message(["occlusion"], RULES))
 
 
 class GlareOpening(unittest.TestCase):

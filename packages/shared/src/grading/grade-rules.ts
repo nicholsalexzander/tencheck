@@ -392,86 +392,29 @@ export function retakeFallbackUserMessage(rules: GradeRulesFile = GRADE_RULES): 
 export const HOLDER_SLEEVE_RETAKE_MESSAGE =
   "Remove the card from its holder or sleeve and retake.";
 
-/** Optional CV numbers already measured. Used only to pick copy; never changes the decision. */
-export type RetakeMessageHints = {
-  holder_signal_count?: number;
-  quad_fit_residual_px?: number;
-  max_side_residual_px?: number;
-};
-
-const SIZE_RETAKE_IDS = ["resolution", "native_density"] as const;
-const BITE_INHERIT_QUAD_RESIDUAL_PX = 3;
-const BITE_INHERIT_SIDE_RESIDUAL_PX = 1;
-
 export function holderSleeveRetakeMessage(rules: GradeRulesFile = GRADE_RULES): string {
   return rules.retake_copy?.extra_user_messages?.holder_sleeve ?? HOLDER_SLEEVE_RETAKE_MESSAGE;
-}
-
-export function retakeMessageHintsFromPhotoQuality(
-  photoQuality: { holder_signal_count?: number; quad_fit_residual_px?: number; max_side_residual_px?: number } | null | undefined,
-): RetakeMessageHints | undefined {
-  if (!photoQuality) return undefined;
-  const hints: RetakeMessageHints = {};
-  if (typeof photoQuality.holder_signal_count === "number" && Number.isFinite(photoQuality.holder_signal_count)) {
-    hints.holder_signal_count = photoQuality.holder_signal_count;
-  }
-  if (typeof photoQuality.quad_fit_residual_px === "number" && Number.isFinite(photoQuality.quad_fit_residual_px)) {
-    hints.quad_fit_residual_px = photoQuality.quad_fit_residual_px;
-  }
-  if (typeof photoQuality.max_side_residual_px === "number" && Number.isFinite(photoQuality.max_side_residual_px)) {
-    hints.max_side_residual_px = photoQuality.max_side_residual_px;
-  }
-  return hints.holder_signal_count != null || hints.quad_fit_residual_px != null || hints.max_side_residual_px != null
-    ? hints
-    : undefined;
-}
-
-/**
- * Holder-sleeve copy when CV already counted a holder signal, or when occlusion is the
- * bite-inheritance misfire (blob/quad residual > 3 and located per-side max residual <= 1).
- * Resolution / native_density still win.
- */
-export function shouldShowHolderSleeveMessage(
-  reasons: readonly string[] | undefined,
-  hints?: RetakeMessageHints,
-): boolean {
-  if (SIZE_RETAKE_IDS.some((id) => reasons?.includes(id))) return false;
-  if (reasons?.includes("precheck_holder")) return true;
-  if ((hints?.holder_signal_count ?? 0) >= 1) return true;
-  if (
-    reasons?.includes("occlusion") &&
-    (hints?.quad_fit_residual_px ?? 0) > BITE_INHERIT_QUAD_RESIDUAL_PX &&
-    hints?.max_side_residual_px != null &&
-    hints.max_side_residual_px <= BITE_INHERIT_SIDE_RESIDUAL_PX
-  ) {
-    return true;
-  }
-  return false;
 }
 
 /**
  * Copy for a retake: CV pre-check, not_a_card, then the reason that comes first in
  * `retake_copy.priority` (most actionable first) with a JSON user_message; else the fallback.
- * Never returns a raw rule id. `hints` only remap the message; they do not change reasons.
+ * Never returns a raw rule id. `precheck_holder` maps to the holder-sleeve copy.
  */
 export function retakeUserMessage(
   reasons: readonly string[] | undefined,
   rules: GradeRulesFile = GRADE_RULES,
   fallback = "",
-  hints?: RetakeMessageHints,
 ): string {
-  const sizeFirst = SIZE_RETAKE_IDS.some((id) => reasons?.includes(id));
-  const holderCopy = shouldShowHolderSleeveMessage(reasons, hints) && !sizeFirst;
   const cvMsg = cvPrecheckUserMessage(reasons, cvPrechecks(rules));
   if (cvMsg) {
-    if (holderCopy && reasons?.includes("precheck_holder")) return holderSleeveRetakeMessage(rules);
+    if (reasons?.includes("precheck_holder")) return holderSleeveRetakeMessage(rules);
     return cvMsg;
   }
   if (reasons?.includes("not_a_card")) {
     const msg = notACardUserMessage(rules);
     if (msg) return msg;
   }
-  if (holderCopy) return holderSleeveRetakeMessage(rules);
   const priority = rules.retake_copy?.priority ?? [];
   const rank = (id: string) => {
     const i = priority.indexOf(id);

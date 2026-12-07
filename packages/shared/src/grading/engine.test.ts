@@ -1376,23 +1376,6 @@ describe("resolution floor at a 2400 px upload (Grading Lead probe: a true 1200 
     expect(est.photo_quality.summary).toMatch(/too small in the photo/);
     expect(est.photo_quality.summary).not.toMatch(/covering part of the card/);
   });
-
-  it("keeps the occlusion reason on bite-inheritance misfire and shows the holder-sleeve copy", () => {
-    const f = defaultFindings();
-    f.photo_quality[0] = {
-      ...f.photo_quality[0]!,
-      occlusion: true,
-      quad_fit_residual_px: 52,
-      outline_fit_residual_px: { top: 0.41, right: 0.2, bottom: 0.3, left: 0.1 },
-    };
-    const result = evaluateFindings(f, GRADE_RULES, [], "PSA");
-    const est = estimateFromEngine({ findings: f, result, grader: "PSA", cardName: "Holder", cardCategory: "sports" });
-    expect(est.retake_reasons).toEqual(expect.arrayContaining(["occlusion"]));
-    expect(est.retake_reasons).not.toContain("precheck_holder");
-    expect(est.photo_quality.summary).toBe("Remove the card from its holder or sleeve and retake.");
-    expect(est.photo_quality.quad_fit_residual_px).toBe(52);
-    expect(est.photo_quality.max_side_residual_px).toBe(0.41);
-  });
 });
 
 describe("retake copy (PR #27 round 3): plain words, fixed priority, never a raw rule id", () => {
@@ -1467,23 +1450,11 @@ describe("retake copy (PR #27 round 3): plain words, fixed priority, never a raw
     expect(retakeUserMessage(["occlusion", "resolution"])).not.toMatch(/covering part of the card/);
   });
 
-  it("shows the holder-sleeve copy for holder signals or bite-inheritance occlusion", () => {
+  it("shows the holder-sleeve copy for the precheck_holder reason id", () => {
     const sleeve = "Remove the card from its holder or sleeve and retake.";
     expect(GRADE_RULES.retake_copy?.extra_user_messages.holder_sleeve).toBe(sleeve);
     expect(retakeUserMessage(["precheck_holder"])).toBe(sleeve);
-    expect(retakeUserMessage(["occlusion"], GRADE_RULES, "", { holder_signal_count: 1 })).toBe(sleeve);
-    expect(
-      retakeUserMessage(["occlusion"], GRADE_RULES, "", {
-        quad_fit_residual_px: 52,
-        max_side_residual_px: 0.41,
-      }),
-    ).toBe(sleeve);
-    expect(
-      retakeUserMessage(["occlusion", "resolution"], GRADE_RULES, "", { holder_signal_count: 1 }),
-    ).toMatch(/too small in the photo/);
-    expect(retakeUserMessage(["occlusion"], GRADE_RULES, "", { quad_fit_residual_px: 0.8 })).toMatch(
-      /covering part of the card/,
-    );
+    expect(retakeUserMessage(["occlusion"])).toMatch(/covering part of the card/);
   });
 
   it("the engine summary for a glare retake is the glare copy, not 'Retake required. <ids>'", () => {

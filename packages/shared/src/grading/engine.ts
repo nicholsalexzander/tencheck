@@ -20,7 +20,6 @@ import {
   retakeUserMessage,
   type GradeRulesFile,
   type GradeStep,
-  type RetakeMessageHints,
   type RulesGraderId,
 } from "./grade-rules";
 import { firstFailingReason, isCvPrecheckReason } from "./cv-prechecks";
@@ -801,25 +800,6 @@ function companySubgrade(
   };
 }
 
-function maxSideResidualPx(photo: GradeFindings["photo_quality"][number]): number | undefined {
-  const sides = photo.outline_fit_residual_px;
-  if (!sides) return undefined;
-  return Math.max(sides.top, sides.right, sides.bottom, sides.left);
-}
-
-/** Message hints from CV numbers already on the findings. Does not change retake reasons. */
-export function retakeMessageHintsFromFindings(findings: GradeFindings): RetakeMessageHints {
-  const photos = findings.photo_quality ?? [];
-  const holder = findings.precheck?.holder_plastic.signal_count;
-  const quad = photos.length ? Math.max(...photos.map((p) => p.quad_fit_residual_px)) : undefined;
-  const sides = photos.map(maxSideResidualPx).filter((n): n is number => n != null);
-  const hints: RetakeMessageHints = {};
-  if (typeof holder === "number" && Number.isFinite(holder)) hints.holder_signal_count = holder;
-  if (quad != null && Number.isFinite(quad)) hints.quad_fit_residual_px = quad;
-  if (sides.length) hints.max_side_residual_px = Math.max(...sides);
-  return hints;
-}
-
 export function estimateFromEngine(input: {
   findings: GradeFindings;
   result: EngineResult;
@@ -845,7 +825,6 @@ export function estimateFromEngine(input: {
   };
   const reasons = result.retake.reasons;
   const has = (id: string) => reasons.includes(id) || reasons.some((r) => r.startsWith(`${id}:`) || r === id);
-  const hints = retakeMessageHintsFromFindings(findings);
   push("blur", has("blur_global") || has("blur_corner") ? "reshoot_required" : "pass");
   push("glare", has("glare_global") || has("glare_critical") ? "reshoot_required" : "pass");
   push("angle", has("skew") || has("aspect") ? "reshoot_required" : "pass");
@@ -870,7 +849,7 @@ export function estimateFromEngine(input: {
   const missingBack = has("missing_face");
   const cannot = result.cannot_grade;
   const withholdNumbers = reshoot || cannot;
-  const retakeCopy = retakeUserMessage(reasons, GRADE_RULES, retakeFallbackUserMessage(GRADE_RULES), hints);
+  const retakeCopy = retakeUserMessage(reasons, GRADE_RULES, retakeFallbackUserMessage(GRADE_RULES));
   const selectedRange =
     !withholdNumbers && pred.engine_status === "graded" && pred.low != null && pred.high != null
       ? { low: pred.low, high: pred.high }
@@ -927,9 +906,6 @@ export function estimateFromEngine(input: {
           : `Measured findings mapped through grade-rules.json (${GRADE_RULES.schema_version}). Weakest attribute: ${pred.limiting_attribute}.`,
       holder_present: findings.flags.holder_present,
       missing_back: missingBack,
-      ...(hints.holder_signal_count != null ? { holder_signal_count: hints.holder_signal_count } : {}),
-      ...(hints.quad_fit_residual_px != null ? { quad_fit_residual_px: hints.quad_fit_residual_px } : {}),
-      ...(hints.max_side_residual_px != null ? { max_side_residual_px: hints.max_side_residual_px } : {}),
       capture_guidance: reshoot
         ? reasons.includes("not_a_card") || reasons.some((id) => isCvPrecheckReason(id))
           ? [retakeCopy]

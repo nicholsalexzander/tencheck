@@ -9,14 +9,6 @@ const axisSchema = z.object({
 });
 export type AxisFinding = z.infer<typeof axisSchema>;
 
-export const outlineFitResidualSidesSchema = z.object({
-  top: z.number(),
-  right: z.number(),
-  bottom: z.number(),
-  left: z.number(),
-});
-export type OutlineFitResidualSides = z.infer<typeof outlineFitResidualSidesSchema>;
-
 export const photoQualityImageSchema = z.object({
   face: z.enum(["front", "back"]),
   card_long_side_px: z.number(),
@@ -33,8 +25,6 @@ export const photoQualityImageSchema = z.object({
   occlusion: z.boolean(),
   /** Diagnostic: image rectangle vs flood-fill outline. Residual 0 is ambiguous without this. */
   quad_source: quadSourceSchema.optional(),
-  /** Per-side outline-fit residual of the located quad (not the inherited blob residual). */
-  outline_fit_residual_px: outlineFitResidualSidesSchema.optional(),
 });
 export type PhotoQualityImage = z.infer<typeof photoQualityImageSchema>;
 
