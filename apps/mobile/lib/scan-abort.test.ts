@@ -44,7 +44,8 @@ describe("grading cancel", () => {
     expect(grading).toContain("onBack={goBack}");
     expect(grading).toContain("GRADING_CANCEL_HREF");
     expect(grading).toContain("shouldDropInFlightScan");
-    expect(grading).toContain("signal: controller.signal");
+    expect(grading).toContain("submitScanDraft(draft, { run: runScan })");
+    expect(grading).not.toContain("runScan(draft, { signal: controller.signal })");
     expect(ui).toContain("onBack");
     expect(ui).toContain("label=\"Try again\"");
     expect(ui).toContain("label=\"Back\"");

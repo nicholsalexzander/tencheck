@@ -137,4 +137,23 @@ describe("Expo fetch FormData parts", () => {
     expect(appended[0]?.name).toBe("front");
     expect(isExpoFetchFormPart(appended[0]?.value)).toBe(true);
   });
+
+  it("appends capture_aspect_warning next to the other upload fields when present", async () => {
+    const withWarning = await buildScanUploadForm({
+      grader: "PSA",
+      scanId: "scan-1",
+      parts: scanUploadParts({ frontUri: FRONT, backUri: null }),
+      capture_aspect_warning: "tall_preview_crop",
+      readBytes: async () => jpegBytes(),
+    });
+    expect(withWarning.get("capture_aspect_warning")).toBe("tall_preview_crop");
+    expect(withWarning.get("grader")).toBe("PSA");
+
+    const without = await buildScanUploadForm({
+      grader: "PSA",
+      parts: scanUploadParts({ frontUri: FRONT, backUri: null }),
+      readBytes: async () => jpegBytes(),
+    });
+    expect(without.get("capture_aspect_warning")).toBeNull();
+  });
 });

@@ -1,6 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { SCAN_JPEG_QUALITY, SCAN_MAX_LONG_EDGE_PX, downscaleSize } from "@tencheck/shared";
-import { manipulatorActionsFor, prepareScanPhoto, prepareScanPhotos, resolveImageManipulator } from "./prepare-photo";
+import {
+  captureAspectWarning,
+  manipulatorActionsFor,
+  prepareScanPhoto,
+  prepareScanPhotos,
+  resolveImageManipulator,
+} from "./prepare-photo";
 
 describe("on-device downscale", () => {
   it("plans a long-edge resize for 12MP photos and jpeg compress", () => {
@@ -121,5 +127,45 @@ describe("on-device downscale", () => {
     expect(calls.slice(1).every((c) => c.uri === "file://cam.jpg")).toBe(true);
     expect(out.uri).toBe("file://step3.jpg");
     expect(out.bytes).toBe(900_000);
+  });
+});
+
+describe("capture aspect warning", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("does not warn on a 3:4 portrait capture", () => {
+    expect(captureAspectWarning(3024, 4032)).toBeUndefined();
+    expect(captureAspectWarning(1800, 2400)).toBeUndefined();
+  });
+
+  it("warns on the old tall iOS preview crop without blocking prepare", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(captureAspectWarning(1860, 4032)).toBe("tall_preview_crop");
+    expect(captureAspectWarning(1105, 2400)).toBe("tall_preview_crop");
+    const out = await prepareScanPhoto("file://tall.jpg", {
+      width: 1860,
+      height: 4032,
+      sizeOf: async () => 380_000,
+      manipulate: async () => ({ uri: "file://tall-out.jpg", width: 1107, height: 2400 }),
+    });
+    expect(out.uri).toBe("file://tall-out.jpg");
+    expect(out.capture_aspect_warning).toBe("tall_preview_crop");
+    expect(warn).toHaveBeenCalled();
+    const logged = JSON.parse(String(warn.mock.calls[0]?.[0]));
+    expect(logged.capture_aspect_warning).toBe("tall_preview_crop");
+    expect(logged.width).toBe(1860);
+    expect(logged.height).toBe(4032);
+  });
+});
+
+describe("expected upload dimensions", () => {
+  it("3:4 input becomes 1800x2400; the old tall crop stayed ~1107x2400", () => {
+    expect(downscaleSize(3024, 4032)).toEqual({ width: 1800, height: 2400, didScale: true });
+    expect(manipulatorActionsFor(3024, 4032)).toEqual([{ resize: { height: SCAN_MAX_LONG_EDGE_PX } }]);
+    const old = downscaleSize(1860, 4032);
+    expect(old).toEqual({ width: 1107, height: 2400, didScale: true });
+    expect(old.width).toBeLessThan(1200);
   });
 });

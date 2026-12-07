@@ -33,6 +33,8 @@ export type ScanPayload = {
 };
 
 export type ScanDraft = {
+  /** Client id for this pair of photos so remounts can share one in-flight upload. */
+  id?: string;
   /** Known sample catalog id when the client already identified the card. */
   cardId?: string;
   frontUri: string;
@@ -43,6 +45,8 @@ export type ScanDraft = {
   backHeight?: number;
   /** Per-scan override. When omitted, the persisted default grader is used. */
   grader?: GraderId;
+  /** Set after a successful submit so a remount does not upload again. */
+  submitted?: boolean;
 };
 
 export type StoredEvent = {

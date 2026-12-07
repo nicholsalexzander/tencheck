@@ -100,11 +100,15 @@ export async function buildScanUploadForm(input: {
   scanId?: string;
   parts: readonly ScanUploadPart[];
   readBytes?: BytesReader;
+  capture_aspect_warning?: string;
 }): Promise<FormData> {
   const form = new FormData();
   if (input.cardId) form.append("cardId", input.cardId);
   form.append("grader", input.grader);
   if (input.scanId) form.append("scanId", input.scanId);
+  if (input.capture_aspect_warning) {
+    form.append("capture_aspect_warning", input.capture_aspect_warning);
+  }
   await appendScanUploadParts(form, input.parts, { readBytes: input.readBytes });
   return form;
 }

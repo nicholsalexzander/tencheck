@@ -12,7 +12,8 @@ import { Aurora } from "../components/Aurora";
 import { Button, ErrorCard, PreviewChip, Screen } from "../components/ui";
 import { SAMPLE_CARD, SAMPLE_CARD_BACK } from "../lib/fixtures";
 import { GRADING_CANCEL_HREF, shouldDropInFlightScan } from "../lib/scan-abort";
-import { PaywallNeededError, errorPresentation, getScanDraft, isPreviewMode, runScan } from "../lib/scan";
+import { PaywallNeededError, clearScanDraft, errorPresentation, getScanDraft, isPreviewMode, runScan } from "../lib/scan";
+import { requestFailedScanRetry, submitScanDraft } from "../lib/scan-submit";
 import { scanPhotoSources } from "../lib/scan-photos";
 import { useShotMode } from "../lib/shot";
 import { tapSuccess } from "../lib/haptics";
@@ -72,7 +73,7 @@ export default function GradingScreen() {
           router.replace("/scan");
           return;
         }
-        const result = await runScan(draft, { signal: controller.signal });
+        const result = await submitScanDraft(draft, { run: runScan });
         const wait = Math.max(0, 2800 - (Date.now() - started));
         await new Promise((r) => setTimeout(r, wait));
         if (cancelled || shouldDropInFlightScan(controller.signal)) return;
@@ -86,6 +87,7 @@ export default function GradingScreen() {
         }
         try {
           router.replace(`/result/${result.id}`);
+          clearScanDraft();
         } catch (navErr) {
           throw navErr instanceof Error ? navErr : new Error("navigation failed after success");
         }
@@ -142,6 +144,7 @@ export default function GradingScreen() {
             debug={error.debug}
             onRetry={() => {
               setError(null);
+              requestFailedScanRetry();
               router.replace("/grading");
             }}
             onBack={goBack}
