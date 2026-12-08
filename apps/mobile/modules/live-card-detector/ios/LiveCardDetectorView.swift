@@ -1,4 +1,5 @@
 import AVFoundation
+import Darwin
 import ExpoModulesCore
 import UIKit
 import Vision
@@ -17,6 +18,7 @@ import Vision
 final class LiveCardDetectorView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate, AVCapturePhotoCaptureDelegate {
   let onObservations = EventDispatcher()
   let onError = EventDispatcher()
+  let onLog = EventDispatcher()
 
   private let session = AVCaptureSession()
   private let sessionQueue = DispatchQueue(label: "tencheck.live-card-detector.session")
@@ -32,8 +34,8 @@ final class LiveCardDetectorView: ExpoView, AVCaptureVideoDataOutputSampleBuffer
   private var observers: [NSObjectProtocol] = []
 
   private let captureTimeout: TimeInterval = 12
-  /// Grading Lead may still change this; keep it one named constant.
-  private let MAX_FINDER_ZOOM: Double = 3.0
+  /// Grading Lead cap. One named constant so a later change is a one-line edit.
+  private let MAX_FINDER_ZOOM: Double = 2.5
 
   private let rectangleRequest: VNDetectRectanglesRequest = {
     let request = VNDetectRectanglesRequest()
@@ -161,11 +163,11 @@ final class LiveCardDetectorView: ExpoView, AVCaptureVideoDataOutputSampleBuffer
       self.configureSessionIfNeeded()
       guard self.sessionConfigured, !self.session.isRunning else { return }
       self.session.startRunning()
-      // commitConfiguration applies the .photo format and can reset zoom; set
-      // focus/zoom on the live format, then log the factor actually in effect.
+      // commitConfiguration applies the .photo format and can reset zoom /
+      // activeFormat; set photo dimensions and focus on the live format.
       if let device = self.cameraDevice {
+        self.applyMaxPhotoDimensions(device)
         self.configureFocus(device)
-        self.logEffectiveFocus(device)
       }
     }
   }
@@ -231,15 +233,6 @@ final class LiveCardDetectorView: ExpoView, AVCaptureVideoDataOutputSampleBuffer
       photoOutput.maxPhotoQualityPrioritization = .quality
     }
 
-    if #available(iOS 16.0, *) {
-      let largest = device.activeFormat.supportedMaxPhotoDimensions.max { a, b in
-        Int(a.width) * Int(a.height) < Int(b.width) * Int(b.height)
-      }
-      if let largest {
-        photoOutput.maxPhotoDimensions = largest
-      }
-    }
-
     if let connection = videoOutput.connection(with: .video), connection.isVideoOrientationSupported {
       connection.videoOrientation = .portrait
     }
@@ -257,9 +250,25 @@ final class LiveCardDetectorView: ExpoView, AVCaptureVideoDataOutputSampleBuffer
     sessionConfigured = true
   }
 
+  /// Request the live format's largest still. Must run after startRunning so
+  /// activeFormat is the committed .photo format (same stale-format class as build 20).
+  private func applyMaxPhotoDimensions(_ device: AVCaptureDevice) {
+    if #available(iOS 16.0, *) {
+      let largest = device.activeFormat.supportedMaxPhotoDimensions.max { a, b in
+        Int(a.width) * Int(a.height) < Int(b.width) * Int(b.height)
+      }
+      if let largest {
+        photoOutput.maxPhotoDimensions = largest
+      }
+    }
+  }
+
   /// Near-subject focus for a card. Zoom keeps the card at the 60% bar while the phone stays
   /// at or beyond the lens minimum focus distance (WWDC21 10047 / AVCamBarcode pattern).
   private func configureFocus(_ device: AVCaptureDevice) {
+    let minFocusMm = Double(device.minimumFocusDistance)
+    var computed = 1.0
+    var clamped = 1.0
     do {
       try device.lockForConfiguration()
       defer { device.unlockForConfiguration() }
@@ -267,32 +276,62 @@ final class LiveCardDetectorView: ExpoView, AVCaptureVideoDataOutputSampleBuffer
       if device.isAutoFocusRangeRestrictionSupported { device.autoFocusRangeRestriction = .near }
       if device.isFocusPointOfInterestSupported { device.focusPointOfInterest = CGPoint(x: 0.5, y: 0.5) }
       if device.isSmoothAutoFocusSupported { device.isSmoothAutoFocusEnabled = false }
-      let minFocusMm = Double(device.minimumFocusDistance)
-      var zoom = 1.0
       if minFocusMm > 0 {
         // Card long side 88.9mm at 70% of the frame's long side, +15% distance margin.
         let fovLong = Double(device.activeFormat.videoFieldOfView) * Double.pi / 180
         let halfTan = tan(fovLong / 2)
         if halfTan > 0 {
           let distForTarget = (88.9 / 0.70) / 2 / halfTan
-          zoom = min(max(1.0, (minFocusMm * 1.15) / distForTarget), min(MAX_FINDER_ZOOM, Double(device.activeFormat.videoMaxZoomFactor)))
-          device.videoZoomFactor = CGFloat(zoom)
+          computed = (minFocusMm * 1.15) / distForTarget
+          clamped = min(max(1.0, computed), min(MAX_FINDER_ZOOM, Double(device.activeFormat.videoMaxZoomFactor)))
+          device.videoZoomFactor = CGFloat(clamped)
         }
       }
     } catch {
       // Focus tuning is best effort; capture still works with defaults.
     }
+    logFocus(
+      device,
+      minFocusMm: minFocusMm,
+      computedZoom: computed,
+      clampedZoom: clamped
+    )
   }
 
-  private func logEffectiveFocus(_ device: AVCaptureDevice) {
-    #if DEBUG
-    NSLog(
-      "[live-card-detector] lens=builtInWideAngleCamera minFocusDistanceMm=%.1f videoZoomFactor=%.2f fovDeg=%.1f",
-      Double(device.minimumFocusDistance),
-      Double(device.videoZoomFactor),
-      Double(device.activeFormat.videoFieldOfView)
-    )
-    #endif
+  /// Release + Debug. Same JSON console.info path as capture_photo_size (no PII).
+  private func logFocus(
+    _ device: AVCaptureDevice,
+    minFocusMm: Double,
+    computedZoom: Double,
+    clampedZoom: Double
+  ) {
+    let payload: [String: Any] = [
+      "event": "live_card_detector_focus",
+      "lens": "builtInWideAngleCamera",
+      "model": hardwareModel(),
+      "min_focus_distance_mm": minFocusMm,
+      "computed_zoom": computedZoom,
+      "clamped_zoom": clampedZoom,
+      "video_zoom_factor": Double(device.videoZoomFactor)
+    ]
+    if JSONSerialization.isValidJSONObject(payload),
+       let data = try? JSONSerialization.data(withJSONObject: payload),
+       let line = String(data: data, encoding: .utf8) {
+      NSLog("%@", line)
+    }
+    DispatchQueue.main.async { [weak self] in
+      self?.onLog(payload)
+    }
+  }
+
+  /// Hardware identifier (e.g. iPhone14,5). Avoids the user-assigned phone name.
+  private func hardwareModel() -> String {
+    var info = utsname()
+    uname(&info)
+    return withUnsafeBytes(of: &info.machine) { raw in
+      guard let base = raw.baseAddress else { return "unknown" }
+      return String(cString: base.assumingMemoryBound(to: CChar.self))
+    }
   }
 
   private func rejectPendingOnSessionQueue(_ error: DetectorError) {

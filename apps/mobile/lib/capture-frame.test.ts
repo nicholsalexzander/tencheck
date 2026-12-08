@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { SCAN_MAX_LONG_EDGE_PX, downscaleSize } from "@tencheck/shared";
 import {
   CAPTURE_PHOTO_SIZE_EVENT,
+  LIVE_CARD_DETECTOR_FOCUS_EVENT,
   IOS_AVCAPTURE_PICTURE_PRESETS,
   MIN_GUIDE_LONG_FRACTION,
   MIN_NUMERIC_PICTURE_LONG_SIDE,
@@ -9,6 +10,7 @@ import {
   cameraPreviewTop,
   captureFrameWidth,
   capturePhotoSizeLogLine,
+  liveCardDetectorFocusLogLine,
   choosePictureSize,
   guideLongFraction,
   largestFourByThreePictureSize,
@@ -186,6 +188,25 @@ describe("largestFourByThreePictureSize", () => {
     expect(refused.refused).toBe(true);
     expect(refused.width).toBe(480);
     expect(refused.height).toBe(640);
+  });
+
+  it("emits a Release live_card_detector_focus line with model, min focus, and both zoom values", () => {
+    const line = liveCardDetectorFocusLogLine({
+      model: "iPhone14,5",
+      minFocusDistanceMm: 150,
+      computedZoom: 2.8,
+      clampedZoom: 2.5,
+      videoZoomFactor: 2.5,
+    });
+    const logged = JSON.parse(line) as Record<string, unknown>;
+    expect(logged.event).toBe(LIVE_CARD_DETECTOR_FOCUS_EVENT);
+    expect(logged.event).toBe("live_card_detector_focus");
+    expect(logged.lens).toBe("builtInWideAngleCamera");
+    expect(logged.model).toBe("iPhone14,5");
+    expect(logged.min_focus_distance_mm).toBe(150);
+    expect(logged.computed_zoom).toBe(2.8);
+    expect(logged.clamped_zoom).toBe(2.5);
+    expect(logged.video_zoom_factor).toBe(2.5);
   });
 });
 

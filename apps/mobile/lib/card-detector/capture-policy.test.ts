@@ -115,7 +115,8 @@ describe("guidance bands", () => {
     const g = guidanceForDetection(detection({ corners: portraitCard({ height: 0.5 }) }));
     expect(g.id).toBe("move_closer");
     expect(g.message).toBe(GUIDANCE_COPY.move_closer);
-    expect(g.message).toMatch(/15–25 cm/);
+    expect(g.message).toMatch(/fills the guide and looks sharp/);
+    expect(g.message).not.toMatch(/15–25 cm/);
   });
 
   it("does not ask to move closer just because margin is above 12%", () => {

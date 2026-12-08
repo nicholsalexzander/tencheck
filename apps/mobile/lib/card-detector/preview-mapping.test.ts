@@ -56,18 +56,29 @@ describe("native still capture must reject instead of crashing", () => {
     expect(src).toContain("pending.uniqueID == uniqueID");
     expect(src).toContain("photo.resolvedSettings.uniqueID");
     expect(src).toContain("MAX_FINDER_ZOOM");
+    expect(src).toContain("MAX_FINDER_ZOOM: Double = 2.5");
+    expect(src).not.toMatch(/MAX_FINDER_ZOOM:\s*Double\s*=\s*3\.0/);
     const startFn = src.slice(src.indexOf("private func startSession()"), src.indexOf("private func stopSession()"));
     expect(startFn.indexOf("startRunning()")).toBeGreaterThan(-1);
-    expect(startFn.indexOf("startRunning()")).toBeLessThan(startFn.indexOf("configureFocus(device)"));
-    expect(startFn.indexOf("configureFocus(device)")).toBeLessThan(startFn.indexOf("logEffectiveFocus(device)"));
+    expect(startFn.indexOf("startRunning()")).toBeLessThan(startFn.indexOf("applyMaxPhotoDimensions(device)"));
+    expect(startFn.indexOf("applyMaxPhotoDimensions(device)")).toBeLessThan(startFn.indexOf("configureFocus(device)"));
     const configureFn = src.slice(
       src.indexOf("private func configureSessionIfNeeded()"),
-      src.indexOf("private func configureFocus"),
+      src.indexOf("private func applyMaxPhotoDimensions"),
     );
     expect(configureFn).toContain("session.commitConfiguration()");
+    expect(configureFn).toContain("session.sessionPreset = .photo");
     expect(configureFn).not.toContain("configureFocus(");
-    const logFn = src.slice(src.indexOf("private func logEffectiveFocus"), src.indexOf("private func rejectPendingOnSessionQueue"));
-    expect(logFn).toContain("device.videoZoomFactor");
-    expect(logFn).not.toContain("zoom,");
+    expect(configureFn).not.toContain("maxPhotoDimensions");
+    expect(src).toContain("settings.maxPhotoDimensions = photoOutput.maxPhotoDimensions");
+    const logFn = src.slice(src.indexOf("private func logFocus("), src.indexOf("private func hardwareModel"));
+    expect(logFn).toContain("live_card_detector_focus");
+    expect(logFn).toContain("min_focus_distance_mm");
+    expect(logFn).toContain("computed_zoom");
+    expect(logFn).toContain("clamped_zoom");
+    expect(logFn).toContain("NSLog");
+    expect(logFn).not.toContain("#if DEBUG");
+    expect(src).not.toContain("UIDevice.current.name");
+    expect(src).toContain("private func hardwareModel()");
   });
 });

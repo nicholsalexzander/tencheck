@@ -13,7 +13,7 @@ import { shouldAutoCapture } from "../lib/card-detector/stability";
 import type { CardCaptureResult } from "../lib/card-detector/types";
 import { useLiveCardFinder } from "../lib/card-detector/use-live-card-finder";
 import { tapMedium, tapSuccess } from "../lib/haptics";
-import { cameraPreviewSize, cameraPreviewTop } from "../lib/capture-frame";
+import { cameraPreviewSize, cameraPreviewTop, logLiveCardDetectorFocus } from "../lib/capture-frame";
 import { color, fontFamily } from "../lib/theme";
 import { CardQuadOverlay } from "./CardQuadOverlay";
 
@@ -117,6 +117,9 @@ export function LiveCardCapture({
             enabled
             style={{ width: preview.width, height: preview.height }}
             onObservations={finder.onObservations}
+            onLog={(event) => {
+              logLiveCardDetectorFocus(event.nativeEvent);
+            }}
           />
         ) : (
           <Pressable

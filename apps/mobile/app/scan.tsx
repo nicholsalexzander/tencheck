@@ -57,6 +57,7 @@ import {
   choosePictureSize,
   liveDetectorPictureSize,
   logCapturePhotoSize,
+  logLiveCardDetectorFocus,
   logPictureSizeChoice,
 } from "../lib/capture-frame";
 import { CARD_ASPECT, color, fontFamily } from "../lib/theme";
@@ -344,6 +345,9 @@ export default function ScanScreen() {
             enabled
             style={{ width: preview.width, height: preview.height }}
             onObservations={finder.onObservations}
+            onLog={(event) => {
+              logLiveCardDetectorFocus(event.nativeEvent);
+            }}
             onError={(event) => {
               logNativeStillFailure(event.nativeEvent?.message ?? "Live card detector onError");
               const fallback = nativeFinderRuntimeFallback("onError");

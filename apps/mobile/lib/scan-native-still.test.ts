@@ -127,6 +127,8 @@ describe("finder fallback UX", () => {
     expect(screenSrc).toContain('nativeFinderRuntimeFallback("onError")');
     expect(screenSrc).toContain("nativeFinderRuntimeFallback(finder.availability)");
     expect(screenSrc).toContain("NATIVE_STILL_FALLBACK_MESSAGE");
+    expect(screenSrc).toContain("onLog");
+    expect(screenSrc).toContain("logLiveCardDetectorFocus");
     expect(screenSrc).not.toMatch(/onError[\s\S]{0,400}Live detection isn't available on this device/);
   });
 
