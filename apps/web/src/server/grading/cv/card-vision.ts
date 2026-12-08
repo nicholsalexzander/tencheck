@@ -37,7 +37,7 @@ import {
   type PrecheckFaceLog,
 } from "../../scan-request-log";
 import type { Quad } from "./card-locator";
-import { detectionEdges, enclosedVetoFloorActive, locateCard, quadArea, quadIoU, SAME_OBJECT_IOU, sleeveBandHit, validateOutline } from "./card-locator";
+import { containsQuad, detectionEdges, enclosedVetoFloorActive, locateCard, quadArea, quadIoU, SAME_OBJECT_IOU, sleeveBandHit, validateOutline } from "./card-locator";
 
 export type { QuadSource };
 
@@ -177,6 +177,13 @@ const FITTED_DIRECT_ASPECT_MAX_PCT = 1.5;
 const LOCATED_AGREE_IOU = 0.9;
 /** A located quad replaces a whole-photo outline only when it is clearly smaller than the photo. */
 const FRAME_LOCATED_AREA_MAX = 0.8;
+/**
+ * Fitted-blob edge support at or below this means the blob is not a real object outline (a cloth
+ * or mat that swallowed the card and ran to the frame). Real enclosing objects measure 0.81-1.0;
+ * background-texture phantoms 0.50-0.64. 0.20 sits well below those so holder/print-window/screenshot
+ * blobs still skip the wide locator. Scan 14f3f129's cloth+card blob had support 0.
+ */
+const PLAIN_BLOB_SUPPORT_MAX = 0.2;
 /** A fitted outline this close to a photo edge is the photo edge, not a verified card edge. */
 const FRAME_TOUCH_MARGIN_PCT = CARD_LIKE_FRAME_TOUCH_PCT;
 /** CV runs on at most this long edge; the warp samples the full-size upload. */
@@ -1359,18 +1366,31 @@ function toSourceQuad(q: [Point, Point, Point, Point], toSource: number): [Point
   }) as [Point, Point, Point, Point];
 }
 
+function locateInsidePlainBlob(
+  located: NonNullable<ReturnType<typeof locateCard>>,
+  blob: OutlineFit,
+  imgArea: number,
+): boolean {
+  if (aspectErrorPct(located.width, located.height) > LOCATED_ASPECT_MAX_PCT) return false;
+  if (quadArea(located.quad) > FRAME_LOCATED_AREA_MAX * imgArea) return false;
+  return containsQuad(blob.fittedQuad as unknown as Quad, located.quad);
+}
+
 /**
  * Locator result that may be trusted for scoring, or null.
  * - tight: a quad within LOCATED_ASPECT_MAX_PCT whose sides stop at its corners (not a window cut
  *   from a bigger printed object). When the legacy outline is the photo edge it must also be
  *   clearly smaller than the photo.
+ * - plain surround: a frame-touching cloth/mat blob with no object edge of its own. A clean
+ *   card-aspect quad fully inside it still wins; the wide locator is not required to agree with
+ *   the blob (scan 14f3f129).
  * - agree: a quad within the card_like cap that coincides with a card-shaped legacy blob.
  */
 function locateConfident(
   raster: Raster,
   det: ReturnType<typeof detectionEdges>,
   legacy: { outline: OutlineFit; source: QuadSource } | null,
-  ctx: { frameLike: boolean; legacyCardShaped: boolean; cap: number },
+  ctx: { frameLike: boolean; legacyCardShaped: boolean; cap: number; plainSurround: boolean },
 ): ReturnType<typeof locateCard> {
   const imgArea = raster.width * raster.height;
   const tight = locateCard(raster, det, { maxAspectPct: LOCATED_ASPECT_MAX_PCT, cleanCorners: true });
@@ -1380,6 +1400,15 @@ function locateConfident(
     !(ctx.frameLike && quadArea(tight.quad) > FRAME_LOCATED_AREA_MAX * imgArea)
   ) {
     return tight;
+  }
+  // Uniform cloth/mat that swallowed the card and touched the frame: the fitted blob is not a
+  // real object, so skip the usual "must agree with the blob" wide path and still take a clean
+  // card-aspect quad fully inside it.
+  if (ctx.plainSurround && legacy) {
+    if (tight && locateInsidePlainBlob(tight, legacy.outline, imgArea)) return tight;
+    const wide = locateCard(raster, det);
+    if (wide && locateInsidePlainBlob(wide, legacy.outline, imgArea)) return wide;
+    return null;
   }
   if (!legacy || ctx.frameLike || !ctx.legacyCardShaped) return null;
   const wide = locateCard(raster, det);
@@ -1417,6 +1446,7 @@ function inspectCardImageUncached(buf: Buffer, face: "front" | "back"): CardVisi
   // Its sides are the photo's edges, which no edge check can verify: never confident.
   let frameLike = false;
   let legacyCardShaped = false;
+  let plainSurround = false;
   if (box) {
     const cardW = box.maxX - box.minX + 1;
     const cardH = box.maxY - box.minY + 1;
@@ -1439,11 +1469,20 @@ function inspectCardImageUncached(buf: Buffer, face: "front" | "back"): CardVisi
         confident = wide != null && quadIoU(wide.quad, chosen.outline.fittedQuad) >= LOCATED_AGREE_IOU;
       }
       if (!confident && legacyCardShaped && touchesFrame) frameLike = true;
+      // Cloth/mat with no object edge of its own: still allow a card fully inside the blob,
+      // even when the blob itself is not card-shaped.
+      if (
+        touchesFrame &&
+        check.support.min <= PLAIN_BLOB_SUPPORT_MAX &&
+        check.support.mean <= PLAIN_BLOB_SUPPORT_MAX
+      ) {
+        plainSurround = true;
+      }
       if (!confident && legacyCardShaped && chosen.outline.residualPx > OCCLUSION_RESIDUAL_PX) biteBlob = chosen.outline;
     }
   }
   if (!confident) {
-    const located = locateConfident(raster, det, chosen, { frameLike, legacyCardShaped, cap });
+    const located = locateConfident(raster, det, chosen, { frameLike, legacyCardShaped, cap, plainSurround });
     if (located) {
       const bitten = biteBlob != null && quadIoU(biteBlob.fittedQuad, located.quad) >= SAME_OBJECT_IOU;
       chosen = {

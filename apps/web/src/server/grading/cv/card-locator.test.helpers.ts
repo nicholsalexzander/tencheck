@@ -54,6 +54,73 @@ export function fillRect(dst: Raster, x0: number, y0: number, x1: number, y1: nu
   }
 }
 
+/**
+ * Light-bordered card on a dark cloth that covers most of a 3:4 frame and touches
+ * the top edge, over a contrasting pink/red table visible as side and bottom strips.
+ * Recreates scan 14f3f129 geometry: the flood-fill blob is cloth+card, frame-touching.
+ */
+export function cardOnDarkClothOverTable(opts: {
+  face?: "front" | "back";
+  /** Source upload size. Default 1200×1600 (working raster of a 2400×3200 upload). */
+  width?: number;
+  height?: number;
+  /** Card height as a fraction of the frame. Front 0.81, back 0.78. */
+  heightFrac: number;
+  leftFrac: number;
+  topFrac: number;
+}): { png: Buffer; gt: Quad } {
+  const W = opts.width ?? 1200;
+  const H = opts.height ?? 1600;
+  const face = opts.face ?? "front";
+  const cardH = Math.round(opts.heightFrac * H);
+  const cardW = Math.round((cardH * 63.5) / 88.9);
+  const ox = Math.round(opts.leftFrac * W);
+  const oy = Math.round(opts.topFrac * H);
+  const card = decodeImage(
+    syntheticCardPng({
+      width: cardW,
+      height: cardH,
+      margin: 0,
+      face,
+      left: 36,
+      right: 32,
+      top: 34,
+      bottom: 32,
+    }),
+  );
+  const data = new Uint8ClampedArray(W * H * 4);
+  // Pink/red table fills the frame; dark cloth covers most of it and touches the top.
+  const table: [number, number, number] = [214, 72, 118];
+  const clothInsetX = Math.max(24, Math.round(W * 0.02));
+  const clothBottom = H - Math.max(80, Math.round(H * 0.05));
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const o = (y * W + x) * 4;
+      const onCloth = x >= clothInsetX && x < W - clothInsetX && y < clothBottom;
+      if (onCloth) {
+        const n = (noise(x, y, 19) - 0.5) * 6;
+        data[o] = 16 + n;
+        data[o + 1] = 14 + n;
+        data[o + 2] = 18 + n;
+      } else {
+        data[o] = table[0];
+        data[o + 1] = table[1];
+        data[o + 2] = table[2];
+      }
+      data[o + 3] = 255;
+    }
+  }
+  const bg: Raster = { width: W, height: H, data };
+  paste(bg, card, ox, oy);
+  const gt: Quad = [
+    { x: ox, y: oy },
+    { x: ox + cardW, y: oy },
+    { x: ox + cardW, y: oy + cardH },
+    { x: ox, y: oy + cardH },
+  ];
+  return { png: encodePng(bg), gt };
+}
+
 /** A standard card about half the frame height, centred on wood. */
 export function cardOnWood(): { png: Buffer; gt: Quad } {
   const cardH = 640;
