@@ -5,11 +5,14 @@ import {
   appVersionFrom,
   GEMINI_LOG_MESSAGE_MAX,
   GEMINI_RPC_STATUS_MAX,
+  geminiAttemptFlagsFromResponse,
   geminiUsageFromResponse,
   logScanRequest,
+  recordFaceCvTimings,
   recordPrecheckLog,
   recordRetakeReasons,
   recordScanId,
+  recordScanTimings,
   type PrecheckScanLog,
   requestIdFrom,
   sanitizeGeminiLogText,
@@ -20,6 +23,70 @@ import {
 } from "./scan-request-log";
 
 const FAKE_GEMINI_KEY = "AIzaSyFakeKeyNeverLogThis1234567890abcd";
+
+describe("geminiAttemptFlagsFromResponse", () => {
+  it("reads is_trading_card.value, is_trading_card.confidence, and flags.holder_present.value", () => {
+    expect(
+      geminiAttemptFlagsFromResponse({
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  text: JSON.stringify({
+                    is_trading_card: { value: false, confidence: 0.81 },
+                    flags: { holder_present: { value: true, confidence: 0.9 } },
+                  }),
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    ).toEqual({
+      is_trading_card: false,
+      is_trading_card_confidence: 0.81,
+      holder_present: true,
+    });
+  });
+
+  it("returns nulls when the body is missing, unparsable, or a timeout with no JSON", () => {
+    expect(geminiAttemptFlagsFromResponse(null)).toEqual({
+      is_trading_card: null,
+      is_trading_card_confidence: null,
+      holder_present: null,
+    });
+    expect(geminiAttemptFlagsFromResponse({ error: { status: "UNAVAILABLE" } })).toEqual({
+      is_trading_card: null,
+      is_trading_card_confidence: null,
+      holder_present: null,
+    });
+    expect(
+      geminiAttemptFlagsFromResponse({
+        candidates: [{ content: { parts: [{ text: "{not-json" }] } }],
+      }),
+    ).toEqual({
+      is_trading_card: null,
+      is_trading_card_confidence: null,
+      holder_present: null,
+    });
+    expect(
+      geminiAttemptFlagsFromResponse({
+        candidates: [
+          {
+            content: {
+              parts: [{ text: JSON.stringify({ flags: { holder_present: { confidence: 0.4 } } }) }],
+            },
+          },
+        ],
+      }),
+    ).toEqual({
+      is_trading_card: null,
+      is_trading_card_confidence: null,
+      holder_present: null,
+    });
+  });
+});
 
 describe("scan request log", () => {
   it("builds one JSON line with request id, status, duration, and app version", () => {
@@ -617,7 +684,83 @@ describe("gemini usageMetadata on scans log", () => {
       status: "timeout",
       outcome: "timeout",
       usage: null,
+      is_trading_card: null,
+      is_trading_card_confidence: null,
+      holder_present: null,
     });
+    expectPrivateScanLog(line);
+    info.mockRestore();
+  });
+
+  it("logs is_trading_card, confidence, and holder_present from a parsed attempt, null on timeout", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const request = new Request("http://localhost/api/scans", {
+      headers: { "x-app-version": "12" },
+    });
+    try {
+      await withScanLogContext(async () => {
+        const pending = requestGeminiFindings({
+          crops: [{ id: "front_tl", png: SECRET_PNG, width: 1, height: 1 }],
+          cardName: SECRET_CARD,
+          key: FAKE_GEMINI_KEY,
+          model: DEFAULT_GEMINI_MODEL,
+          fallbackModel: DEFAULT_GEMINI_FALLBACK_MODEL,
+          attemptTimeoutMs: GEMINI_ATTEMPT_TIMEOUT_MS,
+          transport: async (_body, model) => {
+            if (model === DEFAULT_GEMINI_MODEL) {
+              await new Promise(() => {});
+              return { ok: false, json: null };
+            }
+            return {
+              ok: true,
+              status: 200,
+              json: okGeminiJson(EXAMPLE_USAGE),
+            };
+          },
+        });
+        await vi.advanceTimersByTimeAsync(GEMINI_ATTEMPT_TIMEOUT_MS);
+        const result = await pending;
+        expect(result.ok).toBe(true);
+        logScanRequest(request, 200, 0);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    const line = String(info.mock.calls[0]?.[0]);
+    const logged = JSON.parse(line) as {
+      gemini_attempt_log?: Array<{
+        model: string;
+        status?: number | string;
+        outcome?: string;
+        is_trading_card: boolean | null;
+        is_trading_card_confidence: number | null;
+        holder_present: boolean | null;
+      }>;
+    };
+    expect(logged.gemini_attempt_log).toHaveLength(2);
+    expect(logged.gemini_attempt_log?.[0]).toEqual(
+      expect.objectContaining({
+        model: DEFAULT_GEMINI_MODEL,
+        status: "timeout",
+        outcome: "timeout",
+        is_trading_card: null,
+        is_trading_card_confidence: null,
+        holder_present: null,
+      }),
+    );
+    expect(logged.gemini_attempt_log?.[1]).toEqual(
+      expect.objectContaining({
+        model: DEFAULT_GEMINI_FALLBACK_MODEL,
+        status: 200,
+        outcome: "ok",
+        is_trading_card: true,
+        is_trading_card_confidence: 0.95,
+        holder_present: false,
+      }),
+    );
+    expect(line).not.toMatch(/inlineData|image\/png|base64|https?:\/\/|AIza|key=/i);
     expectPrivateScanLog(line);
     info.mockRestore();
   });
@@ -713,6 +856,51 @@ describe("precheck numbers on scans log", () => {
       },
     ],
   };
+
+  it("adds timings_ms to the JSON line only when recorded", () => {
+    const without = JSON.parse(scanRequestLogLine({ requestId: "r", status: 200, durationMs: 1, appVersion: null }));
+    expect(without.timings_ms).toBeUndefined();
+    const line = scanRequestLogLine({
+      requestId: "r",
+      status: 200,
+      durationMs: 1,
+      appVersion: null,
+      timings: {
+        multipart_parse: 12,
+        inspect_front: 1100,
+        inspect_back: 980,
+        gemini: 33600,
+        persist: 40,
+        front: { decode: 80, downscale: 200, outline: 400, warp: 150, crops: 90, glare: 120, precheck: 50, encode: 20 },
+      },
+    });
+    expect(JSON.parse(line).timings_ms).toEqual({
+      multipart_parse: 12,
+      inspect_front: 1100,
+      inspect_back: 980,
+      gemini: 33600,
+      persist: 40,
+      front: { decode: 80, downscale: 200, outline: 400, warp: 150, crops: 90, glare: 120, precheck: 50, encode: 20 },
+    });
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    try {
+      withScanLogContext(() => {
+        recordScanTimings({ multipart_parse: 9, inspect_front: 50 });
+        recordFaceCvTimings("front", { decode: 7, outline: 20 });
+        recordFaceCvTimings("front", { warp: 11 });
+        logScanRequest(new Request("http://localhost/api/scans"), 200, Date.now());
+      });
+      const logged = JSON.parse(String(info.mock.calls.at(-1)?.[0])) as {
+        timings_ms?: { multipart_parse?: number; inspect_front?: number; front?: { decode?: number; outline?: number; warp?: number } };
+      };
+      expect(logged.timings_ms?.multipart_parse).toBe(9);
+      expect(logged.timings_ms?.inspect_front).toBe(50);
+      expect(logged.timings_ms?.front).toEqual({ decode: 7, outline: 20, warp: 11 });
+    } finally {
+      info.mockRestore();
+    }
+    expect(() => recordScanTimings({ persist: 1 })).not.toThrow();
+  });
 
   it("adds the precheck block to the JSON line only when recorded", () => {
     const without = JSON.parse(scanRequestLogLine({ requestId: "r", status: 200, durationMs: 1, appVersion: null }));

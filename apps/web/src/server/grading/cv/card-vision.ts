@@ -30,7 +30,12 @@ import {
 } from "@tencheck/shared";
 import { decodeImage, encodePng, lumaAt, toGray, type Raster } from "./image";
 import { failClosedPrecheck, measureFindingsPrecheck } from "./prechecks";
-import type { OutlineFitResidualSides, PrecheckFaceLog } from "../../scan-request-log";
+import {
+  recordFaceCvTimings,
+  type FaceCvTimingsMs,
+  type OutlineFitResidualSides,
+  type PrecheckFaceLog,
+} from "../../scan-request-log";
 import type { Quad } from "./card-locator";
 import { detectionEdges, enclosedVetoFloorActive, locateCard, quadArea, quadIoU, SAME_OBJECT_IOU, sleeveBandHit, validateOutline } from "./card-locator";
 
@@ -1383,11 +1388,20 @@ function locateConfident(
 }
 
 function inspectCardImageUncached(buf: Buffer, face: "front" | "back"): CardVisionResult {
+  const timings: FaceCvTimingsMs = {};
+  const stamp = (extra?: FaceCvTimingsMs): void => {
+    recordFaceCvTimings(face, extra ? { ...timings, ...extra } : timings);
+  };
+  const tDecode = Date.now();
   const source = decodeImage(buf);
+  timings.decode = Date.now() - tDecode;
   // CV runs on a <=1600 px working copy; the rectified card is sampled from the full upload.
+  const tDownscale = Date.now();
   const raster = downscaleRaster(source, WORK_LONG_PX);
+  timings.downscale = Date.now() - tDownscale;
   const toSource = source.width / raster.width;
   const { width: canonicalWidth, height: canonicalHeight } = canonicalSize();
+  const tOutline = Date.now();
   const bg = backgroundLuma(raster);
   const box = foregroundBBox(raster, bg, SEGMENT_LUMA_DELTA);
   const det = detectionEdges(raster);
@@ -1457,8 +1471,10 @@ function inspectCardImageUncached(buf: Buffer, face: "front" | "back"): CardVisi
       confident = false;
     }
   }
+  timings.outline = Date.now() - tOutline;
   if (!chosen) {
     // Nothing card-shaped and no edges: same fail-closed precheck as before (not card-like).
+    stamp();
     return {
       ok: false,
       reason: reasonOf("quad", "Card outline must be found to rectify and measure."),
@@ -1491,9 +1507,12 @@ function inspectCardImageUncached(buf: Buffer, face: "front" | "back"): CardVisi
   // Residual, not skew: a bite on a card tilted 4°+ is still occlusion.
   const occlusion = residual > OCCLUSION_RESIDUAL_PX;
   const sourceQuad = toSourceQuad(fittedQuad, toSource);
+  const tWarp = Date.now();
   const warped = warpPerspective(source, sourceQuad, canonicalWidth, canonicalHeight);
   const gray = toGray(warped);
   const blur = laplacianVariance(gray, warped.width, warped.height);
+  timings.warp = Date.now() - tWarp;
+  const tCrops = Date.now();
   const crops = makeCrops(warped, face);
   const cornerCrops = crops.filter((c) => /_(tl|tr|bl|br)$/.test(c.id));
   const cornerBlur = Math.min(
@@ -1502,7 +1521,10 @@ function inspectCardImageUncached(buf: Buffer, face: "front" | "back"): CardVisi
       return laplacianVariance(toGray(r), r.width, r.height);
     }),
   );
+  timings.crops = Date.now() - tCrops;
+  const tGlare = Date.now();
   const glare = glareOnCornersOrEdges(warped);
+  timings.glare = Date.now() - tGlare;
   const photo: PhotoQualityImage = {
     face,
     card_long_side_px: longSide,
@@ -1520,6 +1542,7 @@ function inspectCardImageUncached(buf: Buffer, face: "front" | "back"): CardVisi
     quad_source: quadSource,
   };
   const centering = measureCentering(warped);
+  const tPrecheck = Date.now();
   const precheck = measureFindingsPrecheck({
     cardRegion: warped,
     source: raster,
@@ -1529,6 +1552,7 @@ function inspectCardImageUncached(buf: Buffer, face: "front" | "back"): CardVisi
     quadDetected: true,
     quadSource,
   });
+  timings.precheck = Date.now() - tPrecheck;
   // The precheck still answers "is this a card-shaped printed object?" from the best outline we
   // have. A non-confident outline never grades: ok:false below stops findings and the Gemini call.
   // Edges wording (card_not_found) only when that outline also runs to the frame (margin < 1%).
@@ -1546,6 +1570,7 @@ function inspectCardImageUncached(buf: Buffer, face: "front" | "back"): CardVisi
   if (!confident) {
     // Never measure or grade from an outline that image edges do not confirm (this includes
     // every whole-photo outline).
+    stamp();
     return {
       ok: false,
       reason: reasonOf("quad", "Card outline must be found to rectify and measure."),
@@ -1554,10 +1579,14 @@ function inspectCardImageUncached(buf: Buffer, face: "front" | "back"): CardVisi
       diagnostics,
     };
   }
+  const tEncode = Date.now();
+  const warpedPng = encodePng(warped);
+  timings.encode = Date.now() - tEncode;
+  stamp();
   return {
     ok: true,
     warped,
-    warpedPng: encodePng(warped),
+    warpedPng,
     quad,
     photo,
     centering,

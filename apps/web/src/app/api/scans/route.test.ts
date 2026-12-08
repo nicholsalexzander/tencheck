@@ -39,8 +39,8 @@ describe("scans route payload guard", () => {
 });
 
 describe("scans route duration", () => {
-  it("exports maxDuration 60 so Vercel does not kill the function at the old 10s default", () => {
-    expect(maxDuration).toBe(60);
+  it("exports maxDuration 120 so Vercel does not kill the function at the 60s Fluid default", () => {
+    expect(maxDuration).toBe(120);
     expect(maxDuration).toBe(SCAN_ROUTE_MAX_DURATION_SECONDS);
   });
 

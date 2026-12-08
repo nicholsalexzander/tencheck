@@ -510,6 +510,7 @@ function rememberGeminiCall(
     quotaMetric,
     retryDelayMs,
     usage: geminiUsageLogWithCost(geminiUsageFromResponse(json)),
+    json,
   });
   return {
     ...upstream,

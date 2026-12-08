@@ -33,6 +33,15 @@ export type GeminiUsageLog = {
   candidatesTokensDetails?: GeminiModalityTokenCount[];
 };
 
+export type GeminiAttemptFlagsLog = {
+  /** `is_trading_card.value` from the parsed findings JSON, or `null`. */
+  is_trading_card: boolean | null;
+  /** `is_trading_card.confidence` from the parsed findings JSON, or `null`. */
+  is_trading_card_confidence: number | null;
+  /** `flags.holder_present.value` from the parsed findings JSON, or `null`. */
+  holder_present: boolean | null;
+};
+
 export type GeminiAttemptLog = {
   model: string;
   /** Upstream HTTP status, or `"timeout"` / `"aborted"` when there was no response. */
@@ -45,6 +54,9 @@ export type GeminiAttemptLog = {
   retryDelayMs?: number;
   /** Gemini `usageMetadata` for this try, or `null` when missing / failed / timed out. */
   usage: GeminiUsageLog | null;
+  is_trading_card: boolean | null;
+  is_trading_card_confidence: number | null;
+  holder_present: boolean | null;
 };
 
 /** First primary try's HTTP status plus Google RPC string, when available. */
@@ -101,12 +113,39 @@ export type PrecheckScanLog = {
   faces: PrecheckFaceLog[];
 };
 
+/** Per-face CV step times in milliseconds. Log-only; omitted keys were not run. */
+export type FaceCvTimingsMs = {
+  decode?: number;
+  downscale?: number;
+  outline?: number;
+  warp?: number;
+  crops?: number;
+  glare?: number;
+  precheck?: number;
+  encode?: number;
+};
+
+/**
+ * Wall-clock steps on the `scans` log (`timings_ms`). Numbers are milliseconds.
+ * Gemini per-attempt latency is also on `gemini_attempt_log[].latency_ms`.
+ */
+export type ScanTimingsMs = {
+  multipart_parse?: number;
+  inspect_front?: number;
+  inspect_back?: number;
+  gemini?: number;
+  persist?: number;
+  front?: FaceCvTimingsMs;
+  back?: FaceCvTimingsMs;
+};
+
 type ScanLogStore = {
   gemini?: GeminiScanLog;
   precheck?: PrecheckScanLog;
   scanId?: string;
   /** Final retake reason codes shown to the user (estimate.retake_reasons). */
   retakeReasons?: string[];
+  timings?: ScanTimingsMs;
 };
 
 const scanLogAls = new AsyncLocalStorage<ScanLogStore>();
@@ -117,6 +156,75 @@ export function withScanLogContext<T>(fn: () => T): T {
 
 function finiteTokenCount(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function booleanOrNull(value: unknown): boolean | null {
+  return typeof value === "boolean" ? value : null;
+}
+
+const EMPTY_ATTEMPT_FLAGS: GeminiAttemptFlagsLog = {
+  is_trading_card: null,
+  is_trading_card_confidence: null,
+  holder_present: null,
+};
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  return value as Record<string, unknown>;
+}
+
+function findingsObjectFromGeminiResponse(json: unknown): Record<string, unknown> | null {
+  const envelope = asRecord(json);
+  if (!envelope) return null;
+  const candidates = envelope.candidates;
+  if (Array.isArray(candidates) && candidates[0]) {
+    const parts = asRecord(asRecord(candidates[0])?.content)?.parts;
+    const text = Array.isArray(parts)
+      ? parts
+          .map((part) => {
+            const raw = asRecord(part)?.text;
+            return typeof raw === "string" ? raw : "";
+          })
+          .join("")
+      : "";
+    if (text) {
+      try {
+        const parsed = JSON.parse(text) as unknown;
+        const findings = asRecord(parsed);
+        if (findings) return findings;
+      } catch {
+        /* unparsable model text */
+      }
+    }
+  }
+  if (envelope.is_trading_card != null || envelope.flags != null) return envelope;
+  return null;
+}
+
+function flagValue(flag: unknown): boolean | null {
+  if (typeof flag === "boolean") return flag;
+  return booleanOrNull(asRecord(flag)?.value);
+}
+
+/**
+ * Pull `is_trading_card` / `holder_present` from one attempt's Gemini JSON.
+ * Never throws. Missing or unparsable fields are `null`. Does not copy prompt
+ * text, images, URLs, or keys.
+ */
+export function geminiAttemptFlagsFromResponse(json: unknown): GeminiAttemptFlagsLog {
+  try {
+    const findings = findingsObjectFromGeminiResponse(json);
+    if (!findings) return { ...EMPTY_ATTEMPT_FLAGS };
+    const card = findings.is_trading_card;
+    const cardRec = asRecord(card);
+    return {
+      is_trading_card: flagValue(card),
+      is_trading_card_confidence: finiteTokenCount(cardRec?.confidence),
+      holder_present: flagValue(asRecord(findings.flags)?.holder_present),
+    };
+  } catch {
+    return { ...EMPTY_ATTEMPT_FLAGS };
+  }
 }
 
 function modalityTokenCountsFrom(value: unknown): GeminiModalityTokenCount[] | undefined {
@@ -235,12 +343,21 @@ export function recordGeminiAttempt(info: {
   quotaMetric?: string | null;
   retryDelayMs?: number | null;
   usage?: GeminiUsageLog | null;
+  /** Raw generateContent JSON for this try. Only flag fields are copied onto the log. */
+  json?: unknown;
 }): void {
   const store = scanLogAls.getStore();
   if (!store) return;
   const prev = store.gemini ?? {};
   const rpc = sanitizeGeminiRpcStatus(info.error);
-  const entry: GeminiAttemptLog = { model: info.model, usage: info.usage ?? null };
+  const flags = geminiAttemptFlagsFromResponse(info.json);
+  const entry: GeminiAttemptLog = {
+    model: info.model,
+    usage: info.usage ?? null,
+    is_trading_card: flags.is_trading_card,
+    is_trading_card_confidence: flags.is_trading_card_confidence,
+    holder_present: flags.holder_present,
+  };
   if (info.status != null) entry.status = info.status;
   if (rpc) entry.error = rpc;
   if (info.outcome) entry.outcome = info.outcome;
@@ -291,6 +408,30 @@ export function retakeReasonsFromStore(): string[] | undefined {
   return scanLogAls.getStore()?.retakeReasons;
 }
 
+function mergeFaceTimings(prev: FaceCvTimingsMs | undefined, next: FaceCvTimingsMs): FaceCvTimingsMs {
+  return { ...prev, ...next };
+}
+
+/** Keep wall-clock step times for this request's log line. Never throws. */
+export function recordScanTimings(partial: ScanTimingsMs): void {
+  const store = scanLogAls.getStore();
+  if (!store) return;
+  const prev = store.timings ?? {};
+  const next: ScanTimingsMs = { ...prev, ...partial };
+  if (partial.front) next.front = mergeFaceTimings(prev.front, partial.front);
+  if (partial.back) next.back = mergeFaceTimings(prev.back, partial.back);
+  store.timings = next;
+}
+
+/** Keep one face's CV step times. Never throws. */
+export function recordFaceCvTimings(face: "front" | "back", faceTimings: FaceCvTimingsMs): void {
+  recordScanTimings({ [face]: faceTimings });
+}
+
+export function scanTimingsFromStore(): ScanTimingsMs | undefined {
+  return scanLogAls.getStore()?.timings;
+}
+
 export function geminiScanLogFromStore(): GeminiScanLog | undefined {
   return scanLogAls.getStore()?.gemini;
 }
@@ -319,6 +460,7 @@ export function scanRequestLogLine(input: {
   primaryUpstreamStatus?: GeminiPrimaryUpstreamStatus;
   precheck?: PrecheckScanLog;
   retakeReasons?: string[];
+  timings?: ScanTimingsMs;
 }): string {
   const payload: Record<string, unknown> = {
     event: "scans",
@@ -337,6 +479,7 @@ export function scanRequestLogLine(input: {
   if (input.primaryUpstreamStatus) payload.primary_upstream_status = input.primaryUpstreamStatus;
   if (input.precheck) payload.precheck = input.precheck;
   if (input.retakeReasons?.length) payload.retake_reasons = input.retakeReasons;
+  if (input.timings && Object.keys(input.timings).length > 0) payload.timings_ms = input.timings;
   return JSON.stringify(payload);
 }
 
@@ -359,6 +502,7 @@ export function logScanRequest(request: Request, status: number, startedAt: numb
       primaryUpstreamStatus: gemini?.primary_upstream_status,
       precheck,
       retakeReasons: retakeReasonsFromStore(),
+      timings: scanTimingsFromStore(),
     }),
   );
 }

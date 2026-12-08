@@ -43,7 +43,7 @@ import { lookupReplicatedScan, replicateScan } from "./scan-store";
 import { recordEvent, recordSandboxPurchase, recordScanCompleted } from "./events";
 import { getGradingProvider, type GradingProvider } from "./grading/index";
 import { newId, nowIso } from "./ids";
-import { recordScanId } from "./scan-request-log";
+import { recordScanId, recordScanTimings } from "./scan-request-log";
 import { getPaymentsProvider, type PlanId } from "./payments/index";
 import { receipts, scans, users } from "./schema";
 import { renderShareCardPng } from "./share-card";
@@ -360,6 +360,7 @@ export async function createScan(
     });
   }
 
+  const persistStarted = Date.now();
   const frontPath = path.join(handles.uploadDir, `${scanId}-front.bin`);
   await fs.writeFile(frontPath, input.front);
   let backPath: string | null = null;
@@ -439,6 +440,7 @@ export async function createScan(
   });
 
   const nextEntitlement = await entitlementFor(handles, user.id, user.plan, user.planExpiresAt);
+  recordScanTimings({ persist: Date.now() - persistStarted });
   return toResult(scanRow, nextEntitlement);
 }
 

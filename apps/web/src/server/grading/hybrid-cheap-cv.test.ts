@@ -147,9 +147,10 @@ describe("cheap CV rejects run before Gemini", () => {
             throw new Error("Gemini must not be called");
           },
         });
+        const logSize = { width: SMALL.width + 6, height: SMALL.height + 8, margin: MARGIN };
         await provider.grade({
-          front: locatableCard({ size: SMALL }),
-          back: locatableCard({ size: SMALL, face: "back" }),
+          front: locatableCard({ size: logSize }),
+          back: locatableCard({ size: logSize, face: "back" }),
           cardCategory: "sports",
           cardName: "Small log",
           grader: "PSA",
@@ -162,8 +163,21 @@ describe("cheap CV rejects run before Gemini", () => {
           faces?: Array<{ outline_fit_residual_px?: unknown; quad_fit_residual_px?: number }>;
         };
         retake_reasons?: string[];
+        timings_ms?: {
+          inspect_front?: number;
+          inspect_back?: number;
+          gemini?: number;
+          front?: { decode?: number; outline?: number };
+          back?: { decode?: number; outline?: number };
+        };
       };
       expect(logged.precheck?.skipped_vision).toBe(true);
+      expect(typeof logged.timings_ms?.inspect_front).toBe("number");
+      expect(typeof logged.timings_ms?.inspect_back).toBe("number");
+      expect(logged.timings_ms?.gemini).toBeUndefined();
+      expect(typeof logged.timings_ms?.front?.decode).toBe("number");
+      expect(typeof logged.timings_ms?.front?.outline).toBe("number");
+      expect(typeof logged.timings_ms?.back?.decode).toBe("number");
       expect(logged.retake_reasons).toEqual(expect.arrayContaining(["resolution", "native_density"]));
       expect(logged.precheck?.faces?.[0]?.outline_fit_residual_px).toMatchObject({
         top: expect.any(Number),
