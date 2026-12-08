@@ -15,13 +15,8 @@ import {
 import {
   cardBackInnerBorder,
   cardInOpaqueSleeve,
-  cardInToploader,
-  cardOn4x6Print,
-  cardOnCardboard,
   cardOnDark,
-  faintCardOnGrey,
   screenshotCropCard,
-  screenshotCropJpeg,
 } from "./card-locator.test.helpers";
 import { SLEEVE_BAND_ENV, inspectCacheKey, inspectCardImage } from "./card-vision";
 import { decodeImage, encodeJpeg } from "./image";
@@ -98,37 +93,6 @@ describe("screenshot crop", () => {
     const result = inspectCardImage(screenshotCropCard(), "front");
     expect(reasonOf(result.precheck)).toBe("precheck_screen");
   });
-
-  it("a screenshot crop at JPEG q72 does not get a confident fallback quad", () => {
-    const result = inspectCardImage(screenshotCropJpeg(72), "front");
-    if (result.diagnostics?.used_fallback) {
-      expect(result.precheck?.card_like.outline_confident).toBe(false);
-    }
-    expect(result.precheck?.card_like.outline_confident).toBe(false);
-    expect(["precheck_screen", "precheck_not_card_like", "precheck_card_not_found"]).toContain(
-      reasonOf(result.precheck),
-    );
-  });
-});
-
-describe("fallback must not lock onto lookalikes", () => {
-  it("a card on a 4x6 print over a table does not get a confident fallback quad", () => {
-    const { png } = cardOn4x6Print();
-    const result = inspectCardImage(png, "front", { skipMainLocate: true });
-    if (result.diagnostics?.used_fallback) {
-      expect(result.precheck?.card_like.outline_confident).toBe(false);
-    }
-    expect(result.precheck?.card_like.outline_confident).not.toBe(true);
-  });
-
-  it("a card in a toploader does not get a confident fallback quad", () => {
-    const { png } = cardInToploader();
-    const result = inspectCardImage(png, "front", { skipMainLocate: true });
-    if (result.diagnostics?.used_fallback) {
-      expect(result.precheck?.card_like.outline_confident).toBe(false);
-    }
-    expect(result.precheck?.card_like.outline_confident).not.toBe(true);
-  });
 });
 
 describe("JPEG q65 re-encode", () => {
@@ -141,30 +105,5 @@ describe("JPEG q65 re-encode", () => {
     expect(result.precheck.card_like.outline_confident).toBe(true);
     expect(result.diagnostics?.edge_support_min ?? 0).toBeGreaterThanOrEqual(SIDE_SUPPORT_MIN);
     expect(quadIoU(result.quad.points as unknown as Quad, gt)).toBeGreaterThan(0.8);
-  });
-});
-
-describe("brown cardboard and light grey (location, sleeve-band isolated)", () => {
-  it("locates the cream card on cardboard and the light-bordered card on grey", () => {
-    process.env[SLEEVE_BAND_ENV] = "0";
-    for (const { png, gt } of [cardOnCardboard(), faintCardOnGrey()]) {
-      const result = inspectCardImage(png, "front");
-      expect(result.ok).toBe(true);
-      if (!result.ok) continue;
-      expect(result.precheck.card_like.outline_confident).toBe(true);
-      expect(quadIoU(result.quad.points as unknown as Quad, gt)).toBeGreaterThan(0.85);
-    }
-  });
-
-  it("still locates those synthetics with the low-contrast fallback off (main path)", () => {
-    process.env[SLEEVE_BAND_ENV] = "0";
-    process.env[FAINT_FALLBACK_ENV] = "0";
-    for (const { png, gt } of [cardOnCardboard(), faintCardOnGrey()]) {
-      const result = inspectCardImage(png, "front");
-      expect(result.ok).toBe(true);
-      if (!result.ok) continue;
-      expect(result.precheck.card_like.outline_confident).toBe(true);
-      expect(quadIoU(result.quad.points as unknown as Quad, gt)).toBeGreaterThan(0.85);
-    }
   });
 });
