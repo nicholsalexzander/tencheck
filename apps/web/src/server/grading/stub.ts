@@ -10,7 +10,7 @@ import {
   type GradeFindings,
   type PhotoQualityImage,
 } from "@tencheck/shared";
-import { inspectCardImageSafe, visionPrecheckBlock } from "./cv/card-vision";
+import { inspectCardPair, visionPrecheckBlock } from "./cv/card-vision";
 import type { GradeInput, GradeOutput, GradingProvider } from "./provider";
 import { emptyVisionFindings, findingsFromVision } from "./vision-findings";
 
@@ -22,8 +22,7 @@ export class StubGradingProvider implements GradingProvider {
   readonly id = "stub" as const;
 
   async grade(input: GradeInput): Promise<GradeOutput> {
-    const front = inspectCardImageSafe(input.front, "front");
-    const back = input.back ? inspectCardImageSafe(input.back, "back") : null;
+    const { front, back } = inspectCardPair(input.front, input.back ?? null);
     const photos: PhotoQualityImage[] = [front.photo];
     if (back) photos.push(back.photo);
 

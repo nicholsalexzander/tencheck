@@ -25,6 +25,11 @@ export function encodePng(raster: Raster): Buffer {
   return PNG.sync.write(png);
 }
 
+export function encodeJpeg(raster: Raster, quality = 65): Buffer {
+  const data = Buffer.from(raster.data);
+  return Buffer.from(jpeg.encode({ data, width: raster.width, height: raster.height }, quality).data);
+}
+
 export function toGray(raster: Raster): Float64Array {
   const n = raster.width * raster.height;
   const gray = new Float64Array(n);

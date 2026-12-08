@@ -8,6 +8,11 @@
  * lines × near-perpendicular pairs → card-aspect quads → edge support on all
  * four sides → sub-pixel refinement on the working raster.
  *
+ * A low-contrast fallback (chroma/saturation gradients + hysteresis) runs only
+ * when that main path finds no confident quad. Feature switches:
+ *   TENCHECK_FAINT_FALLBACK=0/off  — skip the fallback (main path only)
+ *   TENCHECK_FAST_CANDIDATES=1/on  — (c) pair prefilters on the fallback search only
+ *
  * Every constant here is image processing, not a grade threshold. A quad that
  * does not have edges on all four sides is never returned: the caller retakes
  * the photo instead of measuring a wrong outline.
@@ -22,6 +27,62 @@ const DET_LONG_PX = 640;
 /** Edge pixel: NMS max with Sobel magnitude at least this (0-255 scale, ×4 kernel weight). */
 const EDGE_MAG_MIN = 28;
 const EDGE_PERCENTILE = 0.8;
+/**
+ * Fallback-only floor when the scene's 80th-percentile magnitude is below EDGE_MAG_MIN.
+ * Needs sign-off: 8 on the 0-255 ×4-kernel scale; below this, noise votes as an edge.
+ */
+export const EDGE_ABS_FLOOR = 8;
+/**
+ * Fallback-only Canny low/high ratio. Needs sign-off: 0.45 keeps weak border pixels that
+ * touch a strong one; 1.0 would be a single threshold (main path).
+ */
+export const EDGE_HYSTERESIS = 0.45;
+/**
+ * Histogram bins for the fallback 80th-percentile. Needs sign-off: 2048. The main path
+ * still uses an exact sort so faces it already locates match main.
+ */
+export const PERCENTILE_BINS = 2048;
+/**
+ * Fallback-only: drop parallel line pairs farther than this × max(w,h). Needs sign-off: 0.92.
+ * A card that fills more of the frame than this can lose its opposite sides.
+ */
+export const PAIR_SEP_MAX_FRAC = 0.92;
+/**
+ * Fallback-only quad-corner hash bucket, pixels at detection scale. Needs sign-off: 3.
+ * Closer corners are treated as the same quad.
+ */
+export const QUAD_DEDUP_PX = 3;
+/** Other-face long-side prior: keep quads within this percent of the seeded long side. Needs sign-off: 8. */
+export const SIZE_PRIOR_PCT = 8;
+/**
+ * Fallback-only: reject a quad whose interior matches the photo-corner background by more than
+ * this percent of sampled pixels (table / 4x6 print margins). Needs sign-off: 3.
+ * Main path is unchanged. Cream-on-grey is skipped when corner and interior colours are too close.
+ */
+export const FALLBACK_TABLE_MAX_PCT = 3;
+/** Fallback Hough map long edge. Needs sign-off: 400. Main stays at 640. */
+export const FALLBACK_DET_LONG_PX = 400;
+/** Hard cap for fallback search + pair retry, milliseconds. Needs sign-off: 1500. */
+export const FALLBACK_BUDGET_MS = 1500;
+/** RGB L2 below which corner-background and quad-interior are treated as the same (no table vote). */
+const TABLE_BG_INTERIOR_MIN = 18;
+/** Testing override: 0/off/false skips the low-contrast fallback. Unset = on. */
+export const FAINT_FALLBACK_ENV = "TENCHECK_FAINT_FALLBACK";
+/** Cache-key bisect only. Fallback search always uses (c) pair prefilters; main never does. */
+export const FAST_CANDIDATES_ENV = "TENCHECK_FAST_CANDIDATES";
+
+export function faintFallbackActive(env: Record<string, string | undefined> = process.env): boolean {
+  const raw = env[FAINT_FALLBACK_ENV]?.trim().toLowerCase();
+  if (raw === "0" || raw === "off" || raw === "false" || raw === "no") return false;
+  return true;
+}
+
+export function fastCandidatesActive(env: Record<string, string | undefined> = process.env): boolean {
+  const raw = env[FAST_CANDIDATES_ENV]?.trim().toLowerCase();
+  return raw === "1" || raw === "on" || raw === "true" || raw === "yes";
+}
+
+export type EdgeMode = "main" | "lowContrast";
 /** Wide enough that a card edge on strongly grained wood (gradient tilted by the grain) still votes. */
 const HOUGH_THETA_SLACK_DEG = 8;
 const HOUGH_BUCKETS = 6;
@@ -206,7 +267,126 @@ function boxBlur(ch: Float32Array, w: number, h: number): Float32Array {
   return out;
 }
 
-export function edgeMap(r: Raster): EdgeMap {
+/** Histogram 80th percentile of positive magnitudes — fallback only; main uses an exact sort. */
+function magnitudePercentile(mag: Float32Array, p: number): number {
+  let n = 0;
+  let maxv = 0;
+  for (let i = 0; i < mag.length; i++) {
+    const v = mag[i]!;
+    if (v > 0) {
+      n++;
+      if (v > maxv) maxv = v;
+    }
+  }
+  if (!n || maxv <= 0) return 0;
+  const bins = PERCENTILE_BINS;
+  const hist = new Uint32Array(bins);
+  const scale = (bins - 1) / maxv;
+  for (let i = 0; i < mag.length; i++) {
+    const v = mag[i]!;
+    if (v <= 0) continue;
+    hist[Math.min(bins - 1, (v * scale) | 0)]!++;
+  }
+  const target = Math.floor(n * p);
+  let acc = 0;
+  for (let b = 0; b < bins; b++) {
+    acc += hist[b]!;
+    if (acc > target) return b / scale;
+  }
+  return maxv;
+}
+
+/** Keep weak NMS pixels that touch a strong one (Canny-style). No-op when low >= high. */
+function hysteresisEdges(nms: Uint8Array, mag: Float32Array, w: number, h: number, low: number, high: number): Uint8Array {
+  const edge = new Uint8Array(w * h);
+  if (low >= high) {
+    edge.set(nms);
+    return edge;
+  }
+  const qx = new Int32Array(w * h);
+  const qy = new Int32Array(w * h);
+  let qt = 0;
+  let qh = 0;
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x;
+      if (!nms[i] || mag[i]! < high) continue;
+      edge[i] = 1;
+      qx[qt] = x;
+      qy[qt] = y;
+      qt++;
+    }
+  }
+  while (qh < qt) {
+    const x = qx[qh]!;
+    const y = qy[qh]!;
+    qh++;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dy) continue;
+        const xx = x + dx;
+        const yy = y + dy;
+        if (xx < 1 || yy < 1 || xx >= w - 1 || yy >= h - 1) continue;
+        const i = yy * w + xx;
+        if (edge[i] || !nms[i] || mag[i]! < low) continue;
+        edge[i] = 1;
+        qx[qt] = xx;
+        qy[qt] = yy;
+        qt++;
+      }
+    }
+  }
+  return edge;
+}
+
+function fillChannels(r: Raster, withChroma: boolean): Float32Array[] {
+  const n = r.width * r.height;
+  const luma = new Float32Array(n);
+  const aCh = new Float32Array(n);
+  const bCh = new Float32Array(n);
+  const sat = withChroma ? new Float32Array(n) : null;
+  const chroma = withChroma ? new Float32Array(n) : null;
+  for (let i = 0; i < n; i++) {
+    const R = r.data[i * 4]!, G = r.data[i * 4 + 1]!, B = r.data[i * 4 + 2]!;
+    luma[i] = 0.299 * R + 0.587 * G + 0.114 * B;
+    aCh[i] = R - G;
+    bCh[i] = 0.5 * (R + G) - B;
+    if (sat && chroma) {
+      const mx = Math.max(R, G, B);
+      const mn = Math.min(R, G, B);
+      sat[i] = mx === 0 ? 0 : ((mx - mn) / mx) * 255;
+      chroma[i] = Math.hypot(aCh[i]!, bCh[i]!);
+    }
+  }
+  const raw = sat && chroma ? [luma, aCh, bCh, sat, chroma] : [luma, aCh, bCh];
+  return raw.map((c) => boxBlur(boxBlur(c, r.width, r.height), r.width, r.height));
+}
+
+function sobelMax(blurred: Float32Array[], w: number, h: number): { mag: Float32Array; gxs: Float32Array; gys: Float32Array } {
+  const n = w * h;
+  const mag = new Float32Array(n);
+  const gxs = new Float32Array(n);
+  const gys = new Float32Array(n);
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x;
+      let best = -1, bgx = 0, bgy = 0;
+      for (const c of blurred) {
+        const gx = c[i - w + 1]! + 2 * c[i + 1]! + c[i + w + 1]! - c[i - w - 1]! - 2 * c[i - 1]! - c[i + w - 1]!;
+        const gy = c[i + w - 1]! + 2 * c[i + w]! + c[i + w + 1]! - c[i - w - 1]! - 2 * c[i - w]! - c[i - w + 1]!;
+        const m = gx * gx + gy * gy;
+        if (m > best) { best = m; bgx = gx; bgy = gy; }
+      }
+      mag[i] = Math.sqrt(best);
+      gxs[i] = bgx;
+      gys[i] = bgy;
+    }
+  }
+  return { mag, gxs, gys };
+}
+
+/** Main-path edge map: byte-stable with 505ee487 (exact percentile sort, 3 channels, no hysteresis). */
+function edgeMapMain(r: Raster): EdgeMap {
   const w = r.width;
   const h = r.height;
   const n = w * h;
@@ -256,6 +436,45 @@ export function edgeMap(r: Raster): EdgeMap {
     }
   }
   return { w, h, edge, dir, mag, luma: blurred[0]!, chans: blurred };
+}
+
+/** Fallback edge map: chroma + saturation + hysteresis. Never used when main already located the card. */
+function edgeMapLowContrast(r: Raster): EdgeMap {
+  const w = r.width;
+  const h = r.height;
+  const n = w * h;
+  const blurred = fillChannels(r, true);
+  const { mag, gxs, gys } = sobelMax(blurred, w, h);
+  const p80 = magnitudePercentile(mag, EDGE_PERCENTILE);
+  const high = Math.max(EDGE_ABS_FLOOR, p80);
+  const low = Math.max(EDGE_ABS_FLOOR, high * EDGE_HYSTERESIS);
+  const nms = new Uint8Array(n);
+  const dir = new Float32Array(n);
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x;
+      const m = mag[i]!;
+      let a = Math.atan2(gys[i]!, gxs[i]!);
+      if (a < 0) a += Math.PI;
+      if (a >= Math.PI) a -= Math.PI;
+      dir[i] = a;
+      if (m < low) continue;
+      const dx = Math.round(Math.cos(a));
+      const dy = Math.round(Math.sin(a));
+      if (m >= mag[i + dy * w + dx]! && m >= mag[i - dy * w - dx]!) nms[i] = 1;
+    }
+  }
+  const edge = hysteresisEdges(nms, mag, w, h, low, high);
+  return { w, h, edge, dir, mag, luma: blurred[0]!, chans: blurred };
+}
+
+export function edgeMap(r: Raster, mode: EdgeMode = "main"): EdgeMap {
+  return mode === "lowContrast" ? edgeMapLowContrast(r) : edgeMapMain(r);
+}
+
+export function matchesLongSidePrior(longPx: number, expectedPx: number, pct = SIZE_PRIOR_PCT): boolean {
+  if (!(expectedPx > 0) || !(longPx > 0)) return false;
+  return Math.abs(longPx - expectedPx) <= expectedPx * (pct / 100) + 1e-6;
 }
 
 function angDiff(a: number, b: number): number {
@@ -437,7 +656,7 @@ export function supportOk(s: SideSupport): boolean {
 
 type Line = { rho: number; theta: number; votes: number };
 
-function houghLines(em: EdgeMap): Line[] {
+function houghLines(em: EdgeMap, peaksPerBucket = HOUGH_PEAKS_PER_BUCKET): Line[] {
   const { w, h } = em;
   const diag = Math.ceil(Math.hypot(w, h));
   const nT = 180;
@@ -488,7 +707,7 @@ function houghLines(em: EdgeMap): Line[] {
   const perBucket = new Array<number>(HOUGH_BUCKETS).fill(0);
   for (const p of peaks) {
     const bucket = Math.min(HOUGH_BUCKETS - 1, Math.floor((p.theta / Math.PI) * HOUGH_BUCKETS));
-    if (perBucket[bucket]! >= HOUGH_PEAKS_PER_BUCKET) continue;
+    if (perBucket[bucket]! >= peaksPerBucket) continue;
     if (kept.some((k) => angDiff(k.theta, p.theta) < (4 * Math.PI) / 180 && lineDistance(k, p) < 6)) continue;
     kept.push(p);
     perBucket[bucket]! += 1;
@@ -560,6 +779,79 @@ function convexWithRightishAngles(q: Quad): boolean {
   return true;
 }
 
+function rgbDist(a: [number, number, number], b: [number, number, number]): number {
+  const dr = a[0] - b[0], dg = a[1] - b[1], db = a[2] - b[2];
+  return Math.sqrt(dr * dr + dg * dg + db * db);
+}
+
+function meanRgbPatch(work: Raster, x0: number, y0: number, x1: number, y1: number): [number, number, number] {
+  let r = 0, g = 0, b = 0, n = 0;
+  const xa = Math.max(0, Math.min(work.width - 1, x0));
+  const xb = Math.max(0, Math.min(work.width - 1, x1));
+  const ya = Math.max(0, Math.min(work.height - 1, y0));
+  const yb = Math.max(0, Math.min(work.height - 1, y1));
+  for (let y = ya; y <= yb; y++) {
+    for (let x = xa; x <= xb; x++) {
+      const o = (y * work.width + x) * 4;
+      r += work.data[o]!;
+      g += work.data[o + 1]!;
+      b += work.data[o + 2]!;
+      n++;
+    }
+  }
+  const d = Math.max(1, n);
+  return [r / d, g / d, b / d];
+}
+
+/**
+ * Fallback-only: share of the quad whose colour is closer to the photo-corner background than to
+ * the quad interior. A 4x6 print-plus-table outline scores high; a cream card on grey scores ~0
+ * because interior and corners differ in chroma. Main path never calls this.
+ */
+export function fallbackTableShare(work: Raster, quad: Quad): number {
+  const patch = 8;
+  const corners: Array<[number, number]> = [
+    [2, 2],
+    [work.width - 2 - patch, 2],
+    [2, work.height - 2 - patch],
+    [work.width - 2 - patch, work.height - 2 - patch],
+  ];
+  let br = 0, bg = 0, bb = 0;
+  for (const [x, y] of corners) {
+    const c = meanRgbPatch(work, x, y, x + patch, y + patch);
+    br += c[0];
+    bg += c[1];
+    bb += c[2];
+  }
+  const bgRgb: [number, number, number] = [br / 4, bg / 4, bb / 4];
+  const inner = scaleQuad(quad, 0.5);
+  const xs = inner.map((p) => p.x), ys = inner.map((p) => p.y);
+  const interior = meanRgbPatch(
+    work,
+    Math.round(Math.min(...xs)),
+    Math.round(Math.min(...ys)),
+    Math.round(Math.max(...xs)),
+    Math.round(Math.max(...ys)),
+  );
+  if (rgbDist(bgRgb, interior) < TABLE_BG_INTERIOR_MIN) return 0;
+  const qxs = quad.map((p) => p.x), qys = quad.map((p) => p.y);
+  const x0 = Math.max(0, Math.floor(Math.min(...qxs)));
+  const x1 = Math.min(work.width - 1, Math.ceil(Math.max(...qxs)));
+  const y0 = Math.max(0, Math.floor(Math.min(...qys)));
+  const y1 = Math.min(work.height - 1, Math.ceil(Math.max(...qys)));
+  let table = 0, n = 0;
+  for (let y = y0; y <= y1; y += 2) {
+    for (let x = x0; x <= x1; x += 2) {
+      if (!pointInQuad({ x, y }, quad)) continue;
+      const o = (y * work.width + x) * 4;
+      const px: [number, number, number] = [work.data[o]!, work.data[o + 1]!, work.data[o + 2]!];
+      n++;
+      if (rgbDist(px, bgRgb) + 4 < rgbDist(px, interior)) table++;
+    }
+  }
+  return n ? table / n : 0;
+}
+
 function pointInQuad(p: Pt, q: Quad): boolean {
   let sign = 0;
   for (let i = 0; i < 4; i++) {
@@ -612,27 +904,59 @@ export const SAME_OBJECT_IOU = 0.7;
 
 export type Candidate = { quad: Quad; support: SideSupport; score: number; area: number };
 
-function candidates(em: EdgeMap): Candidate[] {
-  const lines = houghLines(em);
+function quadKey(q: Quad): string {
+  const b = QUAD_DEDUP_PX;
+  return q.map((p) => `${(p.x / b) | 0},${(p.y / b) | 0}`).join(";");
+}
+
+/** Edge-along-side only: the expensive continuation/steady tests are skipped for doomed quads. */
+function cheapSupportOk(em: EdgeMap, q: Quad): boolean {
+  let min = 1;
+  let sum = 0;
+  for (let i = 0; i < 4; i++) {
+    const s = supportAlong(em, q[i]!, q[(i + 1) % 4]!, SIDE_TRIM, 1 - SIDE_TRIM);
+    min = Math.min(min, s);
+    sum += s;
+  }
+  return min >= SIDE_SUPPORT_MIN && sum / 4 >= MEAN_SUPPORT_MIN;
+}
+
+function candidateScore(support: SideSupport): number {
+  return 0.5 * support.min + 0.5 * support.mean + Math.min(1, support.minStep / STEP_FULL_SCORE);
+}
+
+function candidates(em: EdgeMap, peaksPerBucket = HOUGH_PEAKS_PER_BUCKET, fast = false): Candidate[] {
+  const lines = houghLines(em, peaksPerBucket);
   const minSep = Math.min(em.w, em.h) * 0.08;
+  const maxSep = fast ? Math.max(em.w, em.h) * PAIR_SEP_MAX_FRAC : Infinity;
   const pairs: Array<[Line, Line]> = [];
   for (let i = 0; i < lines.length; i++) {
     for (let j = i + 1; j < lines.length; j++) {
       const a = lines[i]!, b = lines[j]!;
       if (angDiff(a.theta, b.theta) > (PAIR_PARALLEL_DEG * Math.PI) / 180) continue;
-      if (lineDistance(a, b) < minSep) continue;
+      const sep = lineDistance(a, b);
+      if (sep < minSep || sep > maxSep) continue;
       pairs.push([a, b]);
     }
   }
   const imgArea = em.w * em.h;
   const out: Candidate[] = [];
   const pad = 2;
+  const seen = fast ? new Set<string>() : null;
   for (let i = 0; i < pairs.length; i++) {
     for (let j = i + 1; j < pairs.length; j++) {
       const [a1, a2] = pairs[i]!;
       const [b1, b2] = pairs[j]!;
       const d = angDiff(a1.theta, b1.theta);
       if (Math.abs(d - Math.PI / 2) > (PERP_TOLERANCE_DEG * Math.PI) / 180) continue;
+      if (fast) {
+        const da = lineDistance(a1, a2);
+        const db = lineDistance(b1, b2);
+        const short = Math.min(da, db);
+        const long = Math.max(da, db);
+        if (long < 1) continue;
+        if ((Math.abs(short / long - CARD_ASPECT) / CARD_ASPECT) * 100 > ASPECT_SEARCH_MAX_PCT) continue;
+      }
       const pts = [intersect(a1, b1), intersect(a1, b2), intersect(a2, b2), intersect(a2, b1)];
       if (pts.some((p) => !p || p.x < -pad || p.y < -pad || p.x > em.w - 1 + pad || p.y > em.h - 1 + pad)) continue;
       const q = orderQuad(pts as Pt[]);
@@ -640,9 +964,15 @@ function candidates(em: EdgeMap): Candidate[] {
       if (area < AREA_MIN_FRAC * imgArea || area > AREA_MAX_FRAC * imgArea) continue;
       if (aspectErr(q) > ASPECT_SEARCH_MAX_PCT) continue;
       if (!convexWithRightishAngles(q)) continue;
+      if (seen) {
+        const key = quadKey(q);
+        if (seen.has(key)) continue;
+        seen.add(key);
+      }
+      if (fast && !cheapSupportOk(em, q)) continue;
       const support = quadSupport(em, q);
       if (!supportOk(support)) continue;
-      out.push({ quad: q, support, area, score: 0.5 * support.min + 0.5 * support.mean + Math.min(1, support.minStep / STEP_FULL_SCORE) });
+      out.push({ quad: q, support, area, score: candidateScore(support) });
     }
   }
   return out;
@@ -756,6 +1086,23 @@ export function enclosedByObject(
 }
 
 /**
+ * Fallback-only: the chosen quad sits inside a larger card-aspect rectangle whose edges are at
+ * least as strong. That inner rectangle is a printed border / inset, not the card. Walk out.
+ */
+function strongerOuterCard(em: EdgeMap, all: Candidate[], inner: Candidate): Candidate | null {
+  let found: Candidate | null = null;
+  for (const c of all) {
+    if (c === inner || c.area < inner.area * ENCLOSED_AREA_MIN) continue;
+    if (aspectErr(c.quad) > HELD_CARD_ASPECT_PCT) continue;
+    if (!containsQuad(c.quad, inner.quad)) continue;
+    if (fullLengthSupport(em, c.quad) < ENCLOSING_FULL_SUPPORT) continue;
+    if (c.support.minStep < inner.support.minStep && c.support.mean < inner.support.mean) continue;
+    if (!found || c.area > found.area) found = c;
+  }
+  return found;
+}
+
+/**
  * Does `outer` hold a clean card-shaped quad (within HELD_CARD_ASPECT_PCT, edges along
  * HELD_CARD_FULL_SUPPORT of every side, corners that stop) at least HELD_CARD_SCALE_MIN smaller?
  * Then `outer` is a box, toploader or sleeve around the card and is never trusted.
@@ -792,7 +1139,7 @@ function tightCleanInner(em: EdgeMap, all: Candidate[], outer: Candidate): Candi
  * inside `outer` (inset HELD_CROP_INSET) and search it on its own, so a plain card whose edges
  * were crowded out of the whole-photo line search by the box or holder edges still shows up.
  */
-function holdsCardInside(work: Raster, s: number, outer: Candidate, scaleMin: number): boolean {
+function holdsCardInside(work: Raster, s: number, outer: Candidate, scaleMin: number, mode: EdgeMode = "main"): boolean {
   const xs = outer.quad.map((p) => p.x / s), ys = outer.quad.map((p) => p.y / s);
   const w0 = Math.max(...xs) - Math.min(...xs), h0 = Math.max(...ys) - Math.min(...ys);
   const x0 = Math.max(0, Math.round(Math.min(...xs) + w0 * HELD_CROP_INSET));
@@ -806,9 +1153,9 @@ function holdsCardInside(work: Raster, s: number, outer: Candidate, scaleMin: nu
     const from = ((y0 + y) * work.width + x0) * 4;
     data.set(work.data.subarray(from, from + cw * 4), y * cw * 4);
   }
-  const det = detectionEdges({ width: cw, height: ch, data });
+  const det = detectionEdges({ width: cw, height: ch, data }, mode);
   const outerWorkArea = outer.area / (s * s);
-  return cachedCandidates(det.em).some(
+  return listFor(det).some(
     (c) =>
       Math.sqrt(outerWorkArea / (c.area / (det.s * det.s))) >= scaleMin &&
       aspectErr(c.quad) <= HELD_CARD_ASPECT_PCT &&
@@ -968,9 +1315,10 @@ function fitLine(pts: Pt[]): { x: number; y: number; dx: number; dy: number } {
 export type OutlineCheck = { ok: boolean; support: SideSupport };
 
 /** Detection-scale edge map for a working raster, reused by validate + locate. */
-export function detectionEdges(work: Raster): { em: EdgeMap; s: number } {
-  const { r, s } = downscale(work, DET_LONG_PX);
-  return { em: edgeMap(r), s };
+export function detectionEdges(work: Raster, mode: EdgeMode = "main"): { em: EdgeMap; s: number; mode: EdgeMode } {
+  const long = mode === "lowContrast" ? FALLBACK_DET_LONG_PX : DET_LONG_PX;
+  const { r, s } = downscale(work, long);
+  return { em: edgeMap(r, mode), s, mode };
 }
 
 /** Is `quad` (working-raster coordinates) backed by image edges on all four sides? */
@@ -981,15 +1329,20 @@ export function validateOutline(det: { em: EdgeMap; s: number }, quad: Quad): Ou
 }
 
 // Hough + quad search is the slow part; callers may locate twice (tight and wide aspect).
-const candidateCache = new WeakMap<EdgeMap, Candidate[]>();
+const candidateCache = new WeakMap<EdgeMap, { peaks: number; fast: boolean; cands: Candidate[] }>();
 
-function cachedCandidates(em: EdgeMap): Candidate[] {
-  let c = candidateCache.get(em);
-  if (!c) {
-    c = candidates(em);
-    candidateCache.set(em, c);
-  }
-  return c;
+function cachedCandidates(em: EdgeMap, peaks = HOUGH_PEAKS_PER_BUCKET, fast = false): Candidate[] {
+  const hit = candidateCache.get(em);
+  if (hit && hit.peaks >= peaks && hit.fast === fast) return hit.cands;
+  const cands = candidates(em, peaks, fast);
+  candidateCache.set(em, { peaks, fast, cands });
+  return cands;
+}
+
+function listFor(det: { em: EdgeMap; mode?: EdgeMode }): Candidate[] {
+  const mode = det.mode ?? "main";
+  // (c) pair prefilters on the fallback map only. Faces main already locates never reach this search.
+  return cachedCandidates(det.em, HOUGH_PEAKS_PER_BUCKET, mode === "lowContrast");
 }
 
 export type SleeveBandParams = {
@@ -1013,13 +1366,13 @@ export type SleeveBandParams = {
  */
 export function sleeveBandHit(
   work: Raster,
-  det: { em: EdgeMap; s: number },
+  det: { em: EdgeMap; s: number; mode?: EdgeMode },
   quad: Quad,
   params: SleeveBandParams,
 ): boolean {
   const outerEm = quad.map((p) => ({ x: p.x * det.s, y: p.y * det.s })) as Quad;
   const outerArea = quadArea(outerEm);
-  for (const c of cachedCandidates(det.em)) {
+  for (const c of listFor(det)) {
     const k = Math.sqrt(outerArea / c.area);
     if (k < params.scale_min || k > params.scale_max) continue;
     if (!containsQuad(outerEm, c.quad) || aspectErr(c.quad) > HELD_CARD_ASPECT_PCT) continue;
@@ -1043,9 +1396,9 @@ export function sleeveBandHit(
     const from = ((y0 + y) * work.width + x0) * 4;
     data.set(work.data.subarray(from, from + cw * 4), y * cw * 4);
   }
-  const d2 = detectionEdges({ width: cw, height: ch, data });
+  const d2 = detectionEdges({ width: cw, height: ch, data }, det.mode ?? "main");
   const outerWork = quadArea(quad);
-  for (const c of cachedCandidates(d2.em)) {
+  for (const c of listFor(d2)) {
     const inner = c.quad.map((p) => ({ x: p.x / d2.s + x0, y: p.y / d2.s + y0 })) as Quad;
     const k = Math.sqrt(outerWork / quadArea(inner));
     if (k < params.scale_min || k > params.scale_max) continue;
@@ -1116,44 +1469,72 @@ export type LocateOptions = {
   maxAspectPct?: number;
   /** Only consider quads whose sides stop at the corners (extendedEnds == 0). */
   cleanCorners?: boolean;
+  /**
+   * Working-raster long side of the other face's confident outline. When set, a quad within
+   * SIZE_PRIOR_PCT of this length is tried first (same support/aspect/area gates). If that pick
+   * fails the gates, the unfiltered pick is used. No prior when the other face is not confident.
+   */
+  expectedLongSidePx?: number;
+  /**
+   * Walk out of a printed inner border (a card-aspect rectangle inside a stronger outer card).
+   * Only the low-contrast fallback sets this; the main path must stay identical to 505ee487.
+   */
+  innerBorderLock?: boolean;
 };
 
 /** Best confirmed card quad in working-raster coordinates, or null (caller must retake). */
 export function locateCard(work: Raster, det = detectionEdges(work), opts: LocateOptions = {}): LocatedCard | null {
+  const mode: EdgeMode = "mode" in det && det.mode ? det.mode : "main";
+  const lockInner = opts.innerBorderLock ?? mode === "lowContrast";
   const maxAspectPct = Math.min(ASPECT_SEARCH_MAX_PCT, opts.maxAspectPct ?? ASPECT_SEARCH_MAX_PCT);
-  const all = cachedCandidates(det.em);
-  let cands = maxAspectPct < ASPECT_SEARCH_MAX_PCT ? all.filter((c) => aspectErr(c.quad) <= maxAspectPct) : all;
-  if (opts.cleanCorners) cands = cands.filter((c) => extendedEnds(det.em, c.quad) === 0);
-  let best = pick(det.em, cands, maxAspectPct);
-  // An off-shape pick that sits right around a clean card-shaped quad (at most
-  // OFFSHAPE_ADOPT_SCALE_MAX bigger) is the card plus its shadow or a tight holder lip: take the
-  // card itself (round 5, GL plain cards on wood: the pick ran along the shadow, 2.5-3.3% off-shape)
-  // and test it for a holder like any other pick.
-  if (best && aspectErr(best.quad) > HELD_OFFSHAPE_ASPECT_PCT) best = tightCleanInner(det.em, all, best) ?? best;
-  if (best && opts.cleanCorners && extendedEnds(det.em, best.quad) > 0) best = null;
-  if (!best) return null;
-  // A window inside a bigger object with real edges (a text box or art box inside a card of
-  // another size, a print inside a printout) is never the card, even when it is card-shaped.
-  if (enclosedByObject(det.em, all, best)) return null;
-  // ...and a quad that holds a clean card-shaped quad clearly smaller than itself is a toploader,
-  // sleeve or printed box around the card: never trust the bigger quad (round 4).
-  // An off-shape chosen quad (the card plus its shadow, or a toploader a little wider than a card)
-  // holding any clean card-shaped quad more than RING_SAME_EDGE_SCALE_MAX smaller is the holder.
-  const heldScaleMin = aspectErr(best.quad) > HELD_OFFSHAPE_ASPECT_PCT ? RING_SAME_EDGE_SCALE_MAX : HELD_CARD_SCALE_MIN;
-  if (holdsCardShapedQuad(det.em, all, best, heldScaleMin)) return null;
-  if (holdsCardInside(work, det.s, best, heldScaleMin)) return null;
-  const coarse = best.quad.map((p) => ({ x: p.x / det.s, y: p.y / det.s })) as Quad;
-  const refined = refine(work, coarse);
-  // Refinement must not walk off the confirmed edges.
-  const check = validateOutline(det, refined.quad);
-  const quad = check.ok ? refined.quad : coarse;
-  const support = check.ok ? check.support : best.support;
-  const dims = quadDims(quad);
-  return {
-    quad,
-    support,
-    residualPx: check.ok ? refined.residualPx : 99,
-    residualPxBySide: check.ok ? refined.residualPxBySide : [99, 99, 99, 99],
-    ...dims,
+  const fromList = (all: Candidate[]): LocatedCard | null => {
+    let cands = maxAspectPct < ASPECT_SEARCH_MAX_PCT ? all.filter((c) => aspectErr(c.quad) <= maxAspectPct) : all;
+    if (opts.cleanCorners) cands = cands.filter((c) => extendedEnds(det.em, c.quad) === 0);
+    let sized: Candidate[] | null = null;
+    if (opts.expectedLongSidePx != null && opts.expectedLongSidePx > 0) {
+      const expectedDet = opts.expectedLongSidePx * det.s;
+      sized = cands.filter((c) => matchesLongSidePrior(quadDims(c.quad).height, expectedDet));
+    }
+    const finish = (best0: Candidate | null): LocatedCard | null => {
+      let best = best0;
+      // An off-shape pick that sits right around a clean card-shaped quad (at most
+      // OFFSHAPE_ADOPT_SCALE_MAX bigger) is the card plus its shadow or a tight holder lip: take the
+      // card itself (round 5, GL plain cards on wood: the pick ran along the shadow, 2.5-3.3% off-shape)
+      // and test it for a holder like any other pick.
+      if (best && aspectErr(best.quad) > HELD_OFFSHAPE_ASPECT_PCT) best = tightCleanInner(det.em, all, best) ?? best;
+      if (best && lockInner) best = strongerOuterCard(det.em, all, best) ?? best;
+      if (best && opts.cleanCorners && extendedEnds(det.em, best.quad) > 0) best = null;
+      if (!best) return null;
+      // A window inside a bigger object with real edges (a text box or art box inside a card of
+      // another size, a print inside a printout) is never the card, even when it is card-shaped.
+      if (enclosedByObject(det.em, all, best)) return null;
+      // ...and a quad that holds a clean card-shaped quad clearly smaller than itself is a toploader,
+      // sleeve or printed box around the card: never trust the bigger quad (round 4).
+      // An off-shape chosen quad (the card plus its shadow, or a toploader a little wider than a card)
+      // holding any clean card-shaped quad more than RING_SAME_EDGE_SCALE_MAX smaller is the holder.
+      const heldScaleMin = aspectErr(best.quad) > HELD_OFFSHAPE_ASPECT_PCT ? RING_SAME_EDGE_SCALE_MAX : HELD_CARD_SCALE_MIN;
+      if (holdsCardShapedQuad(det.em, all, best, heldScaleMin)) return null;
+      if (holdsCardInside(work, det.s, best, heldScaleMin, mode)) return null;
+      const coarse = best.quad.map((p) => ({ x: p.x / det.s, y: p.y / det.s })) as Quad;
+      const refined = refine(work, coarse);
+      // Refinement must not walk off the confirmed edges.
+      const check = validateOutline(det, refined.quad);
+      const quad = check.ok ? refined.quad : coarse;
+      const support = check.ok ? check.support : best.support;
+      const dims = quadDims(quad);
+      return {
+        quad,
+        support,
+        residualPx: check.ok ? refined.residualPx : 99,
+        residualPxBySide: check.ok ? refined.residualPxBySide : [99, 99, 99, 99],
+        ...dims,
+      };
+    };
+    if (sized && sized.length) {
+      const sizedLoc = finish(pick(det.em, sized, maxAspectPct));
+      if (sizedLoc) return sizedLoc;
+    }
+    return finish(pick(det.em, cands, maxAspectPct));
   };
+  return fromList(listFor({ em: det.em, mode }));
 }
