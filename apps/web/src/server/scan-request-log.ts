@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import type { CaptureMeta } from "@tencheck/shared";
 
 export const GEMINI_LOG_MESSAGE_MAX = 120;
 /** Google RPC status strings (UNAVAILABLE, RESOURCE_EXHAUSTED, …) stay short. */
@@ -146,6 +147,8 @@ type ScanLogStore = {
   /** Final retake reason codes shown to the user (estimate.retake_reasons). */
   retakeReasons?: string[];
   timings?: ScanTimingsMs;
+  /** Client capture telemetry. Log/failed-scan only — never grading input. */
+  captureMeta?: CaptureMeta;
 };
 
 const scanLogAls = new AsyncLocalStorage<ScanLogStore>();
@@ -432,6 +435,18 @@ export function scanTimingsFromStore(): ScanTimingsMs | undefined {
   return scanLogAls.getStore()?.timings;
 }
 
+/** Keep optional client capture telemetry for this request's log line. Never throws. */
+export function recordCaptureMeta(meta: CaptureMeta | null | undefined): void {
+  const store = scanLogAls.getStore();
+  if (!store) return;
+  if (!meta) return;
+  store.captureMeta = meta;
+}
+
+export function captureMetaFromStore(): CaptureMeta | undefined {
+  return scanLogAls.getStore()?.captureMeta;
+}
+
 export function geminiScanLogFromStore(): GeminiScanLog | undefined {
   return scanLogAls.getStore()?.gemini;
 }
@@ -461,6 +476,7 @@ export function scanRequestLogLine(input: {
   precheck?: PrecheckScanLog;
   retakeReasons?: string[];
   timings?: ScanTimingsMs;
+  captureMeta?: CaptureMeta;
 }): string {
   const payload: Record<string, unknown> = {
     event: "scans",
@@ -480,6 +496,7 @@ export function scanRequestLogLine(input: {
   if (input.precheck) payload.precheck = input.precheck;
   if (input.retakeReasons?.length) payload.retake_reasons = input.retakeReasons;
   if (input.timings && Object.keys(input.timings).length > 0) payload.timings_ms = input.timings;
+  if (input.captureMeta) payload.capture_meta = input.captureMeta;
   return JSON.stringify(payload);
 }
 
@@ -503,6 +520,7 @@ export function logScanRequest(request: Request, status: number, startedAt: numb
       precheck,
       retakeReasons: retakeReasonsFromStore(),
       timings: scanTimingsFromStore(),
+      captureMeta: captureMetaFromStore(),
     }),
   );
 }

@@ -186,6 +186,16 @@ async function defaultSizeOf(uri: string): Promise<number | null> {
   return null;
 }
 
+export type PreparedPhotoSize = {
+  before?: { w: number; h: number };
+  after?: { w: number; h: number };
+};
+
+function photoWh(width?: number, height?: number): { w: number; h: number } | undefined {
+  if (!width || !height || width <= 0 || height <= 0) return undefined;
+  return { w: Math.round(width), h: Math.round(height) };
+}
+
 export async function prepareScanPhoto(
   uri: string,
   opts?: {
@@ -203,6 +213,7 @@ export async function prepareScanPhoto(
   height?: number;
   bytes?: number | null;
   capture_aspect_warning?: CaptureAspectWarning;
+  photo_size: PreparedPhotoSize;
 }> {
   const manipulate = opts?.manipulate ?? defaultManipulate;
   const sizeOf = opts?.sizeOf ?? defaultSizeOf;
@@ -212,6 +223,7 @@ export async function prepareScanPhoto(
     availablePictureSizes: opts?.availablePictureSizes,
   };
   const capture_aspect_warning = logCaptureAspectWarning(opts?.width, opts?.height);
+  const before = photoWh(opts?.width, opts?.height);
   if (opts?.width && opts?.height) {
     logCapturePhotoSize({
       stage: "raw",
@@ -261,6 +273,7 @@ export async function prepareScanPhoto(
       width: last.width,
       height: last.height,
       bytes,
+      photo_size: { ...(before ? { before } : {}), after: photoWh(last.width, last.height) },
       ...(capture_aspect_warning ? { capture_aspect_warning } : {}),
     };
   }
@@ -277,6 +290,7 @@ export async function prepareScanPhoto(
     width: result.width,
     height: result.height,
     bytes,
+    photo_size: { ...(before ? { before } : {}), after: photoWh(result.width, result.height) },
     ...(capture_aspect_warning ? { capture_aspect_warning } : {}),
   };
 }
@@ -300,6 +314,8 @@ export async function prepareScanPhotos(
   frontUri: string;
   backUri: string | null;
   capture_aspect_warning?: CaptureAspectWarning;
+  frontPhotoSize: PreparedPhotoSize;
+  backPhotoSize: PreparedPhotoSize | null;
 }> {
   const sizeMeta = {
     pictureSize: input.pictureSize,
@@ -325,6 +341,8 @@ export async function prepareScanPhotos(
   return {
     frontUri: front.uri,
     backUri: back?.uri ?? null,
+    frontPhotoSize: front.photo_size,
+    backPhotoSize: back?.photo_size ?? null,
     ...(capture_aspect_warning ? { capture_aspect_warning } : {}),
   };
 }

@@ -1,3 +1,4 @@
+import { parseCaptureMetaJson, type CaptureMeta } from "@tencheck/shared";
 import type { ScanTimingsMs } from "./scan-request-log";
 
 export const FAILED_SCAN_BLOB_PREFIX = "failed-scans/";
@@ -19,6 +20,8 @@ export type FailedScanCaptureMeta = {
   back: FailedScanImageMeta | null;
   /** Multipart upload bytes (on-device 1800×2400 JPEG, not Gemini crops), with JPEG EXIF/APPn metadata stripped. */
   image_source: "upload";
+  /** Optional client capture telemetry. Numbers/enums only; never used for crop or grade. */
+  capture_meta?: CaptureMeta;
 };
 
 export class FailedScanCaptureExistsError extends Error {
@@ -50,6 +53,7 @@ const META_KEYS = [
   "front",
   "back",
   "image_source",
+  "capture_meta",
 ] as const;
 
 function asImageMeta(value: unknown): FailedScanImageMeta | null {
@@ -88,6 +92,8 @@ export function publicCaptureMeta(value: unknown): FailedScanCaptureMeta | null 
     back,
     image_source: "upload",
   };
+  const capture_meta = rec.capture_meta != null ? parseCaptureMetaJson(rec.capture_meta) : null;
+  if (capture_meta) meta.capture_meta = capture_meta;
   return meta;
 }
 
@@ -95,6 +101,7 @@ export function publicCaptureMeta(value: unknown): FailedScanCaptureMeta | null 
 export function stripCaptureMeta(meta: FailedScanCaptureMeta): FailedScanCaptureMeta {
   const out = publicCaptureMeta(meta);
   if (!out) {
+    const capture_meta = parseCaptureMetaJson(meta.capture_meta);
     return {
       scan_id: meta.scan_id,
       reason_codes: [...meta.reason_codes],
@@ -105,6 +112,7 @@ export function stripCaptureMeta(meta: FailedScanCaptureMeta): FailedScanCapture
       front: { ...meta.front },
       back: meta.back ? { ...meta.back } : null,
       image_source: "upload",
+      ...(capture_meta ? { capture_meta } : {}),
     };
   }
   return out;
@@ -113,7 +121,10 @@ export function stripCaptureMeta(meta: FailedScanCaptureMeta): FailedScanCapture
 export function captureMetaJson(meta: FailedScanCaptureMeta): string {
   const stripped = stripCaptureMeta(meta);
   const body: Record<string, unknown> = {};
-  for (const key of META_KEYS) body[key] = stripped[key];
+  for (const key of META_KEYS) {
+    const value = stripped[key];
+    if (value !== undefined) body[key] = value;
+  }
   return JSON.stringify(body);
 }
 

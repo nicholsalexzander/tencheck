@@ -5,8 +5,10 @@ import { inspectImage } from "./image-meta";
 import { newId } from "./ids";
 import { InvalidGraderError, PaywallError, type ScanResult } from "./scan-service";
 import { PayloadTooLargeError } from "./scan-limits";
+import type { CaptureMeta } from "@tencheck/shared";
 import {
   appVersionFrom,
+  captureMetaFromStore,
   scanIdFromStore,
   scanTimingsFromStore,
   type ScanTimingsMs,
@@ -185,6 +187,7 @@ export type FailedScanCaptureInput = {
   timings?: ScanTimingsMs;
   appVersion: string | null;
   appBuild: string | null;
+  captureMeta?: CaptureMeta | null;
   front: Buffer;
   back: Buffer | null;
   createdAt?: string;
@@ -206,6 +209,7 @@ export function buildFailedScanCaptureRecord(input: FailedScanCaptureInput): Fai
     front: imageMetaFrom(front),
     back: back ? imageMetaFrom(back) : null,
     image_source: "upload",
+    ...(input.captureMeta ? { capture_meta: input.captureMeta } : {}),
     front_bytes: front,
     back_bytes: back,
   };
@@ -261,6 +265,7 @@ export function queueFailedScanCaptureFromResult(input: {
       timings: scanTimingsFromStore(),
       appVersion: appVersionFrom(input.request),
       appBuild: appBuildFromRequest(input.request),
+      captureMeta: captureMetaFromStore() ?? null,
       front: input.front,
       back: input.back,
     });
@@ -285,6 +290,7 @@ export function queueFailedScanCaptureFromError(input: {
       timings: scanTimingsFromStore(),
       appVersion: appVersionFrom(input.request),
       appBuild: appBuildFromRequest(input.request),
+      captureMeta: captureMetaFromStore() ?? null,
       front: input.front,
       back: input.back,
     });

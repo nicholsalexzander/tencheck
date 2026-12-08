@@ -2,7 +2,9 @@ import {
   FRIENDLY_PHOTO_TOO_SMALL,
   LIVE_CAPTURE_TIPS,
   PREVIEW_GRADE_LABEL,
+  SCAN_SURFACE_HINT,
   uploadPixelsTooSmall,
+  type CaptureMetaFace,
   type GraderId,
 } from "@tencheck/shared";
 import { CameraView, useCameraPermissions } from "expo-camera";
@@ -60,6 +62,7 @@ import {
   logLiveCardDetectorFocus,
   logPictureSizeChoice,
 } from "../lib/capture-frame";
+import { buildCaptureMetaFace, captureSourceFrom } from "../lib/capture-meta";
 import { CARD_ASPECT, color, fontFamily } from "../lib/theme";
 
 const GUIDES = ["centering", "corners", "edges", "surface"] as const;
@@ -93,6 +96,9 @@ export default function ScanScreen() {
   const sizesRef = useRef<Record<string, { width: number; height: number }>>({});
   const pictureSizeRef = useRef<{ chosen?: string; available: string[] }>({ available: [] });
   const capturingRef = useRef(false);
+  const focusLogRef = useRef<Parameters<typeof logLiveCardDetectorFocus>[0] | null>(null);
+  const pendingMetaRef = useRef<CaptureMetaFace | null>(null);
+  const confirmedMetaRef = useRef<{ front?: CaptureMetaFace; back?: CaptureMetaFace }>({});
   // False on remount / a new scan. Stays true for the rest of this visit so we
   // do not retry a crashing native still on the back face.
   const [nativeStillFailed, setNativeStillFailed] = useState(() => nativeStillFailedState("scan_start"));
@@ -137,6 +143,10 @@ export default function ScanScreen() {
    * If the native finder still throws or returns empty, log it, tell the user,
    * and switch to expo-camera. Do not auto-snap; wait for a tap.
    */
+  function rememberCaptureMeta(meta: CaptureMetaFace) {
+    pendingMetaRef.current = meta;
+  }
+
   function ingestCapturedStill(input: { uri: string; width?: number; height?: number }): boolean {
     const refused = uploadPixelsTooSmall(input.width, input.height);
     logCapturePhotoSize({
@@ -149,6 +159,7 @@ export default function ScanScreen() {
       refused,
     });
     if (refused) {
+      pendingMetaRef.current = null;
       setCaptureError(
         `${FRIENDLY_PHOTO_TOO_SMALL} (${input.width ?? "?"}×${input.height ?? "?"})`,
       );
@@ -160,12 +171,18 @@ export default function ScanScreen() {
     return true;
   }
 
-  async function capture() {
+  async function capture(trigger: "auto" | "manual" = "manual") {
     await tapMedium();
     if (shouldUseBundledSampleShutter({ shot, liveCamera })) {
       const src = Image.resolveAssetSource(side === "front" ? SAMPLE_CARD : SAMPLE_CARD_BACK);
       if (!src?.uri) return;
       rememberSize(src.uri, src.width, src.height);
+      rememberCaptureMeta(
+        buildCaptureMetaFace({
+          source: captureSourceFrom({ trigger, finderLive: false }),
+          photo: { width: src.width, height: src.height },
+        }),
+      );
       setCap((s) => reviewCapturedPhoto(s, src.uri));
       return;
     }
@@ -194,6 +211,15 @@ export default function ScanScreen() {
         capturingRef.current = false;
         return;
       }
+      rememberCaptureMeta(
+        buildCaptureMetaFace({
+          source: captureSourceFrom({ trigger, finderLive }),
+          detection: finderLive ? finder.detection : null,
+          focus: focusLogRef.current,
+          preview: cameraPreviewSize(width),
+          photo: { width: result.still.width, height: result.still.height },
+        }),
+      );
       if (!ingestCapturedStill(result.still)) {
         capturingRef.current = false;
       }
@@ -223,6 +249,7 @@ export default function ScanScreen() {
       refused,
     });
     if (refused) {
+      pendingMetaRef.current = null;
       setCaptureError(
         `${FRIENDLY_PHOTO_TOO_SMALL} (${sized.width ?? "?"}×${sized.height ?? "?"})`,
       );
@@ -230,6 +257,12 @@ export default function ScanScreen() {
     }
     setCaptureError(null);
     rememberSize(sized.uri, sized.width, sized.height);
+    rememberCaptureMeta(
+      buildCaptureMetaFace({
+        source: "library",
+        photo: { width: sized.width, height: sized.height },
+      }),
+    );
     setCap((s) => reviewCapturedPhoto(s, sized.uri));
   }
 
@@ -240,6 +273,11 @@ export default function ScanScreen() {
     usePhotoLock.current = next.locked;
     if (next.locked) setUsePhotoLocked(true);
     setCap(next.state);
+    if (pendingMetaRef.current) {
+      if (next.draft) confirmedMetaRef.current.back = pendingMetaRef.current;
+      else confirmedMetaRef.current.front = pendingMetaRef.current;
+      pendingMetaRef.current = null;
+    }
     if (!next.draft) return;
     const front = next.draft.frontUri;
     const back = next.draft.backUri;
@@ -253,6 +291,8 @@ export default function ScanScreen() {
       backHeight: sizesRef.current[back]?.height,
       pictureSize: pictureSizeRef.current.chosen,
       availablePictureSizes: pictureSizeRef.current.available,
+      captureMetaFront: confirmedMetaRef.current.front,
+      captureMetaBack: confirmedMetaRef.current.back,
       grader,
     });
     router.replace("/grading");
@@ -321,7 +361,7 @@ export default function ScanScreen() {
         alreadyCaptured: capturingRef.current,
       })
     ) {
-      void capture();
+      void capture("auto");
     }
   }, [finderLive, finder.detection, finder.eligible, reviewUri, side]);
 
@@ -346,6 +386,7 @@ export default function ScanScreen() {
             style={{ width: preview.width, height: preview.height }}
             onObservations={finder.onObservations}
             onLog={(event) => {
+              focusLogRef.current = event.nativeEvent;
               logLiveCardDetectorFocus(event.nativeEvent);
             }}
             onError={(event) => {
@@ -423,6 +464,9 @@ export default function ScanScreen() {
                   : "Card detected · hold steady"}
           </Text>
         </View>
+        {!reviewUri && !captureError ? (
+          <Text style={styles.surfaceHint}>{SCAN_SURFACE_HINT}</Text>
+        ) : null}
       </View>
 
       <View style={[styles.tipWrap, { bottom: 220 + bottomPad }]}>
@@ -452,6 +496,7 @@ export default function ScanScreen() {
               variant="secondary"
               onPress={() => {
                 setCaptureError(null);
+                pendingMetaRef.current = null;
                 setCap((s) => retakeCapturedPhoto(s));
               }}
             />
@@ -479,7 +524,7 @@ export default function ScanScreen() {
                   return;
                 }
                 if (finderLive && !finder.shutterEnabled) return;
-                void capture();
+                void capture("manual");
               }}
               disabled={finderLive && !finder.shutterEnabled}
               accessibilityRole="button"
@@ -583,6 +628,15 @@ const styles = StyleSheet.create({
     backgroundColor: color.mint,
   },
   detectText: { color: color.mint, fontSize: 13, fontWeight: "600", fontFamily },
+  surfaceHint: {
+    marginTop: 8,
+    color: color.muted,
+    fontSize: 12,
+    fontWeight: "600",
+    fontFamily,
+    textAlign: "center",
+    maxWidth: "92%",
+  },
   previewBox: {
     position: "absolute",
     left: 0,

@@ -8,6 +8,7 @@ import {
   geminiAttemptFlagsFromResponse,
   geminiUsageFromResponse,
   logScanRequest,
+  recordCaptureMeta,
   recordFaceCvTimings,
   recordPrecheckLog,
   recordRetakeReasons,
@@ -963,5 +964,66 @@ describe("precheck numbers on scans log", () => {
       info.mockRestore();
     }
     expect(() => recordRetakeReasons(["resolution"])).not.toThrow();
+  });
+});
+
+describe("capture_meta on scans log", () => {
+  const sample = {
+    app_version: "0.1.0",
+    app_build: "20",
+    front: {
+      source: "live_finder_auto" as const,
+      zoom: {
+        applied: 2.5,
+        computed: 2.8,
+        clamped: 2.5,
+        lens: "builtInWideAngleCamera",
+        min_focus_distance_mm: 150,
+        model: "iPhone14,5",
+      },
+      lock: {
+        margin_left_pct: 12.1,
+        margin_right_pct: 11.8,
+        margin_top_pct: 10,
+        margin_bottom_pct: 10.2,
+        card_height_pct: 79.8,
+        aspect_error_pct: 2.4,
+        confidence: 0.91,
+        margin_ok: true,
+        height_ok: true,
+      },
+      photo_size: { before: { w: 3024, h: 4032 }, after: { w: 1800, h: 2400 } },
+    },
+  };
+
+  it("omits capture_meta unless recorded, then prints numbers and enums only", () => {
+    const without = JSON.parse(scanRequestLogLine({ requestId: "r", status: 200, durationMs: 1, appVersion: null }));
+    expect(without.capture_meta).toBeUndefined();
+    const line = scanRequestLogLine({
+      requestId: "r",
+      status: 200,
+      durationMs: 1,
+      appVersion: "20",
+      captureMeta: sample,
+    });
+    expect(JSON.parse(line).capture_meta).toEqual(sample);
+    expect(line).not.toMatch(/user_id|device_id|AIza|data:image|file:\/\//i);
+  });
+
+  it("logScanRequest prints capture_meta recorded inside the request context", () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    try {
+      withScanLogContext(() => {
+        recordCaptureMeta(sample);
+        logScanRequest(new Request("http://localhost/api/scans"), 200, Date.now());
+      });
+      const logged = JSON.parse(String(info.mock.calls.at(-1)?.[0]));
+      expect(logged.event).toBe("scans");
+      expect(logged.capture_meta.front.source).toBe("live_finder_auto");
+      expect(logged.capture_meta.front.zoom.model).toBe("iPhone14,5");
+    } finally {
+      info.mockRestore();
+    }
+    expect(() => recordCaptureMeta(sample)).not.toThrow();
   });
 });

@@ -167,5 +167,24 @@ describe("Expo fetch FormData parts", () => {
     for (const name of ["corners", "hint", "capture_hint", "quad", "detection"]) {
       expect(form.get(name)).toBeNull();
     }
+    expect(form.get("capture_meta")).toBeNull();
+  });
+
+  it("appends capture_meta JSON when provided and still omits crop hints", async () => {
+    const capture_meta = JSON.stringify({
+      app_build: "20",
+      front: { source: "live_finder_auto", photo_size: { before: { w: 3024, h: 4032 }, after: { w: 1800, h: 2400 } } },
+    });
+    const form = await buildScanUploadForm({
+      grader: "PSA",
+      scanId: "scan-1",
+      parts: scanUploadParts({ frontUri: FRONT, backUri: BACK }),
+      capture_meta,
+      readBytes: async () => jpegBytes(),
+    });
+    expect(form.get("capture_meta")).toBe(capture_meta);
+    expect(form.get("capture_hint")).toBeNull();
+    expect(form.get("corners")).toBeNull();
+    expect(form.get("grader")).toBe("PSA");
   });
 });

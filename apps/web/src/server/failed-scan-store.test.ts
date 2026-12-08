@@ -126,6 +126,24 @@ describe("failed-scan private blob store", () => {
     expect(json).toMatch(/"not_a_card"/);
   });
 
+  it("keeps stripped capture_meta and drops unknown keys inside it", () => {
+    const json = captureMetaJson({
+      ...sampleRecord(),
+      capture_meta: {
+        app_build: "20",
+        user_id: "nope",
+        front: {
+          source: "live_finder_manual",
+          photo_size: { before: { w: 3024, h: 4032 }, after: { w: 1800, h: 2400 } },
+        },
+      } as never,
+    });
+    const parsed = JSON.parse(json) as { capture_meta?: { app_build?: string; front?: { source?: string } } };
+    expect(parsed.capture_meta?.app_build).toBe("20");
+    expect(parsed.capture_meta?.front?.source).toBe("live_finder_manual");
+    expect(json).not.toMatch(/user_id|"nope"/);
+  });
+
   it("does not replace an existing capture when the same scanId is put again", async () => {
     const { sdk, objects } = mockBlobSdk();
     const store = createPrivateBlobFailedScanStore(sdk);
