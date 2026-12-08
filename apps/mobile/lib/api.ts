@@ -13,7 +13,7 @@ import { appVersionFromConstants } from "./app-version";
 import { wireParentAbort } from "./scan-abort";
 import { loadOrCreateDeviceId } from "./storage";
 
-/** Non-scan calls (me, purchases). The scan POST uses SCAN_CLIENT_TIMEOUT_MS (55s). */
+/** Non-scan calls (me, purchases). The scan POST uses SCAN_CLIENT_TIMEOUT_MS (115s). */
 const REQUEST_TIMEOUT_MS = 20_000;
 
 export type ApiInit = RequestInit & { timeoutMs?: number };

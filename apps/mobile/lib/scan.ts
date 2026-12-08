@@ -219,7 +219,7 @@ export async function createRemoteScan(
       parts,
       capture_aspect_warning: prepared.capture_aspect_warning,
     });
-    // 55s > 45s Gemini budget (18s + 18s attempts = 36s worst hang) so the
+    // 115s > 45s Gemini budget (18s + 18s attempts = 36s worst hang) so the
     // client receives grading_busy JSON instead of aborting first.
     res = await api("/api/scans", {
       method: "POST",
