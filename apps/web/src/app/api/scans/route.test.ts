@@ -10,6 +10,8 @@ import { GradingBusyError, GradingUnavailableError } from "@/server/grading";
 import { ScanTimeoutError } from "@/server/scan-limits";
 import { isAbortOrTimeout, scanCatchResponse } from "@/server/scan-route-errors";
 import { InvalidGraderError } from "@/server/scan-service";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { maxDuration, POST } from "./route";
 
 describe("scans route payload guard", () => {
@@ -35,6 +37,21 @@ describe("scans route payload guard", () => {
     expect(typeof logged.duration_ms).toBe("number");
     expect(logged.gemini_status).toBeUndefined();
     info.mockRestore();
+  });
+});
+
+describe("capture_meta telemetry", () => {
+  it("parses capture_meta for the log and never passes it into createScan", () => {
+    const src = readFileSync(fileURLToPath(new URL("./route.ts", import.meta.url)), "utf8");
+    expect(src).toContain("parseCaptureMetaFromForm");
+    expect(src).toContain("recordCaptureMeta");
+    expect(src).toContain("appVersion,");
+    expect(src).toContain("createScan(getDb(), {");
+    const createIdx = src.indexOf("createScan(getDb(), {");
+    const createBlock = src.slice(createIdx, src.indexOf("});", createIdx) + 3);
+    expect(createBlock).toContain("appVersion");
+    expect(createBlock).not.toContain("captureMeta");
+    expect(createBlock).not.toContain("capture_meta");
   });
 });
 

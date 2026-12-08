@@ -1,4 +1,4 @@
-import type { Entitlement, GradeEstimate, GraderId, SampleValues, VerdictMath } from "@tencheck/shared";
+import type { CaptureMetaFace, Entitlement, GradeEstimate, GraderId, SampleValues, VerdictMath } from "@tencheck/shared";
 
 export type ScanPayload = {
   id: string;
@@ -45,6 +45,9 @@ export type ScanDraft = {
   backHeight?: number;
   pictureSize?: string;
   availablePictureSizes?: string[];
+  /** Per-face capture telemetry (zoom, lock, framing). Not a crop hint. */
+  captureMetaFront?: CaptureMetaFace;
+  captureMetaBack?: CaptureMetaFace;
   /** Per-scan override. When omitted, the persisted default grader is used. */
   grader?: GraderId;
   /** Set after a successful submit so a remount does not upload again. */

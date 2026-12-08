@@ -1,10 +1,10 @@
-import { SAMPLE_CARDS } from "@tencheck/shared";
+import { parseCaptureMetaFromForm, SAMPLE_CARDS } from "@tencheck/shared";
 import { NextResponse } from "next/server";
 import { getDb } from "@/server/db";
 import { deviceIdFrom } from "@/server/device";
 import { queueFailedScanCaptureFromError, queueFailedScanCaptureFromResult } from "@/server/failed-scan-capture";
 import { GradingBusyError, GradingUnavailableError } from "@/server/grading";
-import { appVersionFrom, logScanRequest, recordGeminiScanLog, recordScanTimings, withScanLogContext } from "@/server/scan-request-log";
+import { appVersionFrom, logScanRequest, recordCaptureMeta, recordGeminiScanLog, recordScanTimings, withScanLogContext } from "@/server/scan-request-log";
 import { PayloadTooLargeError, filesPayloadTooLarge, requestPayloadTooLarge } from "@/server/scan-limits";
 import { jsonError, scanCatchResponse } from "@/server/scan-route-errors";
 import { createScan, startScanJob } from "@/server/scan-service";
@@ -86,6 +86,8 @@ export async function POST(request: Request) {
     const graderKeyPresent = form.has("grader");
     const graderRaw = form.get("grader");
     const grader = graderKeyPresent ? (graderRaw == null ? "" : String(graderRaw)) : undefined;
+    const captureMeta = parseCaptureMetaFromForm(form);
+    recordCaptureMeta(captureMeta);
     const frontFile = form.get("front");
     const backFile = form.get("back");
     if (!(frontFile instanceof File)) {

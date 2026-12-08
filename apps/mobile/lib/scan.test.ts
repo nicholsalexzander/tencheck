@@ -228,3 +228,18 @@ describe("optional grading model fields", () => {
     expect(payload.model_version).not.toContain("gemini");
   });
 });
+
+describe("capture telemetry upload", () => {
+  it("sends optional capture_meta with the multipart scan and shows the surface hint", () => {
+    const scanSrc = readFileSync(fileURLToPath(new URL("./scan.ts", import.meta.url)), "utf8");
+    const formSrc = readFileSync(fileURLToPath(new URL("./scan-form.ts", import.meta.url)), "utf8");
+    const screenSrc = readFileSync(fileURLToPath(new URL("../app/scan.tsx", import.meta.url)), "utf8");
+    expect(scanSrc).toContain("serializeCaptureMeta");
+    expect(scanSrc).toContain("capture_meta");
+    expect(formSrc).toContain('form.append("capture_meta"');
+    expect(formSrc).not.toContain("capture_hint");
+    expect(screenSrc).toContain("SCAN_SURFACE_HINT");
+    expect(screenSrc).toContain("buildCaptureMetaFace");
+    expect(screenSrc).toContain("captureMetaFront");
+  });
+});

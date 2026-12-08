@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { APP_VERSION } from "@tencheck/shared";
-import { appVersionFromConstants } from "./app-version";
+import { appBuildFromConstants, appMarketingVersionFromConstants, appVersionFromConstants } from "./app-version";
 
 describe("appVersionFromConstants", () => {
   it("prefers the native iOS build number", () => {
@@ -17,6 +17,17 @@ describe("appVersionFromConstants", () => {
 
   it("falls back to APP_VERSION", () => {
     expect(appVersionFromConstants({ expoConfig: null })).toBe(APP_VERSION);
+  });
+});
+
+describe("marketing version vs build", () => {
+  it("keeps 0.1.0 separate from native build 20", () => {
+    const constants = {
+      nativeBuildVersion: "20",
+      expoConfig: { version: "0.1.0", ios: { buildNumber: "20" } },
+    };
+    expect(appMarketingVersionFromConstants(constants)).toBe("0.1.0");
+    expect(appBuildFromConstants(constants)).toBe("20");
   });
 });
 

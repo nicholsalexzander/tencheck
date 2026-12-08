@@ -101,16 +101,22 @@ export async function buildScanUploadForm(input: {
   parts: readonly ScanUploadPart[];
   readBytes?: BytesReader;
   capture_aspect_warning?: string;
+  /** Optional JSON telemetry. Never a crop/grade hint. */
+  capture_meta?: string;
 }): Promise<FormData> {
   // Corner-hint or crop of the uploaded JPEG is a future, gated change.
   // Do not append detector corners, quads, or a warped still here. The server
   // finds edges itself; the grade must come only from server-measured data.
+  // `capture_meta` is numbers/enums for failed-scan logs only.
   const form = new FormData();
   if (input.cardId) form.append("cardId", input.cardId);
   form.append("grader", input.grader);
   if (input.scanId) form.append("scanId", input.scanId);
   if (input.capture_aspect_warning) {
     form.append("capture_aspect_warning", input.capture_aspect_warning);
+  }
+  if (input.capture_meta) {
+    form.append("capture_meta", input.capture_meta);
   }
   await appendScanUploadParts(form, input.parts, { readBytes: input.readBytes });
   return form;

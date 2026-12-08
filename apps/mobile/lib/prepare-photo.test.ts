@@ -106,9 +106,15 @@ describe("on-device downscale", () => {
       },
     );
     expect(n).toBe(2);
-    expect(prepared).toEqual({
-      frontUri: "file://front.jpg.out",
-      backUri: "file://back.jpg.out",
+    expect(prepared.frontUri).toBe("file://front.jpg.out");
+    expect(prepared.backUri).toBe("file://back.jpg.out");
+    expect(prepared.frontPhotoSize).toEqual({
+      before: { w: 4032, h: 3024 },
+      after: { w: 2400, h: 1800 },
+    });
+    expect(prepared.backPhotoSize).toEqual({
+      before: { w: 4032, h: 3024 },
+      after: { w: 2400, h: 1800 },
     });
   });
 

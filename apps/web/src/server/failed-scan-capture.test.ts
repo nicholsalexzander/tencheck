@@ -327,11 +327,21 @@ describe("failed-scan capture POST /api/scans", () => {
     resetDefaultDb();
   }
 
-  function multipart(front: Buffer, back: Buffer | null, extra?: { deviceId?: string; version?: string }) {
+  function multipart(
+    front: Buffer,
+    back: Buffer | null,
+    extra?: { deviceId?: string; version?: string; captureMeta?: unknown },
+  ) {
     const form = new FormData();
     form.append("front", new File([new Uint8Array(front)], "front.jpg", { type: "image/jpeg" }));
     if (back) form.append("back", new File([new Uint8Array(back)], "back.jpg", { type: "image/jpeg" }));
     form.append("cardId", "griffey-1989-ud");
+    if (extra?.captureMeta != null) {
+      form.append(
+        "capture_meta",
+        typeof extra.captureMeta === "string" ? extra.captureMeta : JSON.stringify(extra.captureMeta),
+      );
+    }
     return new Request("http://localhost/api/scans", {
       method: "POST",
       headers: {
@@ -407,6 +417,132 @@ describe("failed-scan capture POST /api/scans", () => {
     const hit = await store.get(json.id);
     expect(hit?.front_bytes.equals(front)).toBe(true);
     expect(JSON.stringify(listed[0])).not.toBe(JSON.stringify(json));
+  });
+
+  it("stores capture_meta on a failed scan and ignores unknown keys", async () => {
+    setupDb();
+    enableFlag();
+    const store = createMemoryFailedScanStore();
+    let pending: Promise<void> | undefined;
+    setFailedScanCaptureTestHooks({
+      store,
+      schedule: (task) => {
+        pending = task();
+      },
+    });
+    const captureMeta = {
+      app_version: "0.1.0",
+      app_build: "20",
+      user_id: "should-drop",
+      front: {
+        source: "live_finder_auto",
+        zoom: {
+          applied: 2.5,
+          computed: 2.8,
+          clamped: 2.5,
+          lens: "builtInWideAngleCamera",
+          min_focus_distance_mm: 150,
+          model: "iPhone14,5",
+        },
+        lock: {
+          margin_left_pct: 12.1,
+          margin_right_pct: 11.8,
+          margin_top_pct: 10,
+          margin_bottom_pct: 10.2,
+          card_height_pct: 79.8,
+          aspect_error_pct: 2.4,
+          confidence: 0.91,
+          margin_ok: true,
+          height_ok: true,
+        },
+        photo_size: { before: { w: 3024, h: 4032 }, after: { w: 1800, h: 2400 } },
+      },
+    };
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const res = await POST(
+      multipart(realCardJpeg(), null, { deviceId: "device-cap-meta", captureMeta }),
+    );
+    expect(res.status).toBe(200);
+    await pending;
+    const logged = info.mock.calls
+      .map((c) => {
+        try {
+          return JSON.parse(String(c[0])) as {
+            event?: string;
+            capture_meta?: { front?: { source?: string }; user_id?: string };
+          };
+        } catch {
+          return null;
+        }
+      })
+      .find((row) => row?.event === "scans");
+    info.mockRestore();
+    expect(logged?.capture_meta?.front?.source).toBe("live_finder_auto");
+    expect(logged?.capture_meta).not.toHaveProperty("user_id");
+    const listed = await store.list();
+    expect(listed[0]?.capture_meta?.front?.source).toBe("live_finder_auto");
+    expect(listed[0]?.capture_meta?.front?.zoom?.model).toBe("iPhone14,5");
+    expect(JSON.stringify(listed[0]?.capture_meta)).not.toMatch(/user_id|should-drop/);
+    expect(identityLeak(listed)).toEqual([]);
+  });
+
+  it("does not change the verdict when capture_meta is present", async () => {
+    setupDb();
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const withoutRes = await POST(multipart(realCardJpeg(), realCardJpeg("back"), { deviceId: "device-cap-a" }));
+    const withRes = await POST(
+      multipart(realCardJpeg(), realCardJpeg("back"), {
+        deviceId: "device-cap-b",
+        captureMeta: {
+          app_build: "20",
+          front: { source: "library", photo_size: { before: { w: 3024, h: 4032 }, after: { w: 1800, h: 2400 } } },
+          back: { source: "expo_camera_fallback" },
+        },
+      }),
+    );
+    info.mockRestore();
+    expect(withoutRes.status).toBe(200);
+    expect(withRes.status).toBe(200);
+    const without = (await withoutRes.json()) as {
+      verdict: unknown;
+      grade: unknown;
+      estimate: { retake_reasons?: string[]; reshoot_required?: boolean };
+    };
+    const withMeta = (await withRes.json()) as {
+      verdict: unknown;
+      grade: unknown;
+      estimate: { retake_reasons?: string[]; reshoot_required?: boolean };
+    };
+    expect(withMeta.verdict).toEqual(without.verdict);
+    expect(withMeta.grade).toEqual(without.grade);
+    expect(withMeta.estimate.retake_reasons ?? []).toEqual(without.estimate.retake_reasons ?? []);
+    expect(withMeta.estimate.reshoot_required).toBe(without.estimate.reshoot_required);
+  });
+
+  it("ignores oversized capture_meta and still returns a scan", async () => {
+    setupDb();
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const res = await POST(
+      multipart(realCardJpeg(), null, {
+        deviceId: "device-cap-oversize",
+        captureMeta: "x".repeat(9000),
+      }),
+    );
+    const json = (await res.json()) as { estimate?: { reshoot_required?: boolean }; capture_meta?: unknown };
+    const logged = info.mock.calls
+      .map((c) => {
+        try {
+          return JSON.parse(String(c[0])) as { event?: string; capture_meta?: unknown };
+        } catch {
+          return null;
+        }
+      })
+      .find((row) => row?.event === "scans");
+    info.mockRestore();
+    expect(res.status).toBe(200);
+    expect(json.estimate?.reshoot_required).toBe(true);
+    expect(json).not.toHaveProperty("capture_meta");
+    expect(logged?.capture_meta).toBeUndefined();
   });
 
   it("stores nothing for a graded scan when the flag is on", async () => {

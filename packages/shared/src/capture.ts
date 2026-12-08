@@ -33,6 +33,9 @@ export const LIVE_CAPTURE_TIPS = [
   "Flat surface",
 ] as const;
 
+/** Persistent scan-screen line. One surface, card filling the finder. */
+export const SCAN_SURFACE_HINT = "Use one plain surface that fills the whole view";
+
 export const CAPTURE_GUIDANCE_RESHOOT = [
   "Plain contrasting background",
   "Card out of sleeve and top-loader",
