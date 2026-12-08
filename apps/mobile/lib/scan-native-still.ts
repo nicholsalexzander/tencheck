@@ -6,16 +6,41 @@ export const NATIVE_STILL_FAILED_EVENT = "live_card_detector_still_failed";
 /** Short copy on the scan chip when the finder still fails and expo-camera takes over. */
 export const NATIVE_STILL_FALLBACK_MESSAGE = "Couldn't snap with the finder. Using the camera.";
 
+/**
+ * After a finder still failure, switch to expo-camera and wait for a tap
+ * (or a later remount). Never fire takePicture from onCameraReady.
+ */
+export const AUTO_SNAP_AFTER_FINDER_FALLBACK = false;
+
 export type CapturedStill = { uri: string; width?: number; height?: number };
 
 export type ExpoStillOptions = ReturnType<typeof cameraCaptureOptions>;
 
 export type NativeThenExpoCaptureResult = {
   still: CapturedStill | null;
-  /** True when native `takePicture` threw and expo-camera was attempted. */
+  /** True when native `takePicture` threw or returned empty and expo-camera should take over. */
   usedFallback: boolean;
   userMessage: string | null;
 };
+
+export type NativeStillFailedEvent = "scan_start" | "remount" | "finder_failed";
+
+/** `nativeStillFailed` is screen state: false on a new scan / remount, true after a finder still failure. */
+export function nativeStillFailedState(event: NativeStillFailedEvent): boolean {
+  return event === "finder_failed";
+}
+
+export function finderFallbackUi(): {
+  userMessage: typeof NATIVE_STILL_FALLBACK_MESSAGE;
+  switchToExpoCamera: true;
+  autoSnap: typeof AUTO_SNAP_AFTER_FINDER_FALLBACK;
+} {
+  return {
+    userMessage: NATIVE_STILL_FALLBACK_MESSAGE,
+    switchToExpoCamera: true,
+    autoSnap: AUTO_SNAP_AFTER_FINDER_FALLBACK,
+  };
+}
 
 function stillFrom(photo: CapturedStill | null | undefined): CapturedStill | null {
   if (!photo?.uri) return null;
@@ -38,10 +63,20 @@ export function logNativeStillFailure(error: unknown): void {
   console.warn(nativeStillFailedLogLine(error));
 }
 
+function fallbackResult(): NativeThenExpoCaptureResult {
+  const ui = finderFallbackUi();
+  return {
+    still: null,
+    usedFallback: ui.switchToExpoCamera,
+    userMessage: ui.userMessage,
+  };
+}
+
 /**
- * Prefer the live-detector still. If that throws, log, surface a short user
- * message, and take the photo with expo-camera at {@link cameraCaptureOptions}
- * (same JPEG quality / imageType as the non-finder shutter).
+ * Prefer the live-detector still. If that throws or returns empty, log, surface
+ * a short user message, and tell the scan screen to switch to expo-camera.
+ * Does not take the expo still here — that would auto-snap before the user
+ * can reframe. The next shutter tap uses {@link cameraCaptureOptions}.
  *
  * Does not crop, warp, or attach corner hints.
  */
@@ -53,15 +88,12 @@ export async function captureStillWithNativeFallback(input: {
   if (input.nativeTakePicture) {
     try {
       const photo = stillFrom(await input.nativeTakePicture());
-      return { still: photo, usedFallback: false, userMessage: null };
+      if (photo) return { still: photo, usedFallback: false, userMessage: null };
+      logNativeStillFailure(new Error("Native still returned no URI"));
+      return fallbackResult();
     } catch (error) {
       logNativeStillFailure(error);
-      const still = await takeExpoStill(input.expoTakePicture, options);
-      return {
-        still,
-        usedFallback: true,
-        userMessage: NATIVE_STILL_FALLBACK_MESSAGE,
-      };
+      return fallbackResult();
     }
   }
   const still = await takeExpoStill(input.expoTakePicture, options);

@@ -5,12 +5,12 @@ import { GUIDANCE_COPY, guidanceForDetection, guidanceFromAvailability } from ".
 import { captureHintFromDetection, serializeCaptureHint } from "./capture-hint";
 import { parseObservationEvent, processLiveFrame } from "./process";
 import { QuadStabilityTracker } from "./stability";
-import { CARD_ASPECT, point } from "./quad";
+import { point, portraitCardNormalizedSize } from "./quad";
 import type { CardQuad } from "./types";
 
 function portraitCard(): CardQuad {
   const h = 0.8;
-  const w = h * CARD_ASPECT;
+  const w = portraitCardNormalizedSize(h).width;
   return {
     topLeft: point(0.5 - w / 2, 0.5 - h / 2),
     topRight: point(0.5 + w / 2, 0.5 - h / 2),
@@ -157,8 +157,8 @@ describe("parseObservationEvent", () => {
 
 describe("processLiveFrame move closer", () => {
   it("asks the user to move closer when the card is small but valid", () => {
-    const w = 0.22;
-    const h = w / CARD_ASPECT;
+    const h = 0.45;
+    const w = portraitCardNormalizedSize(h).width;
     const small: CardQuad = {
       topLeft: point(0.5 - w / 2, 0.5 - h / 2),
       topRight: point(0.5 + w / 2, 0.5 - h / 2),
@@ -180,7 +180,7 @@ describe("processLiveFrame holder path", () => {
   it("does not ready-to-capture a nested holder outline", () => {
     const inner = portraitCard();
     const h = 0.94;
-    const w = h * CARD_ASPECT;
+    const w = portraitCardNormalizedSize(h).width;
     const outer: CardQuad = {
       topLeft: point(0.5 - w / 2, 0.5 - h / 2),
       topRight: point(0.5 + w / 2, 0.5 - h / 2),

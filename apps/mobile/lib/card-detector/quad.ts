@@ -5,6 +5,29 @@ export const CARD_MM = { width: 63.5, height: 88.9 } as const;
 export const CARD_ASPECT = CARD_MM.width / CARD_MM.height;
 
 /**
+ * Live preview / Photo-preset frame. Portrait 3:4 (e.g. 1440×1920, 1800×2400,
+ * 3024×4032). Aspect of a card must be computed in this pixel space — normalized
+ * x/y are fractions of width vs height, so a 3:4 frame makes a flat 0.714 card
+ * look like 0.952 and fail {@link LIVE_ASPECT_ERROR_PCT_MAX}.
+ */
+export const PORTRAIT_FRAME = { width: 3024, height: 4032 } as const;
+export const PORTRAIT_FRAME_ASPECT = PORTRAIT_FRAME.width / PORTRAIT_FRAME.height;
+
+export type FrameSize = { width: number; height: number };
+
+/** Normalized width/height of a millimetre-correct portrait card in `frame`. */
+export function portraitCardNormalizedSize(
+  heightFraction: number,
+  frame: FrameSize = PORTRAIT_FRAME,
+): { width: number; height: number } {
+  if (frame.width <= 0) return { width: 0, height: heightFraction };
+  return {
+    width: (heightFraction * frame.height * CARD_ASPECT) / frame.width,
+    height: heightFraction,
+  };
+}
+
+/**
  * Typical PSA-style slab outer aspect (about 3.25×5.375 in). Capture guidance
  * only — not a grading threshold.
  */
@@ -103,15 +126,28 @@ export function isConvexQuad(q: CardQuad): boolean {
   return true;
 }
 
+function pixelPoint(p: NormalizedPoint, frame: FrameSize): { x: number; y: number } {
+  return { x: p.x * frame.width, y: p.y * frame.height };
+}
+
+function pixelDist(a: NormalizedPoint, b: NormalizedPoint, frame: FrameSize): number {
+  const pa = pixelPoint(a, frame);
+  const pb = pixelPoint(b, frame);
+  return Math.hypot(pa.x - pb.x, pa.y - pb.y);
+}
+
 /**
  * Mean opposite-side lengths → short/long aspect of the quad itself
  * (portrait and landscape both compare to {@link CARD_ASPECT}).
+ *
+ * Distances are in pixel space of `frame` (default {@link PORTRAIT_FRAME}).
+ * Do not use normalized 0–1 distances: a 3:4 frame stretches x vs y.
  */
-export function quadAspect(q: CardQuad): number {
-  const top = dist(q.topLeft, q.topRight);
-  const bottom = dist(q.bottomLeft, q.bottomRight);
-  const left = dist(q.topLeft, q.bottomLeft);
-  const right = dist(q.topRight, q.bottomRight);
+export function quadAspect(q: CardQuad, frame: FrameSize = PORTRAIT_FRAME): number {
+  const top = pixelDist(q.topLeft, q.topRight, frame);
+  const bottom = pixelDist(q.bottomLeft, q.bottomRight, frame);
+  const left = pixelDist(q.topLeft, q.bottomLeft, frame);
+  const right = pixelDist(q.topRight, q.bottomRight, frame);
   const width = (top + bottom) / 2;
   const height = (left + right) / 2;
   const short = Math.min(width, height);

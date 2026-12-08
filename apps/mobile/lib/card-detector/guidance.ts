@@ -10,7 +10,7 @@ export const LEAVE_MARGIN = CAPTURE_MARGIN_MIN;
 export const GUIDANCE_COPY: Record<CaptureGuidance["id"], string> = {
   searching: "Point the camera at the card",
   cant_see_edges: "Can't see the card edges. Try a darker plain surface.",
-  move_closer: "Move closer",
+  move_closer: "Move closer — hold about 15–25 cm above the card",
   move_back: "Move back a little",
   leave_margin: "Move back a little",
   hold_steady: "Hold steady",

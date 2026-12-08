@@ -2,16 +2,20 @@ import { describe, expect, it } from "vitest";
 import {
   CARD_ASPECT,
   HOLDER_AREA_RATIO_MIN,
+  LIVE_ASPECT_ERROR_PCT_MAX,
+  PORTRAIT_FRAME,
   SLAB_ASPECT,
   allQuads,
   aspectErrorPct,
   bestCardObservation,
+  dist,
   holderSuspected,
   maxCornerDelta,
   meetsMinPhotoSize,
   minFrameMargin,
   orderCorners,
   point,
+  portraitCardNormalizedSize,
   quadArea,
   quadAspect,
   quadContains,
@@ -19,12 +23,12 @@ import {
 } from "./quad";
 import type { CardQuad, RawDetectorObservation } from "./types";
 
-/** Centered portrait card. Default ~80% frame height (≥ 8% margin, ≥ 60% height). */
+/** Centered portrait card in a 3:4 Photo frame (3024×4032 / 1440×1920). */
 function portraitCard(opts?: { cx?: number; cy?: number; w?: number; h?: number }): CardQuad {
   const cx = opts?.cx ?? 0.5;
   const cy = opts?.cy ?? 0.5;
   const h = opts?.h ?? 0.8;
-  const w = opts?.w ?? h * CARD_ASPECT;
+  const w = opts?.w ?? portraitCardNormalizedSize(h).width;
   return {
     topLeft: point(cx - w / 2, cy - h / 2),
     topRight: point(cx + w / 2, cy - h / 2),
@@ -37,7 +41,8 @@ function landscapeCard(): CardQuad {
   const cx = 0.5;
   const cy = 0.5;
   const h = 0.42;
-  const w = h / CARD_ASPECT;
+  // Landscape: millimetre-long side runs along x in the 3:4 portrait frame.
+  const w = (h * PORTRAIT_FRAME.height) / PORTRAIT_FRAME.width / CARD_ASPECT;
   return {
     topLeft: point(cx - w / 2, cy - h / 2),
     topRight: point(cx + w / 2, cy - h / 2),
@@ -75,14 +80,41 @@ describe("validateQuad", () => {
     expect(result.aspect).toBeCloseTo(CARD_ASPECT, 3);
   });
 
-  it("rejects a square", () => {
+  it("rejects a pixel-space square in a 3:4 frame", () => {
+    const h = 0.6;
+    const w = (h * PORTRAIT_FRAME.height) / PORTRAIT_FRAME.width;
     const square: CardQuad = {
-      topLeft: point(0.2, 0.2),
-      topRight: point(0.8, 0.2),
-      bottomRight: point(0.8, 0.8),
-      bottomLeft: point(0.2, 0.8),
+      topLeft: point(0.5 - w / 2, 0.5 - h / 2),
+      topRight: point(0.5 + w / 2, 0.5 - h / 2),
+      bottomRight: point(0.5 + w / 2, 0.5 + h / 2),
+      bottomLeft: point(0.5 - w / 2, 0.5 + h / 2),
     };
+    expect(quadAspect(square)).toBeCloseTo(1, 3);
     expect(validateQuad(square)).toEqual({ ok: false, reason: "aspect" });
+  });
+
+  it("accepts a millimetre-correct card in 1440×1920 and 3024×4032 frames", () => {
+    const h = 0.7;
+    const card1440 = portraitCard({
+      h,
+      w: portraitCardNormalizedSize(h, { width: 1440, height: 1920 }).width,
+    });
+    const card3024 = portraitCard({
+      h,
+      w: portraitCardNormalizedSize(h, PORTRAIT_FRAME).width,
+    });
+    for (const card of [card1440, card3024]) {
+      const result = validateQuad(card);
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.aspect).toBeCloseTo(CARD_ASPECT, 3);
+      expect(result.aspectErrorPct).toBeLessThan(1);
+    }
+    const top = dist(card3024.topLeft, card3024.topRight);
+    const left = dist(card3024.topLeft, card3024.bottomLeft);
+    const normalizedAspect = Math.min(top, left) / Math.max(top, left);
+    expect(normalizedAspect).toBeCloseTo(CARD_ASPECT * (4 / 3), 3);
+    expect(aspectErrorPct(normalizedAspect)).toBeGreaterThan(LIVE_ASPECT_ERROR_PCT_MAX);
   });
 
   it("rejects a non-convex bowtie", () => {
@@ -124,7 +156,7 @@ describe("holderSuspected", () => {
 
   it("flags a slab-shaped quad (taller than a 63.5×88.9 card)", () => {
     const h = 0.72;
-    const w = h * SLAB_ASPECT;
+    const w = (h * PORTRAIT_FRAME.height * SLAB_ASPECT) / PORTRAIT_FRAME.width;
     const slab: CardQuad = {
       topLeft: point(0.5 - w / 2, 0.5 - h / 2),
       topRight: point(0.5 + w / 2, 0.5 - h / 2),
@@ -138,15 +170,17 @@ describe("holderSuspected", () => {
 
 describe("bestCardObservation", () => {
   it("picks the higher-confidence card-like rectangle", () => {
-    const low = obs(portraitCard({ cx: 0.35 }), 0.4);
-    const high = obs(portraitCard({ cx: 0.65 }), 0.95);
+    const low = obs(portraitCard({ cx: 0.42, h: 0.65 }), 0.4);
+    const high = obs(portraitCard({ cx: 0.58, h: 0.65 }), 0.95);
+    const h = 0.6;
+    const w = (h * PORTRAIT_FRAME.height) / PORTRAIT_FRAME.width;
     const square: RawDetectorObservation = {
       confidence: 1,
       corners: {
-        topLeft: point(0.1, 0.1),
-        topRight: point(0.9, 0.1),
-        bottomRight: point(0.9, 0.9),
-        bottomLeft: point(0.1, 0.9),
+        topLeft: point(0.5 - w / 2, 0.5 - h / 2),
+        topRight: point(0.5 + w / 2, 0.5 - h / 2),
+        bottomRight: point(0.5 + w / 2, 0.5 + h / 2),
+        bottomLeft: point(0.5 - w / 2, 0.5 + h / 2),
       },
     };
     const best = bestCardObservation([square, low, high]);

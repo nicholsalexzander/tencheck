@@ -23,6 +23,8 @@ export {
   CARD_MM,
   HOLDER_AREA_RATIO_MIN,
   LIVE_ASPECT_ERROR_PCT_MAX,
+  PORTRAIT_FRAME,
+  PORTRAIT_FRAME_ASPECT,
   SLAB_ASPECT,
   allQuads,
   aspectErrorPct,
@@ -35,12 +37,19 @@ export {
   minFrameMargin,
   orderCorners,
   point,
+  portraitCardNormalizedSize,
   quadArea,
   quadAspect,
   quadContains,
   quadHeightFraction,
   validateQuad,
 } from "./quad";
+export {
+  PORTRAIT_VIDEO_CONNECTION_ORIENTATION,
+  PORTRAIT_VISION_IMAGE_ORIENTATION,
+  rotateNormalized90Cw,
+  visionPointToPreview,
+} from "./preview-mapping";
 export {
   DEFAULT_STABILITY,
   QuadStabilityTracker,

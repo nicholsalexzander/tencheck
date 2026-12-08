@@ -8,6 +8,11 @@ import Vision
  *
  * Photo capture uses AVCapturePhotoOutput at full Photo size. Detection runs on
  * video frames only. The still is never cropped, deskewed, or warped here.
+ *
+ * videoZoomFactor crops the field of view (the card fills the frame at the lens
+ * minimum focus distance). maxPhotoDimensions still requests the format's largest
+ * still. At 2× the unique sensor crop is ~½ in each axis; AVFoundation typically
+ * still emits maxPhotoDimensions (12MP upsampled, 48MP native 4032×3024).
  */
 final class LiveCardDetectorView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate, AVCapturePhotoCaptureDelegate {
   let onObservations = EventDispatcher()
@@ -23,7 +28,10 @@ final class LiveCardDetectorView: ExpoView, AVCaptureVideoDataOutputSampleBuffer
   private var sessionConfigured = false
   private var lastVisionTime: CFTimeInterval = 0
   private var captureContinuation: CheckedContinuation<[String: Any], Error>?
+  private var captureGeneration = 0
   private var observers: [NSObjectProtocol] = []
+
+  private let captureTimeout: TimeInterval = 12
 
   private let rectangleRequest: VNDetectRectanglesRequest = {
     let request = VNDetectRectanglesRequest()
@@ -89,13 +97,29 @@ final class LiveCardDetectorView: ExpoView, AVCaptureVideoDataOutputSampleBuffer
           continuation.resume(throwing: DetectorError.busy)
           return
         }
-        guard self.session.isRunning, self.photoOutput.connection(with: .video) != nil else {
+        if !self.session.isRunning {
+          continuation.resume(throwing: DetectorError.sessionNotRunning)
+          return
+        }
+        guard let connection = self.photoOutput.connection(with: .video) else {
           continuation.resume(throwing: DetectorError.unavailable)
           return
         }
+        guard connection.isEnabled, connection.isActive else {
+          continuation.resume(throwing: DetectorError.connectionInactive)
+          return
+        }
         self.captureContinuation = continuation
+        self.captureGeneration += 1
+        let generation = self.captureGeneration
         let settings = self.makePhotoSettings()
         self.photoOutput.capturePhoto(with: settings, delegate: self)
+        self.sessionQueue.asyncAfter(deadline: .now() + self.captureTimeout) { [weak self] in
+          guard let self else { return }
+          guard self.captureGeneration == generation, let pending = self.captureContinuation else { return }
+          self.captureContinuation = nil
+          pending.resume(throwing: DetectorError.timeout)
+        }
       }
     }
   }
@@ -174,7 +198,11 @@ final class LiveCardDetectorView: ExpoView, AVCaptureVideoDataOutputSampleBuffer
     if session.canAddOutput(photoOutput) {
       session.addOutput(photoOutput)
       photoOutput.isLivePhotoCaptureEnabled = false
+      // Build 20 crash: settings asked for .quality while the output max was the default
+      // .balanced, so capturePhoto raised NSInvalidArgumentException (uncatchable from Swift/JS).
+      photoOutput.maxPhotoQualityPrioritization = .quality
     }
+    configureFocus(device)
 
     if #available(iOS 16.0, *) {
       let largest = device.activeFormat.supportedMaxPhotoDimensions.max { a, b in
@@ -194,9 +222,53 @@ final class LiveCardDetectorView: ExpoView, AVCaptureVideoDataOutputSampleBuffer
     if let connection = previewLayer.connection, connection.isVideoOrientationSupported {
       connection.videoOrientation = .portrait
     }
+    disableMirroring(videoOutput.connection(with: .video))
+    disableMirroring(photoOutput.connection(with: .video))
+    disableMirroring(previewLayer.connection)
 
     session.commitConfiguration()
     sessionConfigured = true
+  }
+
+  /// Near-subject focus for a card. Zoom keeps the card at the 60% bar while the phone stays
+  /// at or beyond the lens minimum focus distance (WWDC21 10047 / AVCamBarcode pattern).
+  private func configureFocus(_ device: AVCaptureDevice) {
+    do {
+      try device.lockForConfiguration()
+      defer { device.unlockForConfiguration() }
+      if device.isFocusModeSupported(.continuousAutoFocus) { device.focusMode = .continuousAutoFocus }
+      if device.isAutoFocusRangeRestrictionSupported { device.autoFocusRangeRestriction = .near }
+      if device.isFocusPointOfInterestSupported { device.focusPointOfInterest = CGPoint(x: 0.5, y: 0.5) }
+      if device.isSmoothAutoFocusSupported { device.isSmoothAutoFocusEnabled = false }
+      let minFocusMm = Double(device.minimumFocusDistance)
+      var zoom = 1.0
+      if minFocusMm > 0 {
+        // Card long side 88.9mm at 70% of the frame's long side, +15% distance margin.
+        let fovLong = Double(device.activeFormat.videoFieldOfView) * Double.pi / 180
+        let halfTan = tan(fovLong / 2)
+        if halfTan > 0 {
+          let distForTarget = (88.9 / 0.70) / 2 / halfTan
+          zoom = min(max(1.0, (minFocusMm * 1.15) / distForTarget), min(3.0, Double(device.activeFormat.videoMaxZoomFactor)))
+          device.videoZoomFactor = CGFloat(zoom)
+        }
+      }
+      #if DEBUG
+      NSLog(
+        "[live-card-detector] lens=builtInWideAngleCamera minFocusDistanceMm=%.1f videoZoomFactor=%.2f fovDeg=%.1f",
+        minFocusMm,
+        zoom,
+        Double(device.activeFormat.videoFieldOfView)
+      )
+      #endif
+    } catch {
+      // Focus tuning is best effort; capture still works with defaults.
+    }
+  }
+
+  private func disableMirroring(_ connection: AVCaptureConnection?) {
+    guard let connection, connection.isVideoMirroringSupported else { return }
+    connection.automaticallyAdjustsVideoMirroring = false
+    connection.isVideoMirrored = false
   }
 
   private func syncAfterPermission() {
@@ -216,7 +288,9 @@ final class LiveCardDetectorView: ExpoView, AVCaptureVideoDataOutputSampleBuffer
     if #available(iOS 16.0, *) {
       settings.maxPhotoDimensions = photoOutput.maxPhotoDimensions
     }
-    settings.photoQualityPrioritization = .quality
+    // Never exceed the output's max, or capturePhoto throws an ObjC exception.
+    let maxQ = photoOutput.maxPhotoQualityPrioritization
+    settings.photoQualityPrioritization = maxQ.rawValue >= AVCapturePhotoOutput.QualityPrioritization.quality.rawValue ? .quality : maxQ
     return settings
   }
 
@@ -230,7 +304,11 @@ final class LiveCardDetectorView: ExpoView, AVCaptureVideoDataOutputSampleBuffer
     if now - lastVisionTime < 1.0 / 12.0 { return }
     lastVisionTime = now
 
-    let handler = VNImageRequestHandler(cmSampleBuffer: sampleBuffer, orientation: .right, options: [:])
+    // If the connection already rotated the buffer to portrait, pass .up.
+    // Passing .right as well double-rotates the outline vs the preview.
+    let visionOrientation: CGImagePropertyOrientation =
+      connection.videoOrientation == .portrait ? .up : .right
+    let handler = VNImageRequestHandler(cmSampleBuffer: sampleBuffer, orientation: visionOrientation, options: [:])
     do {
       try handler.perform([rectangleRequest])
     } catch {
@@ -249,29 +327,32 @@ final class LiveCardDetectorView: ExpoView, AVCaptureVideoDataOutputSampleBuffer
     didFinishProcessingPhoto photo: AVCapturePhoto,
     error: Error?
   ) {
-    let continuation = captureContinuation
-    captureContinuation = nil
-    if let error {
-      continuation?.resume(throwing: error)
-      return
+    sessionQueue.async { [weak self] in
+      guard let self else { return }
+      let continuation = self.captureContinuation
+      self.captureContinuation = nil
+      if let error {
+        continuation?.resume(throwing: error)
+        return
+      }
+      guard let data = photo.fileDataRepresentation(), !data.isEmpty else {
+        continuation?.resume(throwing: DetectorError.noPhoto)
+        return
+      }
+      let dimensions = photo.resolvedSettings.photoDimensions
+      let url = FileManager.default.temporaryDirectory.appendingPathComponent("tencheck-card-\(UUID().uuidString).jpg")
+      do {
+        try data.write(to: url, options: .atomic)
+      } catch {
+        continuation?.resume(throwing: error)
+        return
+      }
+      continuation?.resume(returning: [
+        "uri": url.absoluteString,
+        "width": Int(dimensions.width),
+        "height": Int(dimensions.height)
+      ])
     }
-    guard let data = photo.fileDataRepresentation() else {
-      continuation?.resume(throwing: DetectorError.noPhoto)
-      return
-    }
-    let dimensions = photo.resolvedSettings.photoDimensions
-    let url = FileManager.default.temporaryDirectory.appendingPathComponent("tencheck-card-\(UUID().uuidString).jpg")
-    do {
-      try data.write(to: url, options: .atomic)
-    } catch {
-      continuation?.resume(throwing: error)
-      return
-    }
-    continuation?.resume(returning: [
-      "uri": url.absoluteString,
-      "width": Int(dimensions.width),
-      "height": Int(dimensions.height)
-    ])
   }
 
   private func observationPayload(_ obs: VNRectangleObservation) -> [String: Any] {
@@ -300,14 +381,20 @@ final class LiveCardDetectorView: ExpoView, AVCaptureVideoDataOutputSampleBuffer
 
 private enum DetectorError: LocalizedError {
   case unavailable
+  case sessionNotRunning
+  case connectionInactive
   case busy
   case noPhoto
+  case timeout
 
   var errorDescription: String? {
     switch self {
-    case .unavailable: return "Live card detector is unavailable"
-    case .busy: return "Capture already in progress"
-    case .noPhoto: return "Camera did not return a photo"
+    case .unavailable: return "SESSION_UNAVAILABLE: Live card detector is unavailable"
+    case .sessionNotRunning: return "SESSION_NOT_RUNNING: AVCapture session is not running"
+    case .connectionInactive: return "CONNECTION_INACTIVE: Photo connection is not active"
+    case .busy: return "CAPTURE_BUSY: Capture already in progress"
+    case .noPhoto: return "NO_PHOTO: Camera did not return a photo"
+    case .timeout: return "CAPTURE_TIMEOUT: Photo capture timed out"
     }
   }
 }

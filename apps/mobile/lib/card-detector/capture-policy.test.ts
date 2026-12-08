@@ -13,14 +13,14 @@ import {
   isShutterEnabled,
 } from "./capture-policy";
 import { GUIDANCE_COPY, guidanceForDetection } from "./guidance";
-import { CARD_ASPECT, minFrameMargin, point, quadHeightFraction } from "./quad";
+import { minFrameMargin, point, portraitCardNormalizedSize, quadHeightFraction } from "./quad";
 import { shouldAutoCapture } from "./stability";
 import type { CardDetection, CardQuad } from "./types";
 
-/** Centered portrait card. Default height 80% → ~10% top/bottom margin. */
+/** Centered portrait card in a 3:4 Photo frame. Default height 80% → ~10% top/bottom margin. */
 function portraitCard(opts?: { height?: number; cy?: number }): CardQuad {
   const h = opts?.height ?? 0.8;
-  const w = h * CARD_ASPECT;
+  const w = portraitCardNormalizedSize(h).width;
   const cx = 0.5;
   const cy = opts?.cy ?? 0.5;
   return {
@@ -114,7 +114,8 @@ describe("guidance bands", () => {
   it("asks to move closer when the card is under ~60% of frame height", () => {
     const g = guidanceForDetection(detection({ corners: portraitCard({ height: 0.5 }) }));
     expect(g.id).toBe("move_closer");
-    expect(g.message).toBe("Move closer");
+    expect(g.message).toBe(GUIDANCE_COPY.move_closer);
+    expect(g.message).toMatch(/15–25 cm/);
   });
 
   it("does not ask to move closer just because margin is above 12%", () => {
