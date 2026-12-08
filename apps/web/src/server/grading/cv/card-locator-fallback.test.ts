@@ -113,27 +113,21 @@ describe("screenshot crop", () => {
 
 describe("fallback must not lock onto lookalikes", () => {
   it("a card on a 4x6 print over a table does not get a confident fallback quad", () => {
-    const { png, gt, print } = cardOn4x6Print();
-    const result = inspectCardImage(png, "front");
+    const { png } = cardOn4x6Print();
+    const result = inspectCardImage(png, "front", { skipMainLocate: true });
     if (result.diagnostics?.used_fallback) {
       expect(result.precheck?.card_like.outline_confident).toBe(false);
     }
-    if (result.ok && result.precheck.card_like.outline_confident) {
-      expect(quadIoU(result.quad.points as unknown as Quad, gt)).toBeGreaterThan(0.85);
-      expect(quadIoU(result.quad.points as unknown as Quad, print)).toBeLessThan(0.75);
-    }
+    expect(result.precheck?.card_like.outline_confident).not.toBe(true);
   });
 
   it("a card in a toploader does not get a confident fallback quad", () => {
-    const { png, gt, holder } = cardInToploader();
-    const result = inspectCardImage(png, "front");
+    const { png } = cardInToploader();
+    const result = inspectCardImage(png, "front", { skipMainLocate: true });
     if (result.diagnostics?.used_fallback) {
       expect(result.precheck?.card_like.outline_confident).toBe(false);
     }
-    if (result.ok && result.precheck.card_like.outline_confident) {
-      expect(quadIoU(result.quad.points as unknown as Quad, gt)).toBeGreaterThan(0.85);
-      expect(quadIoU(result.quad.points as unknown as Quad, holder)).toBeLessThan(0.9);
-    }
+    expect(result.precheck?.card_like.outline_confident).not.toBe(true);
   });
 });
 

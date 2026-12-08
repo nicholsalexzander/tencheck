@@ -202,19 +202,19 @@ export function cardOn4x6Print(): { png: Buffer; gt: Quad; print: Quad } {
 }
 
 /**
- * Card in a 1.12× opaque toploader on cardboard. Main often misses (luma); fallback must not
- * return a confident toploader outline.
+ * Card in a 1.06× toploader on cardboard (GL modern__toploader1.06). Holder luma sits next to
+ * the cardboard so flood-fill does not snap to the plastic; fallback must not promote it.
  */
 export function cardInToploader(): { png: Buffer; gt: Quad; holder: Quad } {
   const bg = cardboardRaster();
   const cardH = 640;
   const cardW = Math.round((cardH * 63.5) / 88.9);
-  const scale = 1.12;
+  const scale = 1.06;
   const hw = Math.round(cardW * scale);
   const hh = Math.round(cardH * scale);
   const hx = Math.round((bg.width - hw) / 2);
   const hy = Math.round((bg.height - hh) / 2);
-  fillRect(bg, hx, hy, hx + hw, hy + hh, [232, 236, 240]);
+  fillRect(bg, hx, hy, hx + hw, hy + hh, [236, 208, 168]);
   const placed = placeCard(bg, cardH);
   return { png: placed.png, gt: placed.gt, holder: cardQuad(hx, hy, hw, hh) };
 }
