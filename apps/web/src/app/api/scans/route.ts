@@ -2,6 +2,7 @@ import { SAMPLE_CARDS } from "@tencheck/shared";
 import { NextResponse } from "next/server";
 import { getDb } from "@/server/db";
 import { deviceIdFrom } from "@/server/device";
+import { queueFailedScanCaptureFromError, queueFailedScanCaptureFromResult } from "@/server/failed-scan-capture";
 import { GradingBusyError, GradingUnavailableError } from "@/server/grading";
 import { appVersionFrom, logScanRequest, recordGeminiScanLog, recordScanTimings, withScanLogContext } from "@/server/scan-request-log";
 import { PayloadTooLargeError, filesPayloadTooLarge, requestPayloadTooLarge } from "@/server/scan-limits";
@@ -97,16 +98,22 @@ export async function POST(request: Request) {
     if (filesPayloadTooLarge([front.byteLength, back?.byteLength ?? 0])) {
       throw new PayloadTooLargeError();
     }
-    const result = await createScan(getDb(), {
-      deviceId,
-      cardId,
-      front,
-      back,
-      scanId,
-      grader,
-      graderKeyPresent,
-      appVersion,
-    });
-    return NextResponse.json(result);
+    try {
+      const result = await createScan(getDb(), {
+        deviceId,
+        cardId,
+        front,
+        back,
+        scanId,
+        grader,
+        graderKeyPresent,
+        appVersion,
+      });
+      queueFailedScanCaptureFromResult({ result, front, back, request });
+      return NextResponse.json(result);
+    } catch (err) {
+      queueFailedScanCaptureFromError({ err, front, back, request, scanId });
+      throw err;
+    }
   });
 }

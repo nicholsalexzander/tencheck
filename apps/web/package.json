@@ -10,10 +10,12 @@
     "lint": "eslint src --ext .ts,.tsx",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "events": "tsx src/scripts/list-events.ts"
+    "events": "tsx src/scripts/list-events.ts",
+    "failed-scan-captures": "tsx src/scripts/failed-scan-captures.ts"
   },
   "dependencies": {
     "@tencheck/shared": "workspace:*",
+    "@vercel/blob": "^2.9.0",
     "@vercel/functions": "^3.12.1",
     "better-sqlite3": "^11.10.0",
     "drizzle-orm": "^0.44.7",
