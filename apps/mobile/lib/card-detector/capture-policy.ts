@@ -6,17 +6,16 @@ import type { CardDetection, CardQuad } from "./types";
  * all read these values — do not fork a second band in the UI or native code.
  *
  * Prod evidence: failing scans had the card outline on the photo edge (0%
- * margin). Capture therefore requires about 8–12% margin on every frame
- * edge, and a card that is at least ~60% of frame height.
+ * margin). Capture therefore requires ≥ ~8% margin on every frame edge,
+ * and a card that is at least ~60% of frame height. There is no upper
+ * margin cap: a 12% max forced ~76–84% frame height, which is stricter
+ * than intended.
  *
  * Corner-hint / crop of the uploaded JPEG is a future, gated change. Today's
  * still is the full uncropped photo; these numbers only gate the shutter.
  */
 export const CAPTURE_MARGIN_MIN = 0.08;
-export const CAPTURE_MARGIN_MAX = 0.12;
 export const CAPTURE_HEIGHT_MIN = 0.6;
-/** Max height that still leaves {@link CAPTURE_MARGIN_MIN} on top and bottom. */
-export const CAPTURE_HEIGHT_MAX = 1 - 2 * CAPTURE_MARGIN_MIN;
 
 /** Native confidence floor for a "confident" quad (Vision/Canny both use 0–1). */
 export const CAPTURE_CONFIDENCE_MIN = 0.5;
@@ -31,13 +30,11 @@ export const MANUAL_FALLBACK_MS = 5000;
 export const GUIDANCE_SEARCH_MS = 1000;
 
 export function isMarginInCaptureBand(quad: CardQuad): boolean {
-  const margin = minFrameMargin(quad);
-  return margin >= CAPTURE_MARGIN_MIN && margin <= CAPTURE_MARGIN_MAX;
+  return minFrameMargin(quad) >= CAPTURE_MARGIN_MIN;
 }
 
 export function isHeightInCaptureBand(quad: CardQuad): boolean {
-  const height = quadHeightFraction(quad);
-  return height >= CAPTURE_HEIGHT_MIN && height <= CAPTURE_HEIGHT_MAX;
+  return quadHeightFraction(quad) >= CAPTURE_HEIGHT_MIN;
 }
 
 export function isCaptureGeometryReady(quad: CardQuad): boolean {
@@ -46,7 +43,7 @@ export function isCaptureGeometryReady(quad: CardQuad): boolean {
 
 /**
  * Auto-capture and (before the 5s fallback) the shutter require a confident,
- * stable, loose-card quad in the margin/size band.
+ * stable, loose-card quad with ≥ ~8% edge margin and ≥ ~60% frame height.
  */
 export function isCaptureEligible(detection: CardDetection | null): boolean {
   if (!detection) return false;

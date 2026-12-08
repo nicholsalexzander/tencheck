@@ -37,7 +37,8 @@ import {
 import { SAMPLE_CARD, SAMPLE_CARD_BACK } from "../lib/fixtures";
 import { tapMedium, tapSuccess } from "../lib/haptics";
 import { useNightvaultInsets } from "../lib/insets";
-import { cameraCaptureOptions, libraryPickerOptions, sizeFromPickerAsset } from "../lib/library-picker";
+import { libraryPickerOptions, sizeFromPickerAsset } from "../lib/library-picker";
+import { captureStillWithNativeFallback } from "../lib/scan-native-still";
 import { newId } from "../lib/ids";
 import { getDefaultGrader, setPreferredGrader, setScanDraft } from "../lib/scan";
 import { capturePreviewSource, shouldUseBundledSampleShutter } from "../lib/scan-photos";
@@ -84,6 +85,8 @@ export default function ScanScreen() {
   const sizesRef = useRef<Record<string, { width: number; height: number }>>({});
   const pictureSizeRef = useRef<{ chosen?: string; available: string[] }>({ available: [] });
   const capturingRef = useRef(false);
+  const [nativeStillFailed, setNativeStillFailed] = useState(false);
+  const pendingExpoFallbackRef = useRef(false);
 
   function rememberSize(uri: string, width?: number | null, height?: number | null) {
     if (width && height) sizesRef.current[uri] = { width, height };
@@ -111,7 +114,7 @@ export default function ScanScreen() {
   }, [shot]);
 
   const liveCamera = Boolean(permission?.granted) && Platform.OS !== "web" && !shot && !reviewUri;
-  const finderLive = finder.live && liveCamera;
+  const finderLive = finder.live && liveCamera && !nativeStillFailed;
   const guide = GUIDES[guideIndex] ?? "corners";
   const glareTip = GUIDE_TIPS[guide] ?? GUIDE_TIPS.surface;
 
@@ -121,6 +124,9 @@ export default function ScanScreen() {
    *
    * Corner-hint or crop of this photo is a future, gated change. Do not attach
    * detector corners to the draft or the upload; the server finds edges itself.
+   *
+   * If the native finder still throws, log it, tell the user, and take the
+   * photo with expo-camera `takePictureAsync` at `cameraCaptureOptions()`.
    */
   function ingestCapturedStill(input: { uri: string; width?: number; height?: number }): boolean {
     const refused = uploadPixelsTooSmall(input.width, input.height);
@@ -158,15 +164,24 @@ export default function ScanScreen() {
     if (capturingRef.current) return;
     capturingRef.current = true;
     try {
-      if (finderLive) {
-        const photo = await finder.takePicture();
-        if (!photo?.uri || !ingestCapturedStill(photo)) {
+      const result = await captureStillWithNativeFallback({
+        nativeTakePicture: finderLive ? () => finder.takePicture() : undefined,
+        expoTakePicture: async (options) => {
+          const shotPic = await camera.current?.takePictureAsync(options);
+          if (!shotPic?.uri) return null;
+          return { uri: shotPic.uri, width: shotPic.width, height: shotPic.height };
+        },
+      });
+      if (result.userMessage) setCaptureError(result.userMessage);
+      if (result.usedFallback) {
+        setNativeStillFailed(true);
+        if (!result.still) {
+          pendingExpoFallbackRef.current = true;
           capturingRef.current = false;
+          return;
         }
-        return;
       }
-      const shotPic = await camera.current?.takePictureAsync(cameraCaptureOptions());
-      if (!shotPic?.uri || !ingestCapturedStill(shotPic)) {
+      if (!result.still?.uri || !ingestCapturedStill(result.still)) {
         capturingRef.current = false;
       }
     } catch {
@@ -257,6 +272,10 @@ export default function ScanScreen() {
       setPictureSize(best);
     } catch {
       /* pictureSize is optional; omit it so iOS uses the default Photo preset */
+    }
+    if (pendingExpoFallbackRef.current) {
+      pendingExpoFallbackRef.current = false;
+      void capture();
     }
   }
 

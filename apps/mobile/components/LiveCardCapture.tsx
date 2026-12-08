@@ -21,7 +21,7 @@ import { CardQuadOverlay } from "./CardQuadOverlay";
  * Live card-finder camera. Scan (`app/scan.tsx`) is the production wiring;
  * this component remains the /live-capture preview.
  *
- * Auto-captures when the outline is a confident in-band quad. Manual shutter
+ * Auto-captures when the outline is a confident eligible quad. Manual shutter
  * unlocks after ~5s so the user is never stuck. The still is the original
  * full-resolution JPEG; detected corners are not uploaded.
  */

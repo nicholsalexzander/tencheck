@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   CAPTURE_CONFIDENCE_MIN,
-  CAPTURE_HEIGHT_MAX,
   CAPTURE_HEIGHT_MIN,
-  CAPTURE_MARGIN_MAX,
   CAPTURE_MARGIN_MIN,
   CAPTURE_STABLE_MS,
   GUIDANCE_SEARCH_MS,
@@ -46,9 +44,7 @@ function detection(partial?: Partial<CardDetection>): CardDetection {
 describe("capture geometry constants", () => {
   it("keeps margin and size bands in one place", () => {
     expect(CAPTURE_MARGIN_MIN).toBe(0.08);
-    expect(CAPTURE_MARGIN_MAX).toBe(0.12);
     expect(CAPTURE_HEIGHT_MIN).toBe(0.6);
-    expect(CAPTURE_HEIGHT_MAX).toBeCloseTo(1 - 2 * CAPTURE_MARGIN_MIN, 10);
     expect(CAPTURE_STABLE_MS).toBe(500);
     expect(MANUAL_FALLBACK_MS).toBe(5000);
     expect(GUIDANCE_SEARCH_MS).toBe(1000);
@@ -62,6 +58,16 @@ describe("capture geometry constants", () => {
     expect(isMarginInCaptureBand(quad)).toBe(true);
     expect(isHeightInCaptureBand(quad)).toBe(true);
     expect(isCaptureGeometryReady(quad)).toBe(true);
+  });
+
+  it("accepts ~15% margin / 70% height (the old 12% cap rejected this)", () => {
+    const quad = portraitCard({ height: 0.7 });
+    expect(minFrameMargin(quad)).toBeGreaterThan(0.12);
+    expect(quadHeightFraction(quad)).toBeCloseTo(0.7, 5);
+    expect(isMarginInCaptureBand(quad)).toBe(true);
+    expect(isHeightInCaptureBand(quad)).toBe(true);
+    expect(isCaptureGeometryReady(quad)).toBe(true);
+    expect(isCaptureEligible(detection({ corners: quad }))).toBe(true);
   });
 
   it("rejects a card that reaches the photo edge (0% margin)", () => {
@@ -111,12 +117,10 @@ describe("guidance bands", () => {
     expect(g.message).toBe("Move closer");
   });
 
-  it("asks to move closer when the tightest margin is above ~12%", () => {
+  it("does not ask to move closer just because margin is above 12%", () => {
     const g = guidanceForDetection(detection({ corners: portraitCard({ height: 0.7 }) }));
-    expect(minFrameMargin(g.id === "move_closer" ? portraitCard({ height: 0.7 }) : portraitCard())).toBeGreaterThan(
-      CAPTURE_MARGIN_MAX,
-    );
-    expect(g.id).toBe("move_closer");
+    expect(minFrameMargin(portraitCard({ height: 0.7 }))).toBeGreaterThan(0.12);
+    expect(g.id).toBe("ready");
   });
 
   it("swaps searching copy after about 1s", () => {

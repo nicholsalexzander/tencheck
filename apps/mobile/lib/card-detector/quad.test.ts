@@ -19,7 +19,7 @@ import {
 } from "./quad";
 import type { CardQuad, RawDetectorObservation } from "./types";
 
-/** Centered portrait card. Default ~80% frame height (in the 8–12% margin band). */
+/** Centered portrait card. Default ~80% frame height (≥ 8% margin, ≥ 60% height). */
 function portraitCard(opts?: { cx?: number; cy?: number; w?: number; h?: number }): CardQuad {
   const cx = opts?.cx ?? 0.5;
   const cy = opts?.cy ?? 0.5;

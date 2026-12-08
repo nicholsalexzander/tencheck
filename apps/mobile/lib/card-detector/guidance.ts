@@ -1,9 +1,4 @@
-import {
-  CAPTURE_HEIGHT_MIN,
-  CAPTURE_MARGIN_MAX,
-  CAPTURE_MARGIN_MIN,
-  GUIDANCE_SEARCH_MS,
-} from "./capture-policy";
+import { CAPTURE_HEIGHT_MIN, CAPTURE_MARGIN_MIN, GUIDANCE_SEARCH_MS } from "./capture-policy";
 import { minFrameMargin, quadHeightFraction } from "./quad";
 import type { CaptureGuidance, CardDetection, CardDetectorAvailability } from "./types";
 
@@ -51,7 +46,7 @@ export function guidanceForDetection(
   if (margin < CAPTURE_MARGIN_MIN) {
     return { id: "move_back", message: GUIDANCE_COPY.move_back };
   }
-  if (height < CAPTURE_HEIGHT_MIN || margin > CAPTURE_MARGIN_MAX) {
+  if (height < CAPTURE_HEIGHT_MIN) {
     return { id: "move_closer", message: GUIDANCE_COPY.move_closer };
   }
   if (!detection.stable) return { id: "hold_steady", message: GUIDANCE_COPY.hold_steady };
