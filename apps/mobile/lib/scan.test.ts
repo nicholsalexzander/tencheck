@@ -82,8 +82,8 @@ describe("scanPayloadFromApiJson", () => {
 });
 
 describe("remote scan client timeout", () => {
-  it("waits 55s on the scan POST so a JSON timeout can arrive before the client aborts", () => {
-    expect(SCAN_CLIENT_TIMEOUT_MS).toBe(55_000);
+  it("waits 115s on the scan POST so a JSON timeout can arrive before the client aborts", () => {
+    expect(SCAN_CLIENT_TIMEOUT_MS).toBe(115_000);
     const src = readFileSync(fileURLToPath(new URL("./scan.ts", import.meta.url)), "utf8");
     expect(src).toContain("timeoutMs: SCAN_CLIENT_TIMEOUT_MS");
     expect(src).toContain("signal: opts?.signal");

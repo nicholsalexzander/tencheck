@@ -31,7 +31,7 @@ export const SCAN_OVERSIZE_LADDER: readonly { maxLongEdge: number; compress: num
  * Timing ladder so a hung Gemini generateContent cannot eat the route:
  *
  *   /api/scans maxDuration     120s  Vercel per-route cap (Fluid Hobby max 300s, Pro 800s)
- *   mobile scan POST wait      55s   SCAN_CLIENT_TIMEOUT_MS  (build 18; not raised here)
+ *   mobile scan POST wait     115s   SCAN_CLIENT_TIMEOUT_MS
  *   Gemini wall-clock budget   45s   GEMINI_BUDGET_MS (primary + fallback)
  *   per-attempt abort          18s   GEMINI_ATTEMPT_TIMEOUT_MS
  *
@@ -40,21 +40,20 @@ export const SCAN_OVERSIZE_LADDER: readonly { maxLongEdge: number; compress: num
  *   Fallback's 18s is reserved from the 45s budget before any primary call.
  *   18s primary + 18s fallback = 36s  <  45s Gemini budget  (9s slack)
  *   Slack covers a fast 503 + capped backoff before the one retry.
- *   45s Gemini budget          <  55s client wait
- *   55s client wait            <  120s route maxDuration
+ *   45s Gemini budget          < 115s client wait
+ *   115s client wait           < 120s route maxDuration
  *
  * A hang is aborted at 18s (AbortController) and treated like busy: skip
  * remaining primary retries and call gemini-3.6-flash with its own 18s abort.
  * A second primary 503 also goes straight to fallback. Worst case both hang:
  * 36s, then JSON grading_busy (never a 504). The client wait is longer than
  * the Gemini worst case so the app gets the server's honest error, not its
- * own timeout — but 55s is below a 120s route, so a slow CV+Gemini run can
- * still hit the client first. Override per-attempt abort with
+ * own timeout. Override per-attempt abort with
  * GEMINI_ATTEMPT_TIMEOUT_MS (ms); two attempts must still fit in
  * GEMINI_BUDGET_MS with slack.
  */
 export const SCAN_ROUTE_MAX_DURATION_SECONDS = 120;
-export const SCAN_CLIENT_TIMEOUT_MS = 55_000;
+export const SCAN_CLIENT_TIMEOUT_MS = 115_000;
 export const GEMINI_TIMEOUT_MS = 45_000;
 /** Alias: overall Gemini wall-clock budget, including retries and fallback. */
 export const GEMINI_BUDGET_MS = GEMINI_TIMEOUT_MS;
