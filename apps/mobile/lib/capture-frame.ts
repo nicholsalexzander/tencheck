@@ -66,6 +66,11 @@ export const IOS_AVCAPTURE_PICTURE_PRESETS = [
 /** Ignore numeric presets smaller than a 12MP 3:4 still (3024 long side). */
 export const MIN_NUMERIC_PICTURE_LONG_SIDE = 3024;
 
+/** Native live-detector still: iOS Photo preset / Android max-quality ImageCapture. */
+export function liveDetectorPictureSize(platform: string): string {
+  return platform === "ios" ? "Photo" : "max_quality";
+}
+
 function parseNumericPictureSize(size: string): { a: number; b: number; long: number; short: number } | null {
   const match = /^(\d+)\s*x\s*(\d+)$/i.exec(size.trim());
   if (!match) return null;

@@ -218,6 +218,8 @@ export async function createRemoteScan(
       scanId: started.scan_id,
       parts,
       capture_aspect_warning: prepared.capture_aspect_warning,
+      // No detector corners / capture hints. Corner-hint or crop use is a
+      // future, gated change; the server still finds edges itself.
     });
     // 115s > 45s Gemini budget (18s + 18s attempts = 36s worst hang) so the
     // client receives grading_busy JSON instead of aborting first.

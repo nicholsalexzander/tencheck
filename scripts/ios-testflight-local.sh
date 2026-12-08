@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Local TestFlight archive + internal upload (Alex's Mac, Xcode 27, Expo SDK 58).
 # Does not run unless TENCHECK_CONFIRM_UPLOAD=yes, except --dry-run.
+# --dry-run archives and exports an IPA without uploading to TestFlight.
 # Never print secret values. Does not dispatch GitHub workflows.
 set -euo pipefail
 set +x
@@ -31,6 +32,13 @@ load_env_file() {
 
 load_env_file "${HOME}/.appstoreconnect/tencheck.env"
 
+if [[ -z "${EXPO_PUBLIC_API_URL:-}" ]]; then
+  echo "EXPO_PUBLIC_API_URL is missing or empty. Refusing to run."
+  echo "Set it to the https API origin (for example https://tencheck-preview.vercel.app)."
+  exit 1
+fi
+export APP_ENV="${APP_ENV:-production}"
+
 DRY=0
 if [[ "${1:-}" == "--dry-run" ]]; then
   DRY=1
@@ -39,7 +47,7 @@ fi
 
 if [[ "$DRY" -eq 0 && "${TENCHECK_CONFIRM_UPLOAD:-}" != "yes" ]]; then
   echo "Refusing to archive or upload."
-  echo "Pass --dry-run to validate env/key/team/scheme without archiving."
+  echo "Pass --dry-run to archive and export an IPA without uploading."
   echo "To upload an internal TestFlight build, set TENCHECK_CONFIRM_UPLOAD=yes."
   exit 1
 fi

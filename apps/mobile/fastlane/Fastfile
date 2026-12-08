@@ -511,11 +511,6 @@ platform :ios do
       update_code_signing_settings(signing)
       confirm_automatic_signing_build_settings!(workspace, scheme, creds)
 
-      if dry_run
-        UI.success("Dry run complete. Skipped archive and TestFlight upload.")
-        next
-      end
-
       begin
         increment_build_number(
           xcodeproj: xcodeproj,
@@ -523,6 +518,10 @@ platform :ios do
         )
       rescue StandardError => e
         UI.message("increment_build_number skipped (Expo Info.plist already has IOS_BUILD_NUMBER=#{build_number}): #{e.class}")
+      end
+
+      if dry_run
+        UI.message("Dry run: archiving and exporting IPA, skipping TestFlight upload.")
       end
 
       build_app(
@@ -541,6 +540,11 @@ platform :ios do
         },
         xcargs: xcargs
       )
+
+      if dry_run
+        UI.success("Dry run complete. IPA exported; skipped TestFlight upload.")
+        next
+      end
 
       upload_to_testflight(
         api_key: api_key,

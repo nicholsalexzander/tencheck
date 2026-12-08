@@ -102,6 +102,9 @@ export async function buildScanUploadForm(input: {
   readBytes?: BytesReader;
   capture_aspect_warning?: string;
 }): Promise<FormData> {
+  // Corner-hint or crop of the uploaded JPEG is a future, gated change.
+  // Do not append detector corners, quads, or a warped still here. The server
+  // finds edges itself; the grade must come only from server-measured data.
   const form = new FormData();
   if (input.cardId) form.append("cardId", input.cardId);
   form.append("grader", input.grader);
