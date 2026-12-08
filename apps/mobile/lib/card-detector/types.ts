@@ -13,9 +13,11 @@
  * down. Values are in [0, 1]. `x: 0.5, y: 0.5` is the image center.
  *
  * iOS preview uses `resizeAspect` in a 3:4 view matching the photo, so the
- * overlay maps 1:1 to that full image. A capture hint is the last live
- * outline in the same 0–1 space. It is approximate if video and still crops
- * ever diverge; the server must still find edges itself.
+ * overlay maps 1:1 to that full image. Aspect checks convert these 0–1 points
+ * into pixel space of that 3:4 frame before comparing to a 63.5×88.9 card.
+ * A capture hint is the last live outline in the same 0–1 space. It is
+ * approximate if video and still crops ever diverge; the server must still
+ * find edges itself.
  *
  * Capture / upload invariant
  * --------------------------

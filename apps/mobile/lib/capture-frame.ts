@@ -152,6 +152,56 @@ export function logCapturePhotoSize(input: CapturePhotoSizeLog): void {
   console.info(capturePhotoSizeLogLine(input));
 }
 
+/** Device-console event for finder zoom. Grep this name in Release Metro / Xcode logs. */
+export const LIVE_CARD_DETECTOR_FOCUS_EVENT = "live_card_detector_focus";
+
+export type LiveCardDetectorFocusLog = {
+  lens?: string;
+  model: string;
+  minFocusDistanceMm: number;
+  computedZoom: number;
+  clampedZoom: number;
+  videoZoomFactor?: number;
+};
+
+export function liveCardDetectorFocusLogLine(input: LiveCardDetectorFocusLog): string {
+  return JSON.stringify({
+    event: LIVE_CARD_DETECTOR_FOCUS_EVENT,
+    lens: input.lens ?? "builtInWideAngleCamera",
+    model: input.model,
+    min_focus_distance_mm: input.minFocusDistanceMm,
+    computed_zoom: input.computedZoom,
+    clamped_zoom: input.clampedZoom,
+    video_zoom_factor: input.videoZoomFactor ?? input.clampedZoom,
+  });
+}
+
+/** Same console.info JSON path as {@link logCapturePhotoSize}; visible in Release. */
+export function logLiveCardDetectorFocus(
+  input: LiveCardDetectorFocusLog | {
+    event?: string;
+    lens?: string;
+    model?: string;
+    min_focus_distance_mm?: number;
+    computed_zoom?: number;
+    clamped_zoom?: number;
+    video_zoom_factor?: number;
+  },
+): void {
+  const rec = input as Record<string, unknown>;
+  console.info(
+    JSON.stringify({
+      event: LIVE_CARD_DETECTOR_FOCUS_EVENT,
+      lens: rec.lens ?? "builtInWideAngleCamera",
+      model: rec.model ?? "",
+      min_focus_distance_mm: rec.min_focus_distance_mm ?? rec.minFocusDistanceMm ?? null,
+      computed_zoom: rec.computed_zoom ?? rec.computedZoom ?? null,
+      clamped_zoom: rec.clamped_zoom ?? rec.clampedZoom ?? null,
+      video_zoom_factor: rec.video_zoom_factor ?? rec.videoZoomFactor ?? rec.clamped_zoom ?? rec.clampedZoom ?? null,
+    }),
+  );
+}
+
 export function logPictureSizeChoice(input: {
   platform: string;
   available: readonly string[];

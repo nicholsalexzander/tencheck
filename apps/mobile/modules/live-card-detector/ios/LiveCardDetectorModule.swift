@@ -12,7 +12,7 @@ public class LiveCardDetectorModule: Module {
     }
 
     View(LiveCardDetectorView.self) {
-      Events("onObservations", "onError")
+      Events("onObservations", "onError", "onLog")
 
       Prop("enabled") { (view: LiveCardDetectorView, enabled: Bool) in
         view.setEnabled(enabled)

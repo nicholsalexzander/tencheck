@@ -19,6 +19,17 @@ export type NativeErrorEvent = {
   message: string;
 };
 
+/** Release-visible focus/zoom line. Same JSON console.info path as capture_photo_size. */
+export type NativeFocusLogEvent = {
+  event: "live_card_detector_focus";
+  lens: string;
+  model: string;
+  min_focus_distance_mm: number;
+  computed_zoom: number;
+  clamped_zoom: number;
+  video_zoom_factor: number;
+};
+
 export type NativeCaptureResult = {
   uri: string;
   width: number;
@@ -36,6 +47,7 @@ export type LiveCardDetectorViewProps = {
   enabled?: boolean;
   onObservations?: (event: { nativeEvent: NativeObservationsEvent }) => void;
   onError?: (event: { nativeEvent: NativeErrorEvent }) => void;
+  onLog?: (event: { nativeEvent: NativeFocusLogEvent }) => void;
   style?: StyleProp<ViewStyle>;
 };
 

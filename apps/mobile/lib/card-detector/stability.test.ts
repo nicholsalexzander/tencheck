@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { CARD_ASPECT, point } from "./quad";
+import { point, portraitCardNormalizedSize } from "./quad";
 import { processLiveFrame } from "./process";
 import { DEFAULT_STABILITY, QuadStabilityTracker, shouldAutoCapture } from "./stability";
 import type { CardDetection, CardQuad, RawDetectorObservation } from "./types";
 
 function portraitCard(nudge = 0): CardQuad {
   const h = 0.8;
-  const w = h * CARD_ASPECT;
+  const w = portraitCardNormalizedSize(h).width;
   const cx = 0.5 + nudge;
   const cy = 0.5;
   return {
