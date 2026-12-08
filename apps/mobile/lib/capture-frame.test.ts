@@ -12,6 +12,7 @@ import {
   choosePictureSize,
   guideLongFraction,
   largestFourByThreePictureSize,
+  liveDetectorPictureSize,
 } from "./capture-frame";
 
 const ASPECT = 63.5 / 88.9;
@@ -145,6 +146,11 @@ describe("largestFourByThreePictureSize", () => {
   it("on iOS allows a numeric size only when the long side is >= 3024, else Photo", () => {
     expect(choosePictureSize(["4032x3024", "640x480", "Photo"], "ios")).toBe("4032x3024");
     expect(choosePictureSize(["640x480", "High"], "ios")).toBeUndefined();
+  });
+
+  it("labels the native live-detector still as Photo / max_quality (full-size, not a crop)", () => {
+    expect(liveDetectorPictureSize("ios")).toBe("Photo");
+    expect(liveDetectorPictureSize("android")).toBe("max_quality");
   });
 
   it("emits one capture_photo_size line with pictureSize, available sizes, WxH, and refusal", () => {

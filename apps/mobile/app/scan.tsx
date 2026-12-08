@@ -21,9 +21,13 @@ import {
 } from "react-native";
 import { Aurora, Glass } from "../components/Aurora";
 import { CardFrame } from "../components/CardFrame";
+import { CardQuadOverlay } from "../components/CardQuadOverlay";
 import { GraderPicker } from "../components/GraderPicker";
 import { Icon } from "../components/icons";
 import { Button, PreviewChip } from "../components/ui";
+import { LiveCardDetectorView } from "../modules/live-card-detector";
+import { shouldAutoCapture } from "../lib/card-detector/stability";
+import { useLiveCardFinder } from "../lib/card-detector/use-live-card-finder";
 import {
   confirmScanPhotoTap,
   emptyCapture,
@@ -43,6 +47,7 @@ import {
   cameraPreviewTop,
   captureFrameWidth,
   choosePictureSize,
+  liveDetectorPictureSize,
   logCapturePhotoSize,
   logPictureSizeChoice,
 } from "../lib/capture-frame";
@@ -65,6 +70,10 @@ export default function ScanScreen() {
   const [permission, requestPermission] = useCameraPermissions();
   const [cap, setCap] = useState(emptyCapture);
   const { side, frontUri, backUri, reviewUri } = cap;
+  const finder = useLiveCardFinder({
+    resetKey: `${side}:${reviewUri ? "review" : "live"}`,
+    enabled: !shot && !reviewUri,
+  });
   const [tipIndex, setTipIndex] = useState(0);
   const [guideIndex, setGuideIndex] = useState(0);
   const [grader, setGrader] = useState<GraderId>("PSA");
@@ -74,6 +83,7 @@ export default function ScanScreen() {
   const usePhotoLock = useRef(false);
   const sizesRef = useRef<Record<string, { width: number; height: number }>>({});
   const pictureSizeRef = useRef<{ chosen?: string; available: string[] }>({ available: [] });
+  const capturingRef = useRef(false);
 
   function rememberSize(uri: string, width?: number | null, height?: number | null) {
     if (width && height) sizesRef.current[uri] = { width, height };
@@ -101,8 +111,39 @@ export default function ScanScreen() {
   }, [shot]);
 
   const liveCamera = Boolean(permission?.granted) && Platform.OS !== "web" && !shot && !reviewUri;
+  const finderLive = finder.live && liveCamera;
   const guide = GUIDES[guideIndex] ?? "corners";
   const glareTip = GUIDE_TIPS[guide] ?? GUIDE_TIPS.surface;
+
+  /**
+   * Ingest a still into the existing review path. The JPEG must stay the full
+   * uncropped, un-deskewed original — same 1800×2400 guard as expo-camera.
+   *
+   * Corner-hint or crop of this photo is a future, gated change. Do not attach
+   * detector corners to the draft or the upload; the server finds edges itself.
+   */
+  function ingestCapturedStill(input: { uri: string; width?: number; height?: number }): boolean {
+    const refused = uploadPixelsTooSmall(input.width, input.height);
+    logCapturePhotoSize({
+      stage: "raw",
+      face: side,
+      pictureSize: pictureSizeRef.current.chosen,
+      availablePictureSizes: pictureSizeRef.current.available,
+      width: input.width,
+      height: input.height,
+      refused,
+    });
+    if (refused) {
+      setCaptureError(
+        `${FRIENDLY_PHOTO_TOO_SMALL} (${input.width ?? "?"}×${input.height ?? "?"})`,
+      );
+      return false;
+    }
+    setCaptureError(null);
+    rememberSize(input.uri, input.width, input.height);
+    setCap((s) => reviewCapturedPhoto(s, input.uri));
+    return true;
+  }
 
   async function capture() {
     await tapMedium();
@@ -114,27 +155,23 @@ export default function ScanScreen() {
       return;
     }
     if (!liveCamera) return;
-    const shotPic = await camera.current?.takePictureAsync(cameraCaptureOptions());
-    if (!shotPic?.uri) return;
-    const refused = uploadPixelsTooSmall(shotPic.width, shotPic.height);
-    logCapturePhotoSize({
-      stage: "raw",
-      face: side,
-      pictureSize: pictureSizeRef.current.chosen,
-      availablePictureSizes: pictureSizeRef.current.available,
-      width: shotPic.width,
-      height: shotPic.height,
-      refused,
-    });
-    if (refused) {
-      setCaptureError(
-        `${FRIENDLY_PHOTO_TOO_SMALL} (${shotPic.width ?? "?"}×${shotPic.height ?? "?"})`,
-      );
-      return;
+    if (capturingRef.current) return;
+    capturingRef.current = true;
+    try {
+      if (finderLive) {
+        const photo = await finder.takePicture();
+        if (!photo?.uri || !ingestCapturedStill(photo)) {
+          capturingRef.current = false;
+        }
+        return;
+      }
+      const shotPic = await camera.current?.takePictureAsync(cameraCaptureOptions());
+      if (!shotPic?.uri || !ingestCapturedStill(shotPic)) {
+        capturingRef.current = false;
+      }
+    } catch {
+      capturingRef.current = false;
     }
-    setCaptureError(null);
-    rememberSize(shotPic.uri, shotPic.width, shotPic.height);
-    setCap((s) => reviewCapturedPhoto(s, shotPic.uri));
   }
 
   async function pickFromLibrary() {
@@ -223,6 +260,32 @@ export default function ScanScreen() {
     }
   }
 
+  useEffect(() => {
+    if (!finderLive) return;
+    const chosen = liveDetectorPictureSize(Platform.OS);
+    pictureSizeRef.current = { chosen, available: [chosen] };
+    logPictureSizeChoice({ platform: Platform.OS, available: [chosen], chosen });
+    setPictureSize(chosen);
+  }, [finderLive]);
+
+  useEffect(() => {
+    capturingRef.current = false;
+  }, [side, reviewUri]);
+
+  useEffect(() => {
+    if (!finderLive || reviewUri) return;
+    if (
+      shouldAutoCapture({
+        enabled: true,
+        detection: finder.detection,
+        readyToCapture: finder.eligible,
+        alreadyCaptured: capturingRef.current,
+      })
+    ) {
+      void capture();
+    }
+  }, [finderLive, finder.detection, finder.eligible, reviewUri, side]);
+
   return (
     <View style={styles.root}>
       <LinearGradient
@@ -237,7 +300,17 @@ export default function ScanScreen() {
           { width: preview.width, height: preview.height, top: previewTop },
         ]}
       >
-        {liveCamera ? (
+        {liveCamera && finderLive ? (
+          <LiveCardDetectorView
+            ref={finder.nativeRef}
+            enabled
+            style={{ width: preview.width, height: preview.height }}
+            onObservations={finder.onObservations}
+            onError={() => {
+              setCaptureError("Live detection isn't available on this device");
+            }}
+          />
+        ) : liveCamera ? (
           <CameraView
             ref={camera}
             style={{ width: preview.width, height: preview.height }}
@@ -245,6 +318,15 @@ export default function ScanScreen() {
             ratio={Platform.OS === "android" ? "4:3" : undefined}
             pictureSize={pictureSize}
             onCameraReady={() => void onCameraReady()}
+          />
+        ) : null}
+        {finderLive ? (
+          <CardQuadOverlay
+            quad={finder.detection?.corners ?? null}
+            width={preview.width}
+            height={preview.height}
+            stable={Boolean(finder.detection?.stable)}
+            holderSuspected={Boolean(finder.detection?.holderSuspected)}
           />
         ) : null}
         <View style={styles.guideLayer} pointerEvents="none">
@@ -285,13 +367,15 @@ export default function ScanScreen() {
           <View style={styles.detectDot} />
           <Text
             style={[styles.detectText, captureError ? styles.detectTextError : null]}
-            numberOfLines={captureError ? 3 : 1}
+            numberOfLines={captureError || finderLive ? 3 : 1}
           >
             {captureError
               ? captureError
               : reviewUri
                 ? "Looks square? Confirm or retake."
-                : "Card detected · hold steady"}
+                : finderLive
+                  ? finder.guidance.message
+                  : "Card detected · hold steady"}
           </Text>
         </View>
       </View>
@@ -349,11 +433,18 @@ export default function ScanScreen() {
                   void requestPermission();
                   return;
                 }
+                if (finderLive && !finder.shutterEnabled) return;
                 void capture();
               }}
+              disabled={finderLive && !finder.shutterEnabled}
               accessibilityRole="button"
               accessibilityLabel={`Capture ${side}`}
-              style={({ pressed }) => [styles.shutterOuter, pressed && { transform: [{ scale: 0.96 }] }]}
+              accessibilityState={{ disabled: finderLive && !finder.shutterEnabled }}
+              style={({ pressed }) => [
+                styles.shutterOuter,
+                finderLive && !finder.shutterEnabled && styles.shutterDisabled,
+                pressed && finder.shutterEnabled && { transform: [{ scale: 0.96 }] },
+              ]}
             >
               <View style={styles.shutterInner} />
             </Pressable>
@@ -541,5 +632,6 @@ const styles = StyleSheet.create({
     borderRadius: 33,
     backgroundColor: "#3DF5B5",
   },
+  shutterDisabled: { opacity: 0.35 },
   reviewRow: { flex: 1, flexDirection: "row", gap: 10, marginHorizontal: 12 },
 });

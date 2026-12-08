@@ -156,4 +156,16 @@ describe("Expo fetch FormData parts", () => {
     });
     expect(without.get("capture_aspect_warning")).toBeNull();
   });
+
+  it("does not attach detector corners, quads, or capture hints", async () => {
+    const form = await buildScanUploadForm({
+      grader: "PSA",
+      scanId: "scan-1",
+      parts: scanUploadParts({ frontUri: FRONT, backUri: BACK }),
+      readBytes: async () => jpegBytes(),
+    });
+    for (const name of ["corners", "hint", "capture_hint", "quad", "detection"]) {
+      expect(form.get(name)).toBeNull();
+    }
+  });
 });
