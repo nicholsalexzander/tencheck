@@ -1289,7 +1289,7 @@ function cropRect(src: Raster, x: number, y: number, w: number, h: number): Rast
   return { width: cw, height: ch, data };
 }
 
-export function makeCrops(warped: Raster, face: "front" | "back"): RegionCrop[] {
+function makeCropRasters(warped: Raster, face: "front" | "back"): Array<{ id: string; raster: Raster }> {
   const w = warped.width;
   const h = warped.height;
   const c = Math.round(Math.min(w, h) * 0.22);
@@ -1311,36 +1311,103 @@ export function makeCrops(warped: Raster, face: "front" | "back"): RegionCrop[] 
       h: Math.round(h * 0.64),
     },
   ];
-  return specs.map((spec) => {
-    const crop = cropRect(warped, spec.x, spec.y, spec.w, spec.h);
-    return { id: spec.id, png: encodePng(crop), width: crop.width, height: crop.height };
-  });
+  return specs.map((spec) => ({ id: spec.id, raster: cropRect(warped, spec.x, spec.y, spec.w, spec.h) }));
+}
+
+export function makeCrops(warped: Raster, face: "front" | "back"): RegionCrop[] {
+  return makeCropRasters(warped, face).map((c) => ({
+    id: c.id,
+    png: encodePng(c.raster),
+    width: c.raster.width,
+    height: c.raster.height,
+  }));
 }
 
 const INSPECT_CACHE_MAX = 32;
 const inspectCache = new Map<string, CardVisionResult>();
+
+export type InspectOptions = {
+  /** Other face's confident outline long side, in working-raster pixels (≤ WORK_LONG_PX). */
+  expectedLongSidePx?: number;
+};
 
 export function inspectCacheKey(
   buf: Buffer,
   face: string,
   env: Record<string, string | undefined> = process.env,
   rules: GradeRulesFile = GRADE_RULES,
+  expectedLongSidePx?: number,
 ): string {
-  // The glare-peak, sleeve-band, and enclosing-veto flags change the result, so they are part of the key.
-  return `${face}:${glareOpeningRadiusMm(env, rules) ?? "-"}:${sleeveBandActive(env, rules) ? "sb" : "-"}:${enclosedVetoFloorActive(env, rules) ? "evf" : "-"}:${createHash("sha256").update(buf).digest("hex")}`;
+  // The glare-peak, sleeve-band, enclosing-veto flags, and size prior change the result, so they are part of the key.
+  const prior = expectedLongSidePx != null && expectedLongSidePx > 0 ? `sp${Math.round(expectedLongSidePx)}` : "-";
+  return `${face}:${glareOpeningRadiusMm(env, rules) ?? "-"}:${sleeveBandActive(env, rules) ? "sb" : "-"}:${enclosedVetoFloorActive(env, rules) ? "evf" : "-"}:${prior}:${createHash("sha256").update(buf).digest("hex")}`;
 }
 
-export function inspectCardImage(buf: Buffer, face: "front" | "back" = "front"): CardVisionResult {
-  const key = inspectCacheKey(buf, face);
+export function inspectCardImage(
+  buf: Buffer,
+  face: "front" | "back" = "front",
+  opts?: InspectOptions,
+): CardVisionResult {
+  const key = inspectCacheKey(buf, face, process.env, GRADE_RULES, opts?.expectedLongSidePx);
   const hit = inspectCache.get(key);
   if (hit) return hit;
-  const result = inspectCardImageUncached(buf, face);
+  const result = inspectCardImageUncached(buf, face, opts);
   if (inspectCache.size >= INSPECT_CACHE_MAX) {
     const oldest = inspectCache.keys().next().value;
     if (oldest !== undefined) inspectCache.delete(oldest);
   }
   inspectCache.set(key, result);
   return result;
+}
+
+/** Source-pixel long side of a confirmed outline, or undefined (do not seed from a flood-fill blob). */
+export function confidentLongSidePx(result: CardVisionResult): number | undefined {
+  if (!result.ok) return undefined;
+  if (result.precheck.card_like.outline_confident !== true) return undefined;
+  const n = result.photo.card_long_side_px;
+  return typeof n === "number" && Number.isFinite(n) && n > 0 ? n : undefined;
+}
+
+/** Working-raster long side of a confirmed outline (both faces share WORK_LONG_PX). */
+export function confidentWorkLongSidePx(result: CardVisionResult): number | undefined {
+  const src = confidentLongSidePx(result);
+  if (src == null) return undefined;
+  const w = result.diagnostics?.image_w;
+  const h = result.diagnostics?.image_h;
+  if (typeof w !== "number" || typeof h !== "number" || w <= 0 || h <= 0) return src;
+  return src * Math.min(1, WORK_LONG_PX / Math.max(w, h));
+}
+
+/**
+ * Inspect both faces, then retry a failing face with the other face's confident long side (±8%).
+ * Front can seed the back, and the back can seed the front. No prior when neither is confident.
+ */
+export function inspectCardPair(
+  frontBuf: Buffer,
+  backBuf: Buffer | null,
+): { front: CardVisionResult; back: CardVisionResult | null; inspectFrontMs: number; inspectBackMs: number | null } {
+  const tFront = Date.now();
+  let front = inspectCardImageSafe(frontBuf, "front");
+  let inspectFrontMs = Date.now() - tFront;
+  let back: CardVisionResult | null = null;
+  let inspectBackMs: number | null = null;
+  if (backBuf) {
+    const tBack = Date.now();
+    back = inspectCardImageSafe(backBuf, "back");
+    inspectBackMs = Date.now() - tBack;
+  }
+  const frontLong = confidentWorkLongSidePx(front);
+  const backLong = back ? confidentWorkLongSidePx(back) : undefined;
+  if (frontLong == null && backLong != null) {
+    const t = Date.now();
+    front = inspectCardImageSafe(frontBuf, "front", { expectedLongSidePx: backLong });
+    inspectFrontMs += Date.now() - t;
+  } else if (back && backBuf && backLong == null && frontLong != null) {
+    const t = Date.now();
+    back = inspectCardImageSafe(backBuf, "back", { expectedLongSidePx: frontLong });
+    inspectBackMs = (inspectBackMs ?? 0) + (Date.now() - t);
+  }
+  return { front, back, inspectFrontMs, inspectBackMs };
 }
 
 /**
@@ -1370,10 +1437,11 @@ function locateConfident(
   raster: Raster,
   det: ReturnType<typeof detectionEdges>,
   legacy: { outline: OutlineFit; source: QuadSource } | null,
-  ctx: { frameLike: boolean; legacyCardShaped: boolean; cap: number },
+  ctx: { frameLike: boolean; legacyCardShaped: boolean; cap: number; expectedLongSidePx?: number },
 ): ReturnType<typeof locateCard> {
   const imgArea = raster.width * raster.height;
-  const tight = locateCard(raster, det, { maxAspectPct: LOCATED_ASPECT_MAX_PCT, cleanCorners: true });
+  const prior = { expectedLongSidePx: ctx.expectedLongSidePx };
+  const tight = locateCard(raster, det, { maxAspectPct: LOCATED_ASPECT_MAX_PCT, cleanCorners: true, ...prior });
   if (
     tight &&
     aspectErrorPct(tight.width, tight.height) <= LOCATED_ASPECT_MAX_PCT &&
@@ -1382,12 +1450,12 @@ function locateConfident(
     return tight;
   }
   if (!legacy || ctx.frameLike || !ctx.legacyCardShaped) return null;
-  const wide = locateCard(raster, det);
+  const wide = locateCard(raster, det, prior);
   if (!wide || aspectErrorPct(wide.width, wide.height) > ctx.cap) return null;
   return quadIoU(wide.quad, legacy.outline.fittedQuad) >= LOCATED_AGREE_IOU ? wide : null;
 }
 
-function inspectCardImageUncached(buf: Buffer, face: "front" | "back"): CardVisionResult {
+function inspectCardImageUncached(buf: Buffer, face: "front" | "back", opts?: InspectOptions): CardVisionResult {
   const timings: FaceCvTimingsMs = {};
   const stamp = (extra?: FaceCvTimingsMs): void => {
     recordFaceCvTimings(face, extra ? { ...timings, ...extra } : timings);
@@ -1406,6 +1474,8 @@ function inspectCardImageUncached(buf: Buffer, face: "front" | "back"): CardVisi
   const box = foregroundBBox(raster, bg, SEGMENT_LUMA_DELTA);
   const det = detectionEdges(raster);
   const cap = cardLikeAspectCap();
+  const expectedWork =
+    opts?.expectedLongSidePx != null && opts.expectedLongSidePx > 0 ? opts.expectedLongSidePx : undefined;
 
   let chosen: { outline: OutlineFit; source: QuadSource } | null = null;
   let confident = false;
@@ -1435,7 +1505,7 @@ function inspectCardImageUncached(buf: Buffer, face: "front" | "back"): CardVisi
       if (confident && legacyAspect > FITTED_DIRECT_ASPECT_MAX_PCT) {
         // Off-shape fitted blob (a print window, a T206): trust it only if the locator finds the same
         // object; otherwise it is not confident and the locator gets its normal turn below.
-        const wide = locateCard(raster, det);
+        const wide = locateCard(raster, det, { expectedLongSidePx: expectedWork });
         confident = wide != null && quadIoU(wide.quad, chosen.outline.fittedQuad) >= LOCATED_AGREE_IOU;
       }
       if (!confident && legacyCardShaped && touchesFrame) frameLike = true;
@@ -1443,7 +1513,7 @@ function inspectCardImageUncached(buf: Buffer, face: "front" | "back"): CardVisi
     }
   }
   if (!confident) {
-    const located = locateConfident(raster, det, chosen, { frameLike, legacyCardShaped, cap });
+    const located = locateConfident(raster, det, chosen, { frameLike, legacyCardShaped, cap, expectedLongSidePx: expectedWork });
     if (located) {
       const bitten = biteBlob != null && quadIoU(biteBlob.fittedQuad, located.quad) >= SAME_OBJECT_IOU;
       chosen = {
@@ -1513,13 +1583,12 @@ function inspectCardImageUncached(buf: Buffer, face: "front" | "back"): CardVisi
   const blur = laplacianVariance(gray, warped.width, warped.height);
   timings.warp = Date.now() - tWarp;
   const tCrops = Date.now();
-  const crops = makeCrops(warped, face);
-  const cornerCrops = crops.filter((c) => /_(tl|tr|bl|br)$/.test(c.id));
+  const cropRasters = makeCropRasters(warped, face);
+  const crops = cropRasters.map((c) => ({ id: c.id, png: encodePng(c.raster), width: c.raster.width, height: c.raster.height }));
   const cornerBlur = Math.min(
-    ...cornerCrops.map((c) => {
-      const r = decodeImage(c.png);
-      return laplacianVariance(toGray(r), r.width, r.height);
-    }),
+    ...cropRasters
+      .filter((c) => /_(tl|tr|bl|br)$/.test(c.id))
+      .map((c) => laplacianVariance(toGray(c.raster), c.raster.width, c.raster.height)),
   );
   timings.crops = Date.now() - tCrops;
   const tGlare = Date.now();
@@ -1596,9 +1665,13 @@ function inspectCardImageUncached(buf: Buffer, face: "front" | "back"): CardVisi
   };
 }
 
-export function inspectCardImageSafe(buf: Buffer, face: "front" | "back"): CardVisionResult {
+export function inspectCardImageSafe(
+  buf: Buffer,
+  face: "front" | "back",
+  opts?: InspectOptions,
+): CardVisionResult {
   try {
-    return inspectCardImage(buf, face);
+    return inspectCardImage(buf, face, opts);
   } catch {
     return {
       ok: false,

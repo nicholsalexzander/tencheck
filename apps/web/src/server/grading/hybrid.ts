@@ -12,7 +12,7 @@ import {
   type GradeFindings,
   type PhotoQualityImage,
 } from "@tencheck/shared";
-import { inspectCardImageSafe, precheckFaceLog, visionPrecheckBlock, type RegionCrop } from "./cv/card-vision";
+import { inspectCardPair, precheckFaceLog, visionPrecheckBlock, type RegionCrop } from "./cv/card-vision";
 import { recordPrecheckLog, recordRetakeReasons, recordScanTimings } from "../scan-request-log";
 import {
   applyGeminiToFindings,
@@ -52,12 +52,9 @@ export class HybridGradingProvider implements GradingProvider {
   constructor(private readonly opts: HybridGradingOptions = {}) {}
 
   async grade(input: GradeInput): Promise<GradeOutput> {
-    const inspectFrontStarted = Date.now();
-    const front = inspectCardImageSafe(input.front, "front");
-    recordScanTimings({ inspect_front: Date.now() - inspectFrontStarted });
-    const inspectBackStarted = Date.now();
-    const back = input.back ? inspectCardImageSafe(input.back, "back") : null;
-    if (input.back) recordScanTimings({ inspect_back: Date.now() - inspectBackStarted });
+    const { front, back, inspectFrontMs, inspectBackMs } = inspectCardPair(input.front, input.back ?? null);
+    recordScanTimings({ inspect_front: inspectFrontMs });
+    if (inspectBackMs != null) recordScanTimings({ inspect_back: inspectBackMs });
     const photos: PhotoQualityImage[] = [front.photo];
     if (back) photos.push(back.photo);
 
