@@ -51,6 +51,23 @@ describe("native still capture must reject instead of crashing", () => {
     expect(src).toContain("CONNECTION_INACTIVE");
     expect(src).toContain("CAPTURE_TIMEOUT");
     expect(src).toContain("NO_PHOTO");
+    expect(src).toContain("VIEW_UNMOUNTED");
     expect(src).toContain("connection.isEnabled, connection.isActive");
+    expect(src).toContain("pending.uniqueID == uniqueID");
+    expect(src).toContain("photo.resolvedSettings.uniqueID");
+    expect(src).toContain("MAX_FINDER_ZOOM");
+    const startFn = src.slice(src.indexOf("private func startSession()"), src.indexOf("private func stopSession()"));
+    expect(startFn.indexOf("startRunning()")).toBeGreaterThan(-1);
+    expect(startFn.indexOf("startRunning()")).toBeLessThan(startFn.indexOf("configureFocus(device)"));
+    expect(startFn.indexOf("configureFocus(device)")).toBeLessThan(startFn.indexOf("logEffectiveFocus(device)"));
+    const configureFn = src.slice(
+      src.indexOf("private func configureSessionIfNeeded()"),
+      src.indexOf("private func configureFocus"),
+    );
+    expect(configureFn).toContain("session.commitConfiguration()");
+    expect(configureFn).not.toContain("configureFocus(");
+    const logFn = src.slice(src.indexOf("private func logEffectiveFocus"), src.indexOf("private func rejectPendingOnSessionQueue"));
+    expect(logFn).toContain("device.videoZoomFactor");
+    expect(logFn).not.toContain("zoom,");
   });
 });

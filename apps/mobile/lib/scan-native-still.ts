@@ -42,6 +42,29 @@ export function finderFallbackUi(): {
   };
 }
 
+export type FinderRuntimeAvailability = {
+  available: boolean;
+  reason?: string;
+};
+
+/**
+ * Native `onError` / unavailable at startup: switch to expo-camera immediately
+ * with the fallback message. Do not auto-snap. Feature-flag-off is not an error.
+ */
+export function nativeFinderRuntimeFallback(
+  source: "onError" | FinderRuntimeAvailability,
+): {
+  switchToExpoCamera: boolean;
+  userMessage: string | null;
+  autoSnap: false;
+} {
+  if (source === "onError") return { ...finderFallbackUi(), autoSnap: false };
+  if (source.available || source.reason === "feature_flag_off") {
+    return { switchToExpoCamera: false, userMessage: null, autoSnap: false };
+  }
+  return { ...finderFallbackUi(), autoSnap: false };
+}
+
 function stillFrom(photo: CapturedStill | null | undefined): CapturedStill | null {
   if (!photo?.uri) return null;
   return photo;

@@ -27,11 +27,13 @@ final class LiveCardDetectorView: ExpoView, AVCaptureVideoDataOutputSampleBuffer
   private var enabled = false
   private var sessionConfigured = false
   private var lastVisionTime: CFTimeInterval = 0
-  private var captureContinuation: CheckedContinuation<[String: Any], Error>?
-  private var captureGeneration = 0
+  private var cameraDevice: AVCaptureDevice?
+  private let captureSlot = CaptureSlot()
   private var observers: [NSObjectProtocol] = []
 
   private let captureTimeout: TimeInterval = 12
+  /// Grading Lead may still change this; keep it one named constant.
+  private let MAX_FINDER_ZOOM: Double = 3.0
 
   private let rectangleRequest: VNDetectRectanglesRequest = {
     let request = VNDetectRectanglesRequest()
@@ -66,12 +68,29 @@ final class LiveCardDetectorView: ExpoView, AVCaptureVideoDataOutputSampleBuffer
 
   deinit {
     observers.forEach { NotificationCenter.default.removeObserver($0) }
+    let slot = captureSlot
     let captureSession = session
     sessionQueue.async {
+      if let pending = slot.pending {
+        slot.pending = nil
+        pending.continuation.resume(throwing: DetectorError.viewUnmounted)
+      }
       if captureSession.isRunning {
         captureSession.stopRunning()
       }
     }
+  }
+
+  override func willMove(toSuperview newSuperview: UIView?) {
+    super.willMove(toSuperview: newSuperview)
+    if newSuperview == nil {
+      rejectPendingOnSessionQueue(.viewUnmounted)
+    }
+  }
+
+  override func removeFromSuperview() {
+    rejectPendingOnSessionQueue(.viewUnmounted)
+    super.removeFromSuperview()
   }
 
   override func layoutSubviews() {
@@ -81,6 +100,9 @@ final class LiveCardDetectorView: ExpoView, AVCaptureVideoDataOutputSampleBuffer
 
   override func didMoveToWindow() {
     super.didMoveToWindow()
+    if window == nil {
+      rejectPendingOnSessionQueue(.viewUnmounted)
+    }
     syncSession()
   }
 
@@ -93,7 +115,7 @@ final class LiveCardDetectorView: ExpoView, AVCaptureVideoDataOutputSampleBuffer
   func takePicture() async throws -> [String: Any] {
     try await withCheckedThrowingContinuation { continuation in
       sessionQueue.async {
-        if self.captureContinuation != nil {
+        if self.captureSlot.pending != nil {
           continuation.resume(throwing: DetectorError.busy)
           return
         }
@@ -109,16 +131,15 @@ final class LiveCardDetectorView: ExpoView, AVCaptureVideoDataOutputSampleBuffer
           continuation.resume(throwing: DetectorError.connectionInactive)
           return
         }
-        self.captureContinuation = continuation
-        self.captureGeneration += 1
-        let generation = self.captureGeneration
         let settings = self.makePhotoSettings()
+        let uniqueID = settings.uniqueID
+        self.captureSlot.pending = PendingCapture(uniqueID: uniqueID, continuation: continuation)
         self.photoOutput.capturePhoto(with: settings, delegate: self)
         self.sessionQueue.asyncAfter(deadline: .now() + self.captureTimeout) { [weak self] in
           guard let self else { return }
-          guard self.captureGeneration == generation, let pending = self.captureContinuation else { return }
-          self.captureContinuation = nil
-          pending.resume(throwing: DetectorError.timeout)
+          guard let pending = self.captureSlot.pending, pending.uniqueID == uniqueID else { return }
+          self.captureSlot.pending = nil
+          pending.continuation.resume(throwing: DetectorError.timeout)
         }
       }
     }
@@ -140,6 +161,12 @@ final class LiveCardDetectorView: ExpoView, AVCaptureVideoDataOutputSampleBuffer
       self.configureSessionIfNeeded()
       guard self.sessionConfigured, !self.session.isRunning else { return }
       self.session.startRunning()
+      // commitConfiguration applies the .photo format and can reset zoom; set
+      // focus/zoom on the live format, then log the factor actually in effect.
+      if let device = self.cameraDevice {
+        self.configureFocus(device)
+        self.logEffectiveFocus(device)
+      }
     }
   }
 
@@ -178,6 +205,7 @@ final class LiveCardDetectorView: ExpoView, AVCaptureVideoDataOutputSampleBuffer
       emitError("No back camera")
       return
     }
+    cameraDevice = device
     do {
       let input = try AVCaptureDeviceInput(device: device)
       if session.canAddInput(input) {
@@ -202,7 +230,6 @@ final class LiveCardDetectorView: ExpoView, AVCaptureVideoDataOutputSampleBuffer
       // .balanced, so capturePhoto raised NSInvalidArgumentException (uncatchable from Swift/JS).
       photoOutput.maxPhotoQualityPrioritization = .quality
     }
-    configureFocus(device)
 
     if #available(iOS 16.0, *) {
       let largest = device.activeFormat.supportedMaxPhotoDimensions.max { a, b in
@@ -248,21 +275,37 @@ final class LiveCardDetectorView: ExpoView, AVCaptureVideoDataOutputSampleBuffer
         let halfTan = tan(fovLong / 2)
         if halfTan > 0 {
           let distForTarget = (88.9 / 0.70) / 2 / halfTan
-          zoom = min(max(1.0, (minFocusMm * 1.15) / distForTarget), min(3.0, Double(device.activeFormat.videoMaxZoomFactor)))
+          zoom = min(max(1.0, (minFocusMm * 1.15) / distForTarget), min(MAX_FINDER_ZOOM, Double(device.activeFormat.videoMaxZoomFactor)))
           device.videoZoomFactor = CGFloat(zoom)
         }
       }
-      #if DEBUG
-      NSLog(
-        "[live-card-detector] lens=builtInWideAngleCamera minFocusDistanceMm=%.1f videoZoomFactor=%.2f fovDeg=%.1f",
-        minFocusMm,
-        zoom,
-        Double(device.activeFormat.videoFieldOfView)
-      )
-      #endif
     } catch {
       // Focus tuning is best effort; capture still works with defaults.
     }
+  }
+
+  private func logEffectiveFocus(_ device: AVCaptureDevice) {
+    #if DEBUG
+    NSLog(
+      "[live-card-detector] lens=builtInWideAngleCamera minFocusDistanceMm=%.1f videoZoomFactor=%.2f fovDeg=%.1f",
+      Double(device.minimumFocusDistance),
+      Double(device.videoZoomFactor),
+      Double(device.activeFormat.videoFieldOfView)
+    )
+    #endif
+  }
+
+  private func rejectPendingOnSessionQueue(_ error: DetectorError) {
+    sessionQueue.async { [weak self] in
+      self?.failPendingCapture(error)
+    }
+  }
+
+  /// Session-queue only.
+  private func failPendingCapture(_ error: DetectorError) {
+    guard let pending = captureSlot.pending else { return }
+    captureSlot.pending = nil
+    pending.continuation.resume(throwing: error)
   }
 
   private func disableMirroring(_ connection: AVCaptureConnection?) {
@@ -299,7 +342,7 @@ final class LiveCardDetectorView: ExpoView, AVCaptureVideoDataOutputSampleBuffer
     didOutput sampleBuffer: CMSampleBuffer,
     from connection: AVCaptureConnection
   ) {
-    if captureContinuation != nil { return }
+    if captureSlot.pending != nil { return }
     let now = CACurrentMediaTime()
     if now - lastVisionTime < 1.0 / 12.0 { return }
     lastVisionTime = now
@@ -329,14 +372,15 @@ final class LiveCardDetectorView: ExpoView, AVCaptureVideoDataOutputSampleBuffer
   ) {
     sessionQueue.async { [weak self] in
       guard let self else { return }
-      let continuation = self.captureContinuation
-      self.captureContinuation = nil
+      let uniqueID = photo.resolvedSettings.uniqueID
+      guard let pending = self.captureSlot.pending, pending.uniqueID == uniqueID else { return }
+      self.captureSlot.pending = nil
       if let error {
-        continuation?.resume(throwing: error)
+        pending.continuation.resume(throwing: error)
         return
       }
       guard let data = photo.fileDataRepresentation(), !data.isEmpty else {
-        continuation?.resume(throwing: DetectorError.noPhoto)
+        pending.continuation.resume(throwing: DetectorError.noPhoto)
         return
       }
       let dimensions = photo.resolvedSettings.photoDimensions
@@ -344,10 +388,10 @@ final class LiveCardDetectorView: ExpoView, AVCaptureVideoDataOutputSampleBuffer
       do {
         try data.write(to: url, options: .atomic)
       } catch {
-        continuation?.resume(throwing: error)
+        pending.continuation.resume(throwing: error)
         return
       }
-      continuation?.resume(returning: [
+      pending.continuation.resume(returning: [
         "uri": url.absoluteString,
         "width": Int(dimensions.width),
         "height": Int(dimensions.height)
@@ -379,6 +423,15 @@ final class LiveCardDetectorView: ExpoView, AVCaptureVideoDataOutputSampleBuffer
   }
 }
 
+private struct PendingCapture {
+  let uniqueID: Int64
+  let continuation: CheckedContinuation<[String: Any], Error>
+}
+
+private final class CaptureSlot {
+  var pending: PendingCapture?
+}
+
 private enum DetectorError: LocalizedError {
   case unavailable
   case sessionNotRunning
@@ -386,6 +439,7 @@ private enum DetectorError: LocalizedError {
   case busy
   case noPhoto
   case timeout
+  case viewUnmounted
 
   var errorDescription: String? {
     switch self {
@@ -395,6 +449,7 @@ private enum DetectorError: LocalizedError {
     case .busy: return "CAPTURE_BUSY: Capture already in progress"
     case .noPhoto: return "NO_PHOTO: Camera did not return a photo"
     case .timeout: return "CAPTURE_TIMEOUT: Photo capture timed out"
+    case .viewUnmounted: return "VIEW_UNMOUNTED: Live card detector was removed during capture"
     }
   }
 }

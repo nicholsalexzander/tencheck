@@ -42,6 +42,8 @@ import {
   AUTO_SNAP_AFTER_FINDER_FALLBACK,
   NATIVE_STILL_FALLBACK_MESSAGE,
   captureStillWithNativeFallback,
+  logNativeStillFailure,
+  nativeFinderRuntimeFallback,
   nativeStillFailedState,
 } from "../lib/scan-native-still";
 import { newId } from "../lib/ids";
@@ -301,6 +303,14 @@ export default function ScanScreen() {
   }, [side, reviewUri]);
 
   useEffect(() => {
+    if (!liveCamera) return;
+    const fallback = nativeFinderRuntimeFallback(finder.availability);
+    if (!fallback.switchToExpoCamera) return;
+    setNativeStillFailed(nativeStillFailedState("finder_failed"));
+    if (fallback.userMessage) setCaptureError(fallback.userMessage);
+  }, [liveCamera, finder.availability]);
+
+  useEffect(() => {
     if (!finderLive || reviewUri) return;
     if (
       shouldAutoCapture({
@@ -334,8 +344,11 @@ export default function ScanScreen() {
             enabled
             style={{ width: preview.width, height: preview.height }}
             onObservations={finder.onObservations}
-            onError={() => {
-              setCaptureError("Live detection isn't available on this device");
+            onError={(event) => {
+              logNativeStillFailure(event.nativeEvent?.message ?? "Live card detector onError");
+              const fallback = nativeFinderRuntimeFallback("onError");
+              setNativeStillFailed(nativeStillFailedState("finder_failed"));
+              if (fallback.userMessage) setCaptureError(fallback.userMessage);
             }}
           />
         ) : liveCamera ? (

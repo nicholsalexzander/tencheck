@@ -8,6 +8,7 @@ import {
   NATIVE_STILL_FALLBACK_MESSAGE,
   captureStillWithNativeFallback,
   finderFallbackUi,
+  nativeFinderRuntimeFallback,
   nativeStillFailedState,
 } from "./scan-native-still";
 
@@ -98,6 +99,35 @@ describe("finder fallback UX", () => {
     expect(nativeStillFailedState("scan_start")).toBe(false);
     expect(nativeStillFailedState("remount")).toBe(false);
     expect(nativeStillFailedState("finder_failed")).toBe(true);
+  });
+
+  it("switches to expo-camera immediately on native onError / unavailable, without auto-snap", () => {
+    expect(nativeFinderRuntimeFallback("onError")).toEqual({
+      userMessage: NATIVE_STILL_FALLBACK_MESSAGE,
+      switchToExpoCamera: true,
+      autoSnap: false,
+    });
+    expect(nativeFinderRuntimeFallback({ available: false, reason: "unavailable" })).toEqual({
+      userMessage: NATIVE_STILL_FALLBACK_MESSAGE,
+      switchToExpoCamera: true,
+      autoSnap: false,
+    });
+    expect(nativeFinderRuntimeFallback({ available: true })).toEqual({
+      switchToExpoCamera: false,
+      userMessage: null,
+      autoSnap: false,
+    });
+    expect(nativeFinderRuntimeFallback({ available: false, reason: "feature_flag_off" })).toEqual({
+      switchToExpoCamera: false,
+      userMessage: null,
+      autoSnap: false,
+    });
+
+    const screenSrc = readFileSync(fileURLToPath(new URL("../app/scan.tsx", import.meta.url)), "utf8");
+    expect(screenSrc).toContain('nativeFinderRuntimeFallback("onError")');
+    expect(screenSrc).toContain("nativeFinderRuntimeFallback(finder.availability)");
+    expect(screenSrc).toContain("NATIVE_STILL_FALLBACK_MESSAGE");
+    expect(screenSrc).not.toMatch(/onError[\s\S]{0,400}Live detection isn't available on this device/);
   });
 
   it("scan screen switches to expo-camera with the message and does not auto-snap from onCameraReady", () => {
