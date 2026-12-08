@@ -248,11 +248,11 @@ describe("scan request log", () => {
           crops: [{ id: "front_tl", png: Buffer.from("x"), width: 1, height: 1 }],
           cardName: "Test",
           key: FAKE_GEMINI_KEY,
-          model: "gemini-3.8-flash",
-          fallbackModel: "gemini-3.6-flash",
+          model: "gemini-3.6-flash",
+          fallbackModel: "gemini-3.8-flash",
           transport: async (_body, model) => {
             n += 1;
-            if (model === "gemini-3.8-flash") {
+            if (model === "gemini-3.6-flash") {
               return {
                 ok: false,
                 status: 503,
@@ -301,7 +301,7 @@ describe("scan request log", () => {
         await vi.runAllTimersAsync();
         const result = await assertion;
         expect(result.ok).toBe(true);
-        expect(result.model).toBe("gemini-3.6-flash");
+        expect(result.model).toBe("gemini-3.8-flash");
         expect(n).toBe(2);
         logScanRequest(request, 200, Date.now() - 40);
       });
@@ -316,19 +316,19 @@ describe("scan request log", () => {
       primary_upstream_status?: { status?: number; error?: string };
       gemini_attempt_log?: Array<{ model: string; status?: number; error?: string }>;
     };
-    expect(logged.gemini_model).toBe("gemini-3.6-flash");
+    expect(logged.gemini_model).toBe("gemini-3.8-flash");
     expect(logged.gemini_status).toBe(200);
     expect(logged.gemini_attempts).toBe(logged.gemini_attempt_log?.length);
     expect(logged.gemini_attempts).toBe(2);
     expect(logged.primary_upstream_status).toEqual({ status: 503, error: "UNAVAILABLE" });
     expect(logged.gemini_attempt_log?.[0]).toMatchObject({
-      model: "gemini-3.8-flash",
+      model: "gemini-3.6-flash",
       status: 503,
       error: "UNAVAILABLE",
       outcome: "busy",
     });
     expect(logged.gemini_attempt_log?.at(-1)).toMatchObject({
-      model: "gemini-3.6-flash",
+      model: "gemini-3.8-flash",
       status: 200,
       outcome: "ok",
     });

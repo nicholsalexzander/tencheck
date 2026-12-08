@@ -30,6 +30,7 @@ import {
   requestGeminiFindings,
   resolveGeminiAttemptTimeoutMs,
   resolveGeminiFallbackModel,
+  resolveGeminiModel,
   shouldSkipPrimaryRetries,
   EXPECTED_CROP_IDS,
   GEMINI_FINDINGS_PROMPT,
@@ -492,6 +493,44 @@ describe("Gemini overload retry and fallback", () => {
       expect(result.model).toBe(DEFAULT_GEMINI_MODEL);
       expect(models).toEqual([DEFAULT_GEMINI_MODEL, DEFAULT_GEMINI_MODEL]);
       expect(statuses).toEqual([503, 200]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("attempts gemini-3.6-flash first and gemini-3.8-flash as fallback", async () => {
+    expect(DEFAULT_GEMINI_MODEL).toBe("gemini-3.6-flash");
+    expect(DEFAULT_GEMINI_FALLBACK_MODEL).toBe("gemini-3.8-flash");
+    expect(resolveGeminiModel({} as NodeJS.ProcessEnv)).toBe("gemini-3.6-flash");
+    expect(resolveGeminiFallbackModel({} as NodeJS.ProcessEnv)).toBe("gemini-3.8-flash");
+
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    const models: string[] = [];
+    const transport: GeminiTransport = async (_body, model) => {
+      models.push(model);
+      if (model === "gemini-3.6-flash") {
+        return { ok: false, status: 503, json: busyJson(503, "UNAVAILABLE") };
+      }
+      return { ok: true, status: 200, json: okGeminiJson() };
+    };
+    try {
+      const pending = requestGeminiFindings({
+        crops: [CROP],
+        cardName: "Test",
+        key: "test-key",
+        model: DEFAULT_GEMINI_MODEL,
+        fallbackModel: DEFAULT_GEMINI_FALLBACK_MODEL,
+        transport,
+      });
+      const assertion = pending.then((result) => result);
+      await vi.runAllTimersAsync();
+      const result = await assertion;
+      expect(result.ok).toBe(true);
+      expect(models[0]).toBe("gemini-3.6-flash");
+      expect(models.at(-1)).toBe("gemini-3.8-flash");
+      expect(models).toEqual(["gemini-3.6-flash", "gemini-3.8-flash"]);
+      expect(result.model).toBe("gemini-3.8-flash");
     } finally {
       vi.useRealTimers();
     }
@@ -1479,8 +1518,8 @@ const LIVE_THINKING_USAGE = {
 
 describe("Gemini cost_usd bills thinking tokens as output", () => {
   it("uses the Standard paid 3.8-flash / 3.6-flash rates ($0.75 / $3.75 per 1M)", () => {
-    expect(DEFAULT_GEMINI_MODEL).toBe("gemini-3.8-flash");
-    expect(DEFAULT_GEMINI_FALLBACK_MODEL).toBe("gemini-3.6-flash");
+    expect(DEFAULT_GEMINI_MODEL).toBe("gemini-3.6-flash");
+    expect(DEFAULT_GEMINI_FALLBACK_MODEL).toBe("gemini-3.8-flash");
     expect(GEMINI_INPUT_USD_PER_TOKEN).toBe(0.75 / 1_000_000);
     expect(GEMINI_OUTPUT_USD_PER_TOKEN).toBe(3.75 / 1_000_000);
   });

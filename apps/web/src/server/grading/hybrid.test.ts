@@ -197,13 +197,13 @@ describe("HybridGradingProvider", () => {
     const models: string[] = [];
     const provider = new HybridGradingProvider({
       apiKey: "test-key",
-      model: "gemini-3.8-flash",
-      fallbackModel: "gemini-3.6-flash",
+      model: "gemini-3.6-flash",
+      fallbackModel: "gemini-3.8-flash",
       maxRetries: 1,
       clock: { now: () => Date.now(), sleep: async () => {} },
       transport: async (body, model, key) => {
         models.push(model);
-        if (model === "gemini-3.8-flash") {
+        if (model === "gemini-3.6-flash") {
           return { ok: false, status: 503, json: { error: { status: "UNAVAILABLE", message: "high demand" } } };
         }
         return transportWith(cleanPayload())(body, model, key);
@@ -216,9 +216,9 @@ describe("HybridGradingProvider", () => {
       cardName: "Fallback model version",
       grader: "PSA",
     });
-    expect(models[0]).toBe("gemini-3.8-flash");
-    expect(models.at(-1)).toBe("gemini-3.6-flash");
-    expect(out.modelVersion).toBe(`${HYBRID_MODEL_VERSION}:gemini-3.6-flash`);
+    expect(models[0]).toBe("gemini-3.6-flash");
+    expect(models.at(-1)).toBe("gemini-3.8-flash");
+    expect(out.modelVersion).toBe(`${HYBRID_MODEL_VERSION}:gemini-3.8-flash`);
     expect(out.sampleGrade).toBe(false);
     expect(out.estimate.company_predictions?.PSA.engine_status).toBe("graded");
   });

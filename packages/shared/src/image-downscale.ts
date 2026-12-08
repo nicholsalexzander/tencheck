@@ -44,7 +44,7 @@ export const SCAN_OVERSIZE_LADDER: readonly { maxLongEdge: number; compress: num
  *   115s client wait           < 120s route maxDuration
  *
  * A hang is aborted at 18s (AbortController) and treated like busy: skip
- * remaining primary retries and call gemini-3.6-flash with its own 18s abort.
+ * remaining primary retries and call gemini-3.8-flash with its own 18s abort.
  * A second primary 503 also goes straight to fallback. Worst case both hang:
  * 36s, then JSON grading_busy (never a 504). The client wait is longer than
  * the Gemini worst case so the app gets the server's honest error, not its

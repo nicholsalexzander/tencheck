@@ -66,17 +66,18 @@ export const HYBRID_MODEL_VERSION = "tencheck-hybrid-v1";
  */
 export const HYBRID_PRECHECK_MODEL = "precheck";
 export const BACKUP_MODEL_NOTE = "Graded by backup model";
-/** Verified 2026-12-01 from https://ai.google.dev/gemini-api/docs/models — Gemini 3.8 Flash. */
-export const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
+/** Verified 2026-12-03 from https://ai.google.dev/gemini-api/docs/models — Gemini 3.6 Flash. Override with GEMINI_MODEL. */
+export const DEFAULT_GEMINI_MODEL = "gemini-3.6-flash";
 /**
- * Previous-generation Flash sibling of {@link DEFAULT_GEMINI_MODEL}. Same Gemini API
- * `generativelanguage` v1beta `generateContent` endpoint, image inputs, and structured
- * output. Free-tier Standard pricing. Verified 2026-12-03 from
+ * Same-family Flash sibling of {@link DEFAULT_GEMINI_MODEL}, used once if the
+ * primary is overloaded. Same Gemini API `generativelanguage` v1beta
+ * `generateContent` endpoint, image inputs, and structured output. Free-tier
+ * Standard pricing. Verified 2026-12-01 from
  * https://ai.google.dev/gemini-api/docs/models and
  * https://ai.google.dev/gemini-api/docs/pricing.
  * Override with GEMINI_FALLBACK_MODEL; an empty value skips the fallback.
  */
-export const DEFAULT_GEMINI_FALLBACK_MODEL = "gemini-3.6-flash";
+export const DEFAULT_GEMINI_FALLBACK_MODEL = "gemini-3.8-flash";
 export const GRADE_SCHEMA_VERSION = "tencheck-grade-v0" as const;
 
 export function hybridModelId(modelVersion: string | null | undefined): string | null {
