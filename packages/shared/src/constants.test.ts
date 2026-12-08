@@ -28,8 +28,8 @@ describe("isSampleGrade", () => {
 
 describe("Gemini model ids", () => {
   it("pins the primary and a same-family free-tier fallback", () => {
-    expect(DEFAULT_GEMINI_MODEL).toBe("gemini-3.8-flash");
-    expect(DEFAULT_GEMINI_FALLBACK_MODEL).toBe("gemini-3.6-flash");
+    expect(DEFAULT_GEMINI_MODEL).toBe("gemini-3.6-flash");
+    expect(DEFAULT_GEMINI_FALLBACK_MODEL).toBe("gemini-3.8-flash");
     expect(DEFAULT_GEMINI_FALLBACK_MODEL).not.toBe(DEFAULT_GEMINI_MODEL);
   });
 });

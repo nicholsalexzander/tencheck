@@ -9,7 +9,7 @@
 The hybrid grader is three stages. **The model never emits a grade.**
 
 1. **Card vision** (OpenCV-style, TypeScript) detects the card, perspective-corrects, measures centering as a larger-side percent, and crops 9 regions per face.
-2. **Gemini 3.8 Flash** sees those crops and returns **findings only** (defect type + severity + confidence + evidence crop ids). A payload with a grade key, company label, `grade_range`, or `most_likely` is treated as a **retake**, not a grade.
+2. **Gemini 3.6 Flash** (fallback **Gemini 3.8 Flash**) sees those crops and returns **findings only** (defect type + severity + confidence + evidence crop ids). A payload with a grade key, company label, `grade_range`, or `most_likely` is treated as a **retake**, not a grade.
 3. **Rules engine** (`packages/shared/src/grading/engine.ts`) is a line-faithful port of [`grading-eval/rules/rules_engine.py`](../../grading-eval/rules/rules_engine.py). Golden cases live in [`grading-eval/rules/test_grade_rules.py`](../../grading-eval/rules/test_grade_rules.py) (CI Python eval job) and `packages/shared/src/grading/engine.test.ts`. Output is `{ low, high, confidence }` per company plus limiting-factor reasons. Weakest attribute caps the grade.
 
 When `GEMINI_API_KEY` is unset:
@@ -74,21 +74,22 @@ Never use **Gold Label** as a grade. CGC **Perfect 10** is retired (`assignable:
 
 SGC below 9 copies PSA defect limits (`proxy_of`). SGC 9 Mint corners/edges are stricter than 9.5 — that monotonic quirk is intentional and warned in the build.
 
-## Gemini 3.8 Flash — key, model, cost
+## Gemini 3.6 Flash (3.8 Flash fallback) — key, model, cost
 
-**Verified model id (2026-12-01):** `gemini-3.8-flash`  
+**Verified primary (2026-12-03):** `gemini-3.6-flash`  
+**Verified fallback (2026-12-01):** `gemini-3.8-flash`  
 Docs: https://ai.google.dev/gemini-api/docs/models  
-Override with `GEMINI_MODEL` if Google retires that id. Default is `DEFAULT_GEMINI_MODEL` in `packages/shared/src/constants.ts`.
+Override with `GEMINI_MODEL` / `GEMINI_FALLBACK_MODEL` if Google retires an id. Defaults are `DEFAULT_GEMINI_MODEL` and `DEFAULT_GEMINI_FALLBACK_MODEL` in `packages/shared/src/constants.ts`.
 
 ### How to mint a key (do not commit it)
 
 1. Open [Google AI Studio](https://aistudio.google.com/apikey) (this is the Gemini API / AI Studio key, **not** Vertex AI / Google Cloud).
 2. Create an API key in an AI Studio project you control.
 3. Put it only in `apps/web/.env.local` as `GEMINI_API_KEY=...` (see `.env.example`). Never commit `.env.local`.
-4. Optional: `GEMINI_MODEL=gemini-3.8-flash` and `GRADING_PROVIDER=hybrid`.
+4. Optional: `GEMINI_MODEL=gemini-3.6-flash` and `GRADING_PROVIDER=hybrid`.
 5. Free tier is enough for dogfood; paid tier is billed per token (below). This repo does not call Gemini from CI.
 
-### Rate limits (free tier, 3.8 Flash)
+### Rate limits (free tier, 3.6 Flash)
 
 Official pages defer to the AI Studio UI. Hobby reports around 2026-12: about **5 RPM / 250k TPM / 20 RPD** on free tier. Because 20 requests/day is tight, **one scan = one Gemini request** containing all 18 crops (9 front + 9 back).
 
