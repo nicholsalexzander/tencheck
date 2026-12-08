@@ -57,8 +57,8 @@ describe("upload pixel floor", () => {
 });
 
 describe("scan duration ladder", () => {
-  it("keeps Gemini under the route cap and the client just under it", () => {
-    expect(SCAN_ROUTE_MAX_DURATION_SECONDS).toBe(60);
+  it("keeps Gemini under the client wait, and the client under the 120s route cap", () => {
+    expect(SCAN_ROUTE_MAX_DURATION_SECONDS).toBe(120);
     expect(GEMINI_TIMEOUT_MS).toBe(45_000);
     expect(GEMINI_BUDGET_MS).toBe(GEMINI_TIMEOUT_MS);
     expect(GEMINI_ATTEMPT_TIMEOUT_MS).toBe(18_000);

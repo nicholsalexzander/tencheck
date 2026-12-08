@@ -3,14 +3,14 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/server/db";
 import { deviceIdFrom } from "@/server/device";
 import { GradingBusyError, GradingUnavailableError } from "@/server/grading";
-import { appVersionFrom, logScanRequest, recordGeminiScanLog, withScanLogContext } from "@/server/scan-request-log";
+import { appVersionFrom, logScanRequest, recordGeminiScanLog, recordScanTimings, withScanLogContext } from "@/server/scan-request-log";
 import { PayloadTooLargeError, filesPayloadTooLarge, requestPayloadTooLarge } from "@/server/scan-limits";
 import { jsonError, scanCatchResponse } from "@/server/scan-route-errors";
 import { createScan, startScanJob } from "@/server/scan-service";
 
 export const runtime = "nodejs";
-/** Hobby + Fluid compute max is 300s; this route caps at 60s. Literal required by Next.js. */
-export const maxDuration = 60;
+/** Fluid compute: Hobby default/max 300s, Pro max 800s. This route caps at 120s. Literal required by Next.js. */
+export const maxDuration = 120;
 
 async function withScanLog(request: Request, run: () => Promise<NextResponse>): Promise<NextResponse> {
   return withScanLogContext(async () => {
@@ -76,6 +76,7 @@ export async function POST(request: Request) {
       }
     }
 
+    const parseStarted = Date.now();
     const form = await request.formData();
     const cardIdRaw = form.get("cardId");
     const cardId =
@@ -87,10 +88,12 @@ export async function POST(request: Request) {
     const frontFile = form.get("front");
     const backFile = form.get("back");
     if (!(frontFile instanceof File)) {
+      recordScanTimings({ multipart_parse: Date.now() - parseStarted });
       return jsonError("bad_request", 400);
     }
     const front = Buffer.from(await frontFile.arrayBuffer());
     const back = backFile instanceof File ? Buffer.from(await backFile.arrayBuffer()) : null;
+    recordScanTimings({ multipart_parse: Date.now() - parseStarted });
     if (filesPayloadTooLarge([front.byteLength, back?.byteLength ?? 0])) {
       throw new PayloadTooLargeError();
     }

@@ -13,7 +13,7 @@ import {
   type PhotoQualityImage,
 } from "@tencheck/shared";
 import { inspectCardImageSafe, precheckFaceLog, visionPrecheckBlock, type RegionCrop } from "./cv/card-vision";
-import { recordPrecheckLog, recordRetakeReasons } from "../scan-request-log";
+import { recordPrecheckLog, recordRetakeReasons, recordScanTimings } from "../scan-request-log";
 import {
   applyGeminiToFindings,
   estimateGeminiCostUsd,
@@ -52,8 +52,12 @@ export class HybridGradingProvider implements GradingProvider {
   constructor(private readonly opts: HybridGradingOptions = {}) {}
 
   async grade(input: GradeInput): Promise<GradeOutput> {
+    const inspectFrontStarted = Date.now();
     const front = inspectCardImageSafe(input.front, "front");
+    recordScanTimings({ inspect_front: Date.now() - inspectFrontStarted });
+    const inspectBackStarted = Date.now();
     const back = input.back ? inspectCardImageSafe(input.back, "back") : null;
+    if (input.back) recordScanTimings({ inspect_back: Date.now() - inspectBackStarted });
     const photos: PhotoQualityImage[] = [front.photo];
     if (back) photos.push(back.photo);
 
@@ -92,6 +96,7 @@ export class HybridGradingProvider implements GradingProvider {
     const base = findingsFromVision(front, back, input.cardCategory, precheck);
     const crops: RegionCrop[] = [...front.crops, ...(back?.crops ?? [])];
     const model = this.opts.model || resolveGeminiModel();
+    const geminiStarted = Date.now();
     const gemini = await requestGeminiFindings({
       crops,
       cardName: input.cardName,
@@ -104,6 +109,7 @@ export class HybridGradingProvider implements GradingProvider {
       budgetMs: this.opts.budgetMs,
       attemptTimeoutMs: this.opts.attemptTimeoutMs,
     });
+    recordScanTimings({ gemini: Date.now() - geminiStarted });
 
     if (!gemini.ok) {
       return this.finish(
