@@ -1,10 +1,15 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { GRADE_RULES, cvPrechecks, firstFailingReason } from "@tencheck/shared";
 import {
+  EDGE_ABS_FLOOR,
+  EDGE_HYSTERESIS,
   MEAN_SUPPORT_MIN,
+  PAIR_SEP_MAX_FRAC,
+  PERCENTILE_BINS,
+  QUAD_DEDUP_PX,
   SIDE_SUPPORT_MIN,
   SIZE_PRIOR_PCT,
   matchesLongSidePrior,
@@ -18,17 +23,34 @@ import {
   lumaRgb,
   pokemonLikeCardOnWood,
 } from "./card-locator.test.helpers";
-import { inspectCacheKey, inspectCardImage } from "./card-vision";
+import { SLEEVE_BAND_ENV, inspectCacheKey, inspectCardImage } from "./card-vision";
 import { syntheticCardPng } from "./synthetic";
 
 const FX = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
 const reasonOf = (precheck: unknown) => firstFailingReason(precheck, { cv_prechecks: cvPrechecks() });
+
+// Location-only: cream printed borders measure like the sleeve-band assumption (luma ≥ 200,
+// inner print window at ~1.08–1.13×). Sleeve-band vetoes are covered in card-locator-fallback
+// and card-locator-sleeve tests.
+const savedSleeve = process.env[SLEEVE_BAND_ENV];
+afterEach(() => {
+  if (savedSleeve === undefined) delete process.env[SLEEVE_BAND_ENV];
+  else process.env[SLEEVE_BAND_ENV] = savedSleeve;
+});
+function locateOnly(): void {
+  process.env[SLEEVE_BAND_ENV] = "0";
+}
 
 describe("detection gates (unchanged)", () => {
   it("keeps the support, size-prior, and cache-key contracts", () => {
     expect(SIDE_SUPPORT_MIN).toBe(0.5);
     expect(MEAN_SUPPORT_MIN).toBe(0.65);
     expect(SIZE_PRIOR_PCT).toBe(8);
+    expect(EDGE_ABS_FLOOR).toBe(8);
+    expect(EDGE_HYSTERESIS).toBe(0.45);
+    expect(PAIR_SEP_MAX_FRAC).toBe(0.92);
+    expect(QUAD_DEDUP_PX).toBe(3);
+    expect(PERCENTILE_BINS).toBe(2048);
     expect(matchesLongSidePrior(1623, 1623)).toBe(true);
     expect(matchesLongSidePrior(1623 * 1.08, 1623)).toBe(true);
     expect(matchesLongSidePrior(1623 * 1.081, 1623)).toBe(false);
@@ -42,6 +64,7 @@ describe("detection gates (unchanged)", () => {
 
 describe("faint edges: light card on light grey", () => {
   it("locates a light-bordered card on a light grey table with support ≥ 0.5", () => {
+    locateOnly();
     const { png, gt } = faintCardOnGrey();
     const result = inspectCardImage(png, "front");
     expect(result.ok).toBe(true);
@@ -59,6 +82,7 @@ describe("chroma edges: cream card on brown/tan cardboard", () => {
     const board = lumaRgb(240, 205, 155);
     expect(Math.abs(cream - board)).toBeLessThanOrEqual(22);
 
+    locateOnly();
     const { png, gt } = cardOnCardboard();
     const bg = cardboardRaster();
     expect(Math.abs(lumaRgb(bg.data[0]!, bg.data[1]!, bg.data[2]!) - cream)).toBeLessThan(40);

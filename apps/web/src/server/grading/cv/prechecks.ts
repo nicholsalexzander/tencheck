@@ -35,6 +35,8 @@ export function measureFindingsPrecheck(input: {
   quadHeight: number | null;
   quadDetected: boolean;
   quadSource?: QuadSource;
+  /** Fallback outlines: also score the source photo so a screenshot crop still vetoes. */
+  screenSource?: boolean;
 }): FindingsPrecheck {
   const region = input.cardRegion ? rgbFromRaster(input.cardRegion) : null;
   const photo = input.source ? rgbFromRaster(input.source) : null;
@@ -45,7 +47,11 @@ export function measureFindingsPrecheck(input: {
     input.quadDetected,
   );
   if (input.quadSource) card_like.quad_source = input.quadSource;
-  const screen_moire: PrecheckScreenMoire = measureScreenMoire(region);
+  let screen_moire: PrecheckScreenMoire = measureScreenMoire(region);
+  if (input.screenSource && photo) {
+    const src = measureScreenMoire(photo);
+    if (src.grid_score > screen_moire.grid_score) screen_moire = src;
+  }
   const holder_plastic: PrecheckHolderPlastic = measureHolderPlastic(
     photo,
     input.quad && input.quadDetected ? quadPoints(input.quad) : null,

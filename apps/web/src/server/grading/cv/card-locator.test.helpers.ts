@@ -149,6 +149,43 @@ export function cardOnCardboard(): { png: Buffer; gt: Quad } {
 }
 
 /**
+ * Sports-back inner printed border: a card-aspect window ~0.71× the card (IoU ≈ 0.5).
+ * The locator must keep the outer card, never the inner rectangle.
+ */
+export function cardBackInnerBorder(): { png: Buffer; gt: Quad; inner: Quad } {
+  const { png, gt, cardW, cardH } = placeCard(darkRaster(), 720);
+  const img = decodeImage(png);
+  const ox = gt[0].x;
+  const oy = gt[0].y;
+  const iw = Math.round(cardW * 0.71);
+  const ih = Math.round(cardH * 0.71);
+  const inner = cardQuad(ox + Math.round((cardW - iw) / 2), oy + Math.round((cardH - ih) / 2), iw, ih);
+  fillRect(img, inner[0].x, inner[0].y, inner[2].x, inner[2].y, [28, 32, 44]);
+  fillRect(img, inner[0].x + 10, inner[0].y + 10, inner[2].x - 10, inner[2].y - 10, [214, 204, 192]);
+  return { png: encodePng(img), gt, inner };
+}
+
+/** Opaque sleeve ~1.08× the card with a uniform light band — sleeve-band should veto the sleeve outline. */
+export function cardInOpaqueSleeve(): { png: Buffer; gt: Quad; sleeve: Quad } {
+  const bg = darkRaster();
+  const cardH = 640;
+  const cardW = Math.round((cardH * 63.5) / 88.9);
+  const scale = 1.08;
+  const sw = Math.round(cardW * scale);
+  const sh = Math.round(cardH * scale);
+  const sox = Math.round((bg.width - sw) / 2);
+  const soy = Math.round((bg.height - sh) / 2);
+  fillRect(bg, sox, soy, sox + sw, soy + sh, [236, 236, 240]);
+  const placed = placeCard(bg, cardH);
+  return { png: placed.png, gt: placed.gt, sleeve: cardQuad(sox, soy, sw, sh) };
+}
+
+/** Tight crop of a card photographed off a screen (RGB subpixel triad). */
+export function screenshotCropCard(): Buffer {
+  return placeCard(darkRaster(), 640, { variant: "reject_screen" }).png;
+}
+
+/**
  * Pokémon-like layout used as a no-wrong-outline fixture: a card-shaped art box (Nidoqueen
  * inset) plus a card-shaped text box sharing the bottom edge (Zorua). The locator must keep
  * the outer card, never either inner rectangle.

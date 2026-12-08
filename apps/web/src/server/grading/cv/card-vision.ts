@@ -37,7 +37,18 @@ import {
   type PrecheckFaceLog,
 } from "../../scan-request-log";
 import type { Quad } from "./card-locator";
-import { detectionEdges, enclosedVetoFloorActive, locateCard, quadArea, quadIoU, SAME_OBJECT_IOU, sleeveBandHit, validateOutline } from "./card-locator";
+import {
+  detectionEdges,
+  enclosedVetoFloorActive,
+  faintFallbackActive,
+  fastCandidatesActive,
+  locateCard,
+  quadArea,
+  quadIoU,
+  SAME_OBJECT_IOU,
+  sleeveBandHit,
+  validateOutline,
+} from "./card-locator";
 
 export type { QuadSource };
 
@@ -1338,9 +1349,11 @@ export function inspectCacheKey(
   rules: GradeRulesFile = GRADE_RULES,
   expectedLongSidePx?: number,
 ): string {
-  // The glare-peak, sleeve-band, enclosing-veto flags, and size prior change the result, so they are part of the key.
+  // The glare-peak, sleeve-band, enclosing-veto, faint-fallback, fast-candidates flags, and size prior change the result.
   const prior = expectedLongSidePx != null && expectedLongSidePx > 0 ? `sp${Math.round(expectedLongSidePx)}` : "-";
-  return `${face}:${glareOpeningRadiusMm(env, rules) ?? "-"}:${sleeveBandActive(env, rules) ? "sb" : "-"}:${enclosedVetoFloorActive(env, rules) ? "evf" : "-"}:${prior}:${createHash("sha256").update(buf).digest("hex")}`;
+  const faint = faintFallbackActive(env) ? "ff" : "-";
+  const fast = fastCandidatesActive(env) ? "fc" : "-";
+  return `${face}:${glareOpeningRadiusMm(env, rules) ?? "-"}:${sleeveBandActive(env, rules) ? "sb" : "-"}:${enclosedVetoFloorActive(env, rules) ? "evf" : "-"}:${faint}:${fast}:${prior}:${createHash("sha256").update(buf).digest("hex")}`;
 }
 
 export function inspectCardImage(
@@ -1437,10 +1450,10 @@ function locateConfident(
   raster: Raster,
   det: ReturnType<typeof detectionEdges>,
   legacy: { outline: OutlineFit; source: QuadSource } | null,
-  ctx: { frameLike: boolean; legacyCardShaped: boolean; cap: number; expectedLongSidePx?: number },
+  ctx: { frameLike: boolean; legacyCardShaped: boolean; cap: number; expectedLongSidePx?: number; innerBorderLock?: boolean },
 ): ReturnType<typeof locateCard> {
   const imgArea = raster.width * raster.height;
-  const prior = { expectedLongSidePx: ctx.expectedLongSidePx };
+  const prior = { expectedLongSidePx: ctx.expectedLongSidePx, innerBorderLock: ctx.innerBorderLock };
   const tight = locateCard(raster, det, { maxAspectPct: LOCATED_ASPECT_MAX_PCT, cleanCorners: true, ...prior });
   if (
     tight &&
@@ -1472,10 +1485,14 @@ function inspectCardImageUncached(buf: Buffer, face: "front" | "back", opts?: In
   const tOutline = Date.now();
   const bg = backgroundLuma(raster);
   const box = foregroundBBox(raster, bg, SEGMENT_LUMA_DELTA);
-  const det = detectionEdges(raster);
   const cap = cardLikeAspectCap();
+  // Size prior is fallback-only: the main path must match 505ee487 even when the other face is known.
   const expectedWork =
     opts?.expectedLongSidePx != null && opts.expectedLongSidePx > 0 ? opts.expectedLongSidePx : undefined;
+  const seededRetry = expectedWork != null;
+  const detMain = detectionEdges(raster, "main");
+  let detUsed = detMain;
+  let usedFallback = false;
 
   let chosen: { outline: OutlineFit; source: QuadSource } | null = null;
   let confident = false;
@@ -1497,7 +1514,7 @@ function inspectCardImageUncached(buf: Buffer, face: "front" | "back", opts?: In
     if (chosen.source === "frame") {
       frameLike = true;
     } else {
-      const check = validateOutline(det, chosen.outline.fittedQuad);
+      const check = validateOutline(detMain, chosen.outline.fittedQuad);
       edgeSupportMin = check.support.min;
       const touchesFrame =
         frameMarginPctFromQuad(chosen.outline.fittedQuad, raster.width, raster.height) < FRAME_TOUCH_MARGIN_PCT;
@@ -1505,38 +1522,68 @@ function inspectCardImageUncached(buf: Buffer, face: "front" | "back", opts?: In
       if (confident && legacyAspect > FITTED_DIRECT_ASPECT_MAX_PCT) {
         // Off-shape fitted blob (a print window, a T206): trust it only if the locator finds the same
         // object; otherwise it is not confident and the locator gets its normal turn below.
-        const wide = locateCard(raster, det, { expectedLongSidePx: expectedWork });
+        const wide = locateCard(raster, detMain);
         confident = wide != null && quadIoU(wide.quad, chosen.outline.fittedQuad) >= LOCATED_AGREE_IOU;
       }
       if (!confident && legacyCardShaped && touchesFrame) frameLike = true;
       if (!confident && legacyCardShaped && chosen.outline.residualPx > OCCLUSION_RESIDUAL_PX) biteBlob = chosen.outline;
     }
   }
+  const applyLocated = (located: NonNullable<ReturnType<typeof locateCard>>): void => {
+    const bitten = biteBlob != null && quadIoU(biteBlob.fittedQuad, located.quad) >= SAME_OBJECT_IOU;
+    chosen = {
+      outline: {
+        residualPx: bitten ? Math.max(located.residualPx, biteBlob!.residualPx) : located.residualPx,
+        residualPxBySide: located.residualPxBySide,
+        fittedQuad: located.quad as [Point, Point, Point, Point],
+        width: located.width,
+        height: located.height,
+      },
+      source: "located",
+    };
+    confident = true;
+    frameLike = false;
+    edgeSupportMin = located.support.min;
+  };
+  // Main path first, identical to 505ee487 when there is no size prior. A seeded retry
+  // reuses detMain's cached Hough and only the size-prior filter is new (pair retry (b)).
   if (!confident) {
-    const located = locateConfident(raster, det, chosen, { frameLike, legacyCardShaped, cap, expectedLongSidePx: expectedWork });
+    const located = locateConfident(raster, detMain, chosen, {
+      frameLike,
+      legacyCardShaped,
+      cap,
+      expectedLongSidePx: seededRetry ? expectedWork : undefined,
+    });
+    if (located) applyLocated(located);
+  }
+  // Low-contrast edges (and their inner-border lock) only when main found no confident quad.
+  if (!confident && faintFallbackActive()) {
+    const detLow = detectionEdges(raster, "lowContrast");
+    const located = locateConfident(raster, detLow, chosen, {
+      frameLike,
+      legacyCardShaped,
+      cap,
+      expectedLongSidePx: expectedWork,
+      innerBorderLock: true,
+    });
     if (located) {
-      const bitten = biteBlob != null && quadIoU(biteBlob.fittedQuad, located.quad) >= SAME_OBJECT_IOU;
-      chosen = {
-        outline: {
-          residualPx: bitten ? Math.max(located.residualPx, biteBlob!.residualPx) : located.residualPx,
-          residualPxBySide: located.residualPxBySide,
-          fittedQuad: located.quad as [Point, Point, Point, Point],
-          width: located.width,
-          height: located.height,
-        },
-        source: "located",
-      };
-      confident = true;
-      frameLike = false;
-      edgeSupportMin = located.support.min;
+      applyLocated(located);
+      detUsed = detLow;
+      usedFallback = true;
     }
   }
   // Sleeve-band rule (on by default): a trusted outline with a uniform light band to a clean
   // card-shaped quad inside it is a sleeve, toploader or very light border, never graded.
+  // Run on the det that produced the quad, and on main's edges so a fallback outline can still be vetoed.
   let sleeveBand = false;
   if (confident && chosen && sleeveBandActive()) {
     const params = sleeveBandThreshold();
-    if (params && sleeveBandHit(raster, det, chosen.outline.fittedQuad as unknown as Quad, params)) {
+    const quad = chosen.outline.fittedQuad as unknown as Quad;
+    if (
+      params &&
+      (sleeveBandHit(raster, detUsed, quad, params) ||
+        (usedFallback && sleeveBandHit(raster, detMain, quad, params)))
+    ) {
       sleeveBand = true;
       confident = false;
     }
@@ -1620,6 +1667,7 @@ function inspectCardImageUncached(buf: Buffer, face: "front" | "back", opts?: In
     quadHeight: outline.height,
     quadDetected: true,
     quadSource,
+    screenSource: usedFallback,
   });
   timings.precheck = Date.now() - tPrecheck;
   // The precheck still answers "is this a card-shaped printed object?" from the best outline we

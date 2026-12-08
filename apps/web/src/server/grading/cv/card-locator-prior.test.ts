@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   detectionEdges,
   locateCard,
@@ -8,11 +8,18 @@ import {
   type Quad,
 } from "./card-locator";
 import { cardOnCardboard, cardOnDark, darkRaster, faintCardOnGrey } from "./card-locator.test.helpers";
-import { confidentLongSidePx, inspectCardImage, inspectCardPair } from "./card-vision";
+import { SLEEVE_BAND_ENV, confidentLongSidePx, inspectCardImage, inspectCardPair } from "./card-vision";
 import { decodeImage, encodePng } from "./image";
+
+const savedSleeve = process.env[SLEEVE_BAND_ENV];
+afterEach(() => {
+  if (savedSleeve === undefined) delete process.env[SLEEVE_BAND_ENV];
+  else process.env[SLEEVE_BAND_ENV] = savedSleeve;
+});
 
 describe("symmetric size prior", () => {
   it("seeds the back from a confident front and the front from a confident back", () => {
+    process.env[SLEEVE_BAND_ENV] = "0";
     const easy = cardOnDark();
     const cardboard = cardOnCardboard();
     const faint = faintCardOnGrey();
