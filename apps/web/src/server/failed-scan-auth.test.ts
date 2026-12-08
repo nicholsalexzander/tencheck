@@ -26,6 +26,7 @@ describe("bearerTokenMatches", () => {
     expect(bearerTokenMatches(`Bearer ${secret}x`, secret)).toBe(false);
     expect(bearerTokenMatches("Bearer short", secret)).toBe(false);
     expect(bearerTokenMatches(`Token ${secret}`, secret)).toBe(false);
+    expect(bearerTokenMatches("Bearer x", "yyyyyyyyyyyyyyyyyyyy")).toBe(false);
   });
 });
 

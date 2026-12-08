@@ -14,11 +14,13 @@ import { PayloadTooLargeError } from "./scan-limits";
 import {
   FAILED_SCAN_CAPTURE_MAX_BYTES,
   buildFailedScanCaptureRecord,
+  deleteExpiredFailedScanCaptures,
   isCaptureableServerError,
   isFailedScanCaptureEnabled,
   isFailedScanCaptureExpired,
   isRetakeScanResult,
   persistFailedScanCapture,
+  queueFailedScanCapture,
   queueFailedScanCaptureFromError,
   queueFailedScanCaptureFromResult,
   reasonCodesFromScanResult,
@@ -26,6 +28,7 @@ import {
   resetFailedScanCaptureTestHooks,
   setFailedScanCaptureTestHooks,
 } from "./failed-scan-capture";
+import { stripJpegMetadata } from "./failed-scan-jpeg";
 import { createMemoryFailedScanStore, type FailedScanStore } from "./failed-scan-store";
 
 process.env.TENCHECK_SLEEVE_BAND = "0";
@@ -56,6 +59,32 @@ function realCardPng(face: "front" | "back" = "front") {
 function realCardJpeg(face: "front" | "back" = "front") {
   const png = PNG.sync.read(realCardPng(face));
   return Buffer.from(jpeg.encode({ data: png.data, width: png.width, height: png.height }, 55).data);
+}
+
+function tinyJpeg(): Buffer {
+  const width = 8;
+  const height = 8;
+  const data = Buffer.alloc(width * height * 4, 120);
+  for (let i = 3; i < data.length; i += 4) data[i] = 255;
+  return Buffer.from(jpeg.encode({ data, width, height }, 80).data);
+}
+
+function jpegWithExifGps(base: Buffer): Buffer {
+  const payload = Buffer.concat([
+    Buffer.from("Exif\0\0", "binary"),
+    Buffer.from("II"),
+    Buffer.from([42, 0]),
+    Buffer.from([8, 0, 0, 0]),
+    Buffer.from([1, 0]),
+    Buffer.from([0x25, 0x88, 0x04, 0x00, 0x01, 0x00, 0x00, 0x00, 26, 0, 0, 0]),
+    Buffer.from("GPS"),
+  ]);
+  const app1 = Buffer.alloc(4 + payload.length);
+  app1[0] = 0xff;
+  app1[1] = 0xe1;
+  app1.writeUInt16BE(2 + payload.length, 2);
+  payload.copy(app1, 4);
+  return Buffer.concat([base.subarray(0, 2), app1, base.subarray(2)]);
 }
 
 let tmp = "";
@@ -229,6 +258,63 @@ describe("failed-scan persist", () => {
     expect(logged).toMatch(/blob down/);
     expect(logged).not.toMatch(/https?:\/\//);
     err.mockRestore();
+  });
+
+  it("strips EXIF GPS from stored JPEG bytes and size fields", async () => {
+    enableFlag();
+    const store = createMemoryFailedScanStore();
+    setFailedScanCaptureTestHooks({ store });
+    const original = jpegWithExifGps(tinyJpeg());
+    expect(original.includes(Buffer.from("Exif"))).toBe(true);
+    expect(original.includes(Buffer.from("GPS"))).toBe(true);
+    const stripped = stripJpegMetadata(original);
+    await persistFailedScanCapture({
+      scanId: "scan-exif",
+      reasonCodes: ["not_a_card"],
+      appVersion: null,
+      appBuild: null,
+      front: original,
+      back: null,
+    });
+    const hit = await store.get("scan-exif");
+    expect(hit?.front_bytes.includes(Buffer.from("Exif"))).toBe(false);
+    expect(hit?.front_bytes.includes(Buffer.from("GPS"))).toBe(false);
+    expect(hit?.front_bytes.equals(stripped)).toBe(true);
+    expect(hit?.front.bytes).toBe(stripped.byteLength);
+    expect(hit?.front.bytes).toBeLessThan(original.byteLength);
+  });
+
+  it("does not replace an existing capture when the same scanId is persisted again", async () => {
+    enableFlag();
+    const store = createMemoryFailedScanStore();
+    setFailedScanCaptureTestHooks({ store });
+    const first = tinyPng(32, 48, 180);
+    const second = tinyPng(16, 24, 10);
+    await persistFailedScanCapture({
+      scanId: "scan-once",
+      reasonCodes: ["not_a_card"],
+      appVersion: "13",
+      appBuild: null,
+      front: first,
+      back: null,
+      createdAt: "2026-12-08T01:00:00.000Z",
+    });
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    await persistFailedScanCapture({
+      scanId: "scan-once",
+      reasonCodes: ["replaced"],
+      appVersion: "99",
+      appBuild: null,
+      front: second,
+      back: null,
+      createdAt: "2026-12-08T02:00:00.000Z",
+    });
+    error.mockRestore();
+    const hit = await store.get("scan-once");
+    expect(hit?.reason_codes).toEqual(["not_a_card"]);
+    expect(hit?.app_version).toBe("13");
+    expect(hit?.front_bytes.equals(first)).toBe(true);
+    expect(hit?.created_at).toBe("2026-12-08T01:00:00.000Z");
   });
 });
 
@@ -438,5 +524,90 @@ describe("queue helpers do not throw", () => {
     expect(record?.front).toEqual({ width: 40, height: 60, bytes: front.byteLength });
     expect(record?.back).toBeNull();
     expect(record?.timings_ms).toEqual({ persist: 4 });
+  });
+
+  it("skips capture when after() throws instead of firing an unawaited task", () => {
+    enableFlag();
+    const put = vi.fn(async () => {});
+    const store: FailedScanStore = {
+      put,
+      async list() {
+        return [];
+      },
+      async get() {
+        return null;
+      },
+      async delete() {},
+    };
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    setFailedScanCaptureTestHooks({
+      store,
+      after: () => {
+        throw new Error("after() requires a request scope");
+      },
+    });
+    queueFailedScanCapture({
+      scanId: "scan-after",
+      reasonCodes: ["not_a_card"],
+      appVersion: null,
+      appBuild: null,
+      front: tinyPng(),
+      back: null,
+    });
+    expect(put).not.toHaveBeenCalled();
+    expect(error).toHaveBeenCalled();
+    const logged = String(error.mock.calls[0]?.[0]);
+    expect(logged).toMatch(/after_unavailable|request scope/);
+    error.mockRestore();
+  });
+});
+
+describe("failed-scan capture expiry purge", () => {
+  it("keeps deleting after a single failed delete", async () => {
+    enableFlag();
+    const deleted: string[] = [];
+    const store: FailedScanStore = {
+      async put() {},
+      async list() {
+        return [
+          {
+            scan_id: "old-a",
+            reason_codes: ["not_a_card"],
+            timings_ms: {},
+            app_version: null,
+            app_build: null,
+            created_at: "2020-01-01T00:00:00.000Z",
+            front: { width: 32, height: 48, bytes: 10 },
+            back: null,
+            image_source: "upload",
+          },
+          {
+            scan_id: "old-b",
+            reason_codes: ["not_a_card"],
+            timings_ms: {},
+            app_version: null,
+            app_build: null,
+            created_at: "2020-01-01T00:00:00.000Z",
+            front: { width: 32, height: 48, bytes: 10 },
+            back: null,
+            image_source: "upload",
+          },
+        ];
+      },
+      async get() {
+        return null;
+      },
+      async delete(id) {
+        if (id === "old-a") throw new Error("blob delete failed");
+        deleted.push(id);
+      },
+    };
+    setFailedScanCaptureTestHooks({ store });
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const result = await deleteExpiredFailedScanCaptures();
+    expect(result.deleted).toEqual(["old-b"]);
+    expect(deleted).toEqual(["old-b"]);
+    expect(error).toHaveBeenCalled();
+    error.mockRestore();
   });
 });

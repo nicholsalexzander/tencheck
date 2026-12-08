@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   resetFailedScanCaptureTestHooks,
   setFailedScanCaptureTestHooks,
@@ -80,5 +80,61 @@ describe("failed-scan capture cron", () => {
     expect(body.scan_ids).toEqual(["old-scan"]);
     expect(await store.get("old-scan")).toBeNull();
     expect(await store.get("new-scan")).not.toBeNull();
+  });
+
+  it("keeps deleting after a single failed delete", async () => {
+    process.env.CRON_SECRET = "correct-cron-secret-dddd";
+    process.env.FAILED_SCAN_CAPTURE = "1";
+    process.env.BLOB_READ_WRITE_TOKEN = "test-blob-token";
+    const deleted: string[] = [];
+    setFailedScanCaptureTestHooks({
+      store: {
+        async put() {},
+        async list() {
+          return [
+            {
+              scan_id: "old-a",
+              reason_codes: ["not_a_card"],
+              timings_ms: {},
+              app_version: null,
+              app_build: null,
+              created_at: "2020-01-01T00:00:00.000Z",
+              front: { width: 32, height: 48, bytes: 10 },
+              back: null,
+              image_source: "upload",
+            },
+            {
+              scan_id: "old-b",
+              reason_codes: ["not_a_card"],
+              timings_ms: {},
+              app_version: null,
+              app_build: null,
+              created_at: "2020-01-01T00:00:00.000Z",
+              front: { width: 32, height: 48, bytes: 10 },
+              back: null,
+              image_source: "upload",
+            },
+          ];
+        },
+        async get() {
+          return null;
+        },
+        async delete(id) {
+          if (id === "old-a") throw new Error("blob delete failed");
+          deleted.push(id);
+        },
+      },
+    });
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await GET(
+      new Request("http://localhost/api/cron/failed-scan-captures", {
+        headers: { authorization: "Bearer correct-cron-secret-dddd" },
+      }),
+    );
+    error.mockRestore();
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { deleted: number; scan_ids: string[] };
+    expect(body.scan_ids).toEqual(["old-b"]);
+    expect(deleted).toEqual(["old-b"]);
   });
 });

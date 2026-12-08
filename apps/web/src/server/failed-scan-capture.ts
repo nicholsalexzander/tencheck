@@ -11,6 +11,7 @@ import {
   scanTimingsFromStore,
   type ScanTimingsMs,
 } from "./scan-request-log";
+import { stripJpegMetadata } from "./failed-scan-jpeg";
 import {
   createPrivateBlobFailedScanStore,
   loadPrivateBlobSdk,
@@ -34,24 +35,28 @@ type CaptureTestHooks = {
   store: FailedScanStore | null;
   schedule: ((task: () => Promise<void>) => void) | null;
   nowMs: (() => number) | null;
+  after: ((task: () => void) => void) | null;
 };
 
 const testHooks: CaptureTestHooks = {
   store: null,
   schedule: null,
   nowMs: null,
+  after: null,
 };
 
 export function setFailedScanCaptureTestHooks(hooks: Partial<CaptureTestHooks>): void {
   if ("store" in hooks) testHooks.store = hooks.store ?? null;
   if ("schedule" in hooks) testHooks.schedule = hooks.schedule ?? null;
   if ("nowMs" in hooks) testHooks.nowMs = hooks.nowMs ?? null;
+  if ("after" in hooks) testHooks.after = hooks.after ?? null;
 }
 
 export function resetFailedScanCaptureTestHooks(): void {
   testHooks.store = null;
   testHooks.schedule = null;
   testHooks.nowMs = null;
+  testHooks.after = null;
 }
 
 export function isFailedScanCaptureEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -162,10 +167,11 @@ function scheduleAfterResponse(task: () => Promise<void>): void {
     testHooks.schedule(run);
     return;
   }
+  const schedule = testHooks.after ?? after;
   try {
-    after(run);
-  } catch {
-    void run();
+    schedule(run);
+  } catch (err) {
+    logCaptureError(err, { skipped: "after_unavailable" });
   }
 }
 
@@ -187,6 +193,8 @@ export type FailedScanCaptureInput = {
 export function buildFailedScanCaptureRecord(input: FailedScanCaptureInput): FailedScanCaptureRecord | null {
   const scan_id = sanitizeCaptureScanId(input.scanId) ?? newId();
   if (overSizeCap(input.front, input.back)) return null;
+  const front = stripJpegMetadata(input.front);
+  const back = input.back ? stripJpegMetadata(input.back) : null;
   const created_at = input.createdAt ?? new Date(nowMs()).toISOString();
   return {
     scan_id,
@@ -195,11 +203,11 @@ export function buildFailedScanCaptureRecord(input: FailedScanCaptureInput): Fai
     app_version: input.appVersion,
     app_build: input.appBuild,
     created_at,
-    front: imageMetaFrom(input.front),
-    back: input.back ? imageMetaFrom(input.back) : null,
+    front: imageMetaFrom(front),
+    back: back ? imageMetaFrom(back) : null,
     image_source: "upload",
-    front_bytes: input.front,
-    back_bytes: input.back,
+    front_bytes: front,
+    back_bytes: back,
   };
 }
 
@@ -332,8 +340,12 @@ export async function deleteExpiredFailedScanCaptures(): Promise<{ deleted: stri
   const deleted: string[] = [];
   for (const row of rows) {
     if (!isFailedScanCaptureExpired(row.created_at, nowMs())) continue;
-    await store.delete(row.scan_id);
-    deleted.push(row.scan_id);
+    try {
+      await store.delete(row.scan_id);
+      deleted.push(row.scan_id);
+    } catch (err) {
+      logCaptureError(err, { scan_id: row.scan_id, skipped: "delete_failed" });
+    }
   }
   return { deleted };
 }

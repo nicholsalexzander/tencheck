@@ -17,9 +17,16 @@ export type FailedScanCaptureMeta = {
   created_at: string;
   front: FailedScanImageMeta;
   back: FailedScanImageMeta | null;
-  /** Multipart upload bytes as POST /api/scans received them (on-device 1800×2400 JPEG, not Gemini crops). */
+  /** Multipart upload bytes (on-device 1800×2400 JPEG, not Gemini crops), with JPEG EXIF/APPn metadata stripped. */
   image_source: "upload";
 };
+
+export class FailedScanCaptureExistsError extends Error {
+  constructor(scanId: string) {
+    super(`failed-scan capture already exists: ${scanId}`);
+    this.name = "FailedScanCaptureExistsError";
+  }
+}
 
 export type FailedScanCaptureRecord = FailedScanCaptureMeta & {
   front_bytes: Buffer;
@@ -115,6 +122,7 @@ export function createMemoryFailedScanStore(
 ): FailedScanStore {
   return {
     async put(record) {
+      if (records.has(record.scan_id)) throw new FailedScanCaptureExistsError(record.scan_id);
       records.set(record.scan_id, {
         ...stripCaptureMeta(record),
         front_bytes: Buffer.from(record.front_bytes),
@@ -191,7 +199,7 @@ export const FAILED_SCAN_BLOB_TTL_DAYS = 7;
 const PRIVATE_PUT = {
   access: "private" as const,
   addRandomSuffix: false,
-  allowOverwrite: true,
+  allowOverwrite: false,
   ttlDays: FAILED_SCAN_BLOB_TTL_DAYS,
   cacheControlMaxAge: 60,
 };

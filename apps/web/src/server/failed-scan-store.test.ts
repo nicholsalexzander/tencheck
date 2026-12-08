@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { tinyPng } from "./image-meta";
 import {
   FAILED_SCAN_BLOB_TTL_DAYS,
+  FailedScanCaptureExistsError,
   captureMetaJson,
   createMemoryFailedScanStore,
   createPrivateBlobFailedScanStore,
@@ -32,6 +33,9 @@ function mockBlobSdk(objects: Map<string, Buffer> = new Map()) {
   const puts: { pathname: string; options: Record<string, unknown>; url: string }[] = [];
   const sdk: PrivateBlobSdk = {
     async put(pathname, body, options) {
+      if (options.allowOverwrite === false && objects.has(pathname)) {
+        throw new Error(`blob already exists: ${pathname}`);
+      }
       const url = `https://storeid.private.blob.vercel-storage.com/${pathname}`;
       puts.push({ pathname, options: { ...options }, url });
       objects.set(pathname, Buffer.isBuffer(body) ? Buffer.from(body) : Buffer.from(String(body)));
@@ -71,6 +75,19 @@ describe("failed-scan memory store", () => {
     expect(listed[0]).not.toHaveProperty("front_bytes");
     expect(listed[0]?.image_source).toBe("upload");
   });
+
+  it("refuses a second put with the same scanId", async () => {
+    const store = createMemoryFailedScanStore();
+    const first = sampleRecord("scan-once");
+    await store.put(first);
+    const replacement = sampleRecord("scan-once");
+    replacement.reason_codes = ["replaced"];
+    replacement.front_bytes = tinyPng(16, 24, 10);
+    await expect(store.put(replacement)).rejects.toBeInstanceOf(FailedScanCaptureExistsError);
+    const hit = await store.get("scan-once");
+    expect(hit?.reason_codes).toEqual(["not_a_card"]);
+    expect(hit?.front_bytes.equals(first.front_bytes)).toBe(true);
+  });
 });
 
 describe("failed-scan private blob store", () => {
@@ -84,6 +101,7 @@ describe("failed-scan private blob store", () => {
       expect(put.options.access).toBe("private");
       expect(put.options.ttlDays).toBe(FAILED_SCAN_BLOB_TTL_DAYS);
       expect(put.options.addRandomSuffix).toBe(false);
+      expect(put.options.allowOverwrite).toBe(false);
     }
     const metaBuf = objects.get("failed-scans/scan-blob/meta.json")!;
     const meta = publicCaptureMeta(JSON.parse(metaBuf.toString("utf8")));
@@ -106,5 +124,23 @@ describe("failed-scan private blob store", () => {
     expect(json).not.toMatch(/user-should-not-store/);
     expect(json).not.toMatch(/https?:\/\//);
     expect(json).toMatch(/"not_a_card"/);
+  });
+
+  it("does not replace an existing capture when the same scanId is put again", async () => {
+    const { sdk, objects } = mockBlobSdk();
+    const store = createPrivateBlobFailedScanStore(sdk);
+    const first = sampleRecord("scan-once");
+    await store.put(first);
+    const replacement = sampleRecord("scan-once");
+    replacement.reason_codes = ["replaced"];
+    replacement.front_bytes = tinyPng(16, 24, 10);
+    await expect(store.put(replacement)).rejects.toThrow(/already exists/);
+    const hit = await store.get("scan-once");
+    expect(hit?.reason_codes).toEqual(["not_a_card"]);
+    expect(hit?.front_bytes.equals(first.front_bytes)).toBe(true);
+    const meta = JSON.parse(objects.get("failed-scans/scan-once/meta.json")!.toString("utf8")) as {
+      reason_codes: string[];
+    };
+    expect(meta.reason_codes).toEqual(["not_a_card"]);
   });
 });
