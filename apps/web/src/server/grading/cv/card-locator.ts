@@ -54,9 +54,21 @@ export const PAIR_SEP_MAX_FRAC = 0.92;
 export const QUAD_DEDUP_PX = 3;
 /** Other-face long-side prior: keep quads within this percent of the seeded long side. Needs sign-off: 8. */
 export const SIZE_PRIOR_PCT = 8;
+/**
+ * Fallback-only: reject a quad whose interior matches the photo-corner background by more than
+ * this percent of sampled pixels (table / 4x6 print margins). Needs sign-off: 3.
+ * Main path is unchanged. Cream-on-grey is skipped when corner and interior colours are too close.
+ */
+export const FALLBACK_TABLE_MAX_PCT = 3;
+/** Fallback Hough map long edge. Needs sign-off: 400. Main stays at 640. */
+export const FALLBACK_DET_LONG_PX = 400;
+/** Hard cap for fallback search + pair retry, milliseconds. Needs sign-off: 1500. */
+export const FALLBACK_BUDGET_MS = 1500;
+/** RGB L2 below which corner-background and quad-interior are treated as the same (no table vote). */
+const TABLE_BG_INTERIOR_MIN = 18;
 /** Testing override: 0/off/false skips the low-contrast fallback. Unset = on. */
 export const FAINT_FALLBACK_ENV = "TENCHECK_FAINT_FALLBACK";
-/** Testing override: 1/on/true enables (c) pair prefilters on the fallback search only. Unset = off. */
+/** Cache-key bisect only. Fallback search always uses (c) pair prefilters; main never does. */
 export const FAST_CANDIDATES_ENV = "TENCHECK_FAST_CANDIDATES";
 
 export function faintFallbackActive(env: Record<string, string | undefined> = process.env): boolean {
@@ -767,6 +779,79 @@ function convexWithRightishAngles(q: Quad): boolean {
   return true;
 }
 
+function rgbDist(a: [number, number, number], b: [number, number, number]): number {
+  const dr = a[0] - b[0], dg = a[1] - b[1], db = a[2] - b[2];
+  return Math.sqrt(dr * dr + dg * dg + db * db);
+}
+
+function meanRgbPatch(work: Raster, x0: number, y0: number, x1: number, y1: number): [number, number, number] {
+  let r = 0, g = 0, b = 0, n = 0;
+  const xa = Math.max(0, Math.min(work.width - 1, x0));
+  const xb = Math.max(0, Math.min(work.width - 1, x1));
+  const ya = Math.max(0, Math.min(work.height - 1, y0));
+  const yb = Math.max(0, Math.min(work.height - 1, y1));
+  for (let y = ya; y <= yb; y++) {
+    for (let x = xa; x <= xb; x++) {
+      const o = (y * work.width + x) * 4;
+      r += work.data[o]!;
+      g += work.data[o + 1]!;
+      b += work.data[o + 2]!;
+      n++;
+    }
+  }
+  const d = Math.max(1, n);
+  return [r / d, g / d, b / d];
+}
+
+/**
+ * Fallback-only: share of the quad whose colour is closer to the photo-corner background than to
+ * the quad interior. A 4x6 print-plus-table outline scores high; a cream card on grey scores ~0
+ * because interior and corners differ in chroma. Main path never calls this.
+ */
+export function fallbackTableShare(work: Raster, quad: Quad): number {
+  const patch = 8;
+  const corners: Array<[number, number]> = [
+    [2, 2],
+    [work.width - 2 - patch, 2],
+    [2, work.height - 2 - patch],
+    [work.width - 2 - patch, work.height - 2 - patch],
+  ];
+  let br = 0, bg = 0, bb = 0;
+  for (const [x, y] of corners) {
+    const c = meanRgbPatch(work, x, y, x + patch, y + patch);
+    br += c[0];
+    bg += c[1];
+    bb += c[2];
+  }
+  const bgRgb: [number, number, number] = [br / 4, bg / 4, bb / 4];
+  const inner = scaleQuad(quad, 0.5);
+  const xs = inner.map((p) => p.x), ys = inner.map((p) => p.y);
+  const interior = meanRgbPatch(
+    work,
+    Math.round(Math.min(...xs)),
+    Math.round(Math.min(...ys)),
+    Math.round(Math.max(...xs)),
+    Math.round(Math.max(...ys)),
+  );
+  if (rgbDist(bgRgb, interior) < TABLE_BG_INTERIOR_MIN) return 0;
+  const qxs = quad.map((p) => p.x), qys = quad.map((p) => p.y);
+  const x0 = Math.max(0, Math.floor(Math.min(...qxs)));
+  const x1 = Math.min(work.width - 1, Math.ceil(Math.max(...qxs)));
+  const y0 = Math.max(0, Math.floor(Math.min(...qys)));
+  const y1 = Math.min(work.height - 1, Math.ceil(Math.max(...qys)));
+  let table = 0, n = 0;
+  for (let y = y0; y <= y1; y += 2) {
+    for (let x = x0; x <= x1; x += 2) {
+      if (!pointInQuad({ x, y }, quad)) continue;
+      const o = (y * work.width + x) * 4;
+      const px: [number, number, number] = [work.data[o]!, work.data[o + 1]!, work.data[o + 2]!];
+      n++;
+      if (rgbDist(px, bgRgb) + 4 < rgbDist(px, interior)) table++;
+    }
+  }
+  return n ? table / n : 0;
+}
+
 function pointInQuad(p: Pt, q: Quad): boolean {
   let sign = 0;
   for (let i = 0; i < 4; i++) {
@@ -1231,7 +1316,8 @@ export type OutlineCheck = { ok: boolean; support: SideSupport };
 
 /** Detection-scale edge map for a working raster, reused by validate + locate. */
 export function detectionEdges(work: Raster, mode: EdgeMode = "main"): { em: EdgeMap; s: number; mode: EdgeMode } {
-  const { r, s } = downscale(work, DET_LONG_PX);
+  const long = mode === "lowContrast" ? FALLBACK_DET_LONG_PX : DET_LONG_PX;
+  const { r, s } = downscale(work, long);
   return { em: edgeMap(r, mode), s, mode };
 }
 
@@ -1255,7 +1341,8 @@ function cachedCandidates(em: EdgeMap, peaks = HOUGH_PEAKS_PER_BUCKET, fast = fa
 
 function listFor(det: { em: EdgeMap; mode?: EdgeMode }): Candidate[] {
   const mode = det.mode ?? "main";
-  return cachedCandidates(det.em, HOUGH_PEAKS_PER_BUCKET, mode === "lowContrast" && fastCandidatesActive());
+  // (c) pair prefilters on the fallback map only. Faces main already locates never reach this search.
+  return cachedCandidates(det.em, HOUGH_PEAKS_PER_BUCKET, mode === "lowContrast");
 }
 
 export type SleeveBandParams = {

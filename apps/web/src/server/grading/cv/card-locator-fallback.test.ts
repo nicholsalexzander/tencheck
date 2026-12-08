@@ -15,10 +15,13 @@ import {
 import {
   cardBackInnerBorder,
   cardInOpaqueSleeve,
+  cardInToploader,
+  cardOn4x6Print,
   cardOnCardboard,
   cardOnDark,
   faintCardOnGrey,
   screenshotCropCard,
+  screenshotCropJpeg,
 } from "./card-locator.test.helpers";
 import { SLEEVE_BAND_ENV, inspectCacheKey, inspectCardImage } from "./card-vision";
 import { decodeImage, encodeJpeg } from "./image";
@@ -94,6 +97,43 @@ describe("screenshot crop", () => {
   it("a tight crop of a card on a screen still fails the screenshot precheck", () => {
     const result = inspectCardImage(screenshotCropCard(), "front");
     expect(reasonOf(result.precheck)).toBe("precheck_screen");
+  });
+
+  it("a screenshot crop at JPEG q72 does not get a confident fallback quad", () => {
+    const result = inspectCardImage(screenshotCropJpeg(72), "front");
+    if (result.diagnostics?.used_fallback) {
+      expect(result.precheck?.card_like.outline_confident).toBe(false);
+    }
+    expect(result.precheck?.card_like.outline_confident).toBe(false);
+    expect(["precheck_screen", "precheck_not_card_like", "precheck_card_not_found"]).toContain(
+      reasonOf(result.precheck),
+    );
+  });
+});
+
+describe("fallback must not lock onto lookalikes", () => {
+  it("a card on a 4x6 print over a table does not get a confident fallback quad", () => {
+    const { png, gt, print } = cardOn4x6Print();
+    const result = inspectCardImage(png, "front");
+    if (result.diagnostics?.used_fallback) {
+      expect(result.precheck?.card_like.outline_confident).toBe(false);
+    }
+    if (result.ok && result.precheck.card_like.outline_confident) {
+      expect(quadIoU(result.quad.points as unknown as Quad, gt)).toBeGreaterThan(0.85);
+      expect(quadIoU(result.quad.points as unknown as Quad, print)).toBeLessThan(0.75);
+    }
+  });
+
+  it("a card in a toploader does not get a confident fallback quad", () => {
+    const { png, gt, holder } = cardInToploader();
+    const result = inspectCardImage(png, "front");
+    if (result.diagnostics?.used_fallback) {
+      expect(result.precheck?.card_like.outline_confident).toBe(false);
+    }
+    if (result.ok && result.precheck.card_like.outline_confident) {
+      expect(quadIoU(result.quad.points as unknown as Quad, gt)).toBeGreaterThan(0.85);
+      expect(quadIoU(result.quad.points as unknown as Quad, holder)).toBeLessThan(0.9);
+    }
   });
 });
 

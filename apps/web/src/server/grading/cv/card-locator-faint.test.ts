@@ -6,6 +6,9 @@ import { GRADE_RULES, cvPrechecks, firstFailingReason } from "@tencheck/shared";
 import {
   EDGE_ABS_FLOOR,
   EDGE_HYSTERESIS,
+  FALLBACK_BUDGET_MS,
+  FALLBACK_DET_LONG_PX,
+  FALLBACK_TABLE_MAX_PCT,
   MEAN_SUPPORT_MIN,
   PAIR_SEP_MAX_FRAC,
   PERCENTILE_BINS,
@@ -51,6 +54,9 @@ describe("detection gates (unchanged)", () => {
     expect(PAIR_SEP_MAX_FRAC).toBe(0.92);
     expect(QUAD_DEDUP_PX).toBe(3);
     expect(PERCENTILE_BINS).toBe(2048);
+    expect(FALLBACK_TABLE_MAX_PCT).toBe(3);
+    expect(FALLBACK_DET_LONG_PX).toBe(400);
+    expect(FALLBACK_BUDGET_MS).toBe(1500);
     expect(matchesLongSidePrior(1623, 1623)).toBe(true);
     expect(matchesLongSidePrior(1623 * 1.08, 1623)).toBe(true);
     expect(matchesLongSidePrior(1623 * 1.081, 1623)).toBe(false);

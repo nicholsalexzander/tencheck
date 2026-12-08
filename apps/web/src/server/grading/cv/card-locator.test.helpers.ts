@@ -1,5 +1,5 @@
 import { type Quad } from "./card-locator";
-import { decodeImage, encodePng, type Raster } from "./image";
+import { decodeImage, encodeJpeg, encodePng, type Raster } from "./image";
 import { syntheticCardPng } from "./synthetic";
 
 export const W = 1600;
@@ -183,6 +183,65 @@ export function cardInOpaqueSleeve(): { png: Buffer; gt: Quad; sleeve: Quad } {
 /** Tight crop of a card photographed off a screen (RGB subpixel triad). */
 export function screenshotCropCard(): Buffer {
   return placeCard(darkRaster(), 640, { variant: "reject_screen" }).png;
+}
+
+/**
+ * A 4x6 photo-paper print (aspect ~6.7% off 63.5x88.9) on cardboard, with a smaller card
+ * centred on the print. Fallback must not lock onto the print-plus-table rectangle.
+ */
+export function cardOn4x6Print(): { png: Buffer; gt: Quad; print: Quad } {
+  const bg = cardboardRaster();
+  const cardH = 480;
+  const printH = Math.round(cardH * 1.5);
+  const printW = Math.round(printH * (4 / 6));
+  const px = Math.round((bg.width - printW) / 2);
+  const py = Math.round((bg.height - printH) / 2);
+  fillRect(bg, px, py, px + printW, py + printH, [248, 244, 236]);
+  const placed = placeCard(bg, cardH);
+  return { png: placed.png, gt: placed.gt, print: cardQuad(px, py, printW, printH) };
+}
+
+/**
+ * Card in a 1.12× opaque toploader on cardboard. Main often misses (luma); fallback must not
+ * return a confident toploader outline.
+ */
+export function cardInToploader(): { png: Buffer; gt: Quad; holder: Quad } {
+  const bg = cardboardRaster();
+  const cardH = 640;
+  const cardW = Math.round((cardH * 63.5) / 88.9);
+  const scale = 1.12;
+  const hw = Math.round(cardW * scale);
+  const hh = Math.round(cardH * scale);
+  const hx = Math.round((bg.width - hw) / 2);
+  const hy = Math.round((bg.height - hh) / 2);
+  fillRect(bg, hx, hy, hx + hw, hy + hh, [232, 236, 240]);
+  const placed = placeCard(bg, cardH);
+  return { png: placed.png, gt: placed.gt, holder: cardQuad(hx, hy, hw, hh) };
+}
+
+/**
+ * A 2.5×3.5 crop of a card photographed off a screen, JPEG-encoded. The photo is the screenshot
+ * filling the frame (GL gate_rescue_screenshot_crop_2p5x3p5). Fallback must not promote it.
+ */
+export function screenshotCropJpeg(quality = 72): Buffer {
+  const placed = placeCard(darkRaster(), 640, { variant: "reject_screen" });
+  const img = decodeImage(placed.png);
+  const x0 = Math.round(placed.gt[0].x);
+  const y0 = Math.round(placed.gt[0].y);
+  const w = Math.round(placed.gt[2].x) - x0;
+  const h = Math.round(placed.gt[2].y) - y0;
+  const data = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const s = ((y0 + y) * img.width + (x0 + x)) * 4;
+      const d = (y * w + x) * 4;
+      data[d] = img.data[s]!;
+      data[d + 1] = img.data[s + 1]!;
+      data[d + 2] = img.data[s + 2]!;
+      data[d + 3] = 255;
+    }
+  }
+  return encodeJpeg({ width: w, height: h, data }, quality);
 }
 
 /**

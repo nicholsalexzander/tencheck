@@ -17,6 +17,8 @@ import {
   cvPrechecks,
   CARD_LIKE_FRAME_TOUCH_PCT,
   firstFailingReason,
+  holderPlasticFails,
+  screenMoireFails,
   frameMarginPctFromQuad,
   glareOpeningRuleMm,
   ratioFromLargerPercent,
@@ -30,6 +32,7 @@ import {
 } from "@tencheck/shared";
 import { decodeImage, encodePng, lumaAt, toGray, type Raster } from "./image";
 import { failClosedPrecheck, measureFindingsPrecheck } from "./prechecks";
+import { measureHolderPlastic, measureScreenMoire, rgbFromRaster } from "./precheck-reference";
 import {
   recordFaceCvTimings,
   type FaceCvTimingsMs,
@@ -41,6 +44,9 @@ import {
   detectionEdges,
   enclosedVetoFloorActive,
   faintFallbackActive,
+  fallbackTableShare,
+  FALLBACK_BUDGET_MS,
+  FALLBACK_TABLE_MAX_PCT,
   fastCandidatesActive,
   locateCard,
   quadArea,
@@ -88,6 +94,8 @@ export type VisionDiagnostics = {
   edge_support_min: number | null;
   quad_fit_residual_px?: number | null;
   outline_fit_residual_px?: OutlineFitResidualSides | null;
+  /** True when the low-contrast path produced this outline (even if a veto later un-confidenced it). */
+  used_fallback?: boolean;
 };
 
 export type CardVisionRetake = {
@@ -1340,6 +1348,15 @@ const inspectCache = new Map<string, CardVisionResult>();
 export type InspectOptions = {
   /** Other face's confident outline long side, in working-raster pixels (≤ WORK_LONG_PX). */
   expectedLongSidePx?: number;
+  /**
+   * Pair first pass is main-only. Fallback runs on the retry when the other face is confident,
+   * or on a single-face pair call. Default true (single-face inspect).
+   */
+  allowFallback?: boolean;
+  /** Pair retry: main already ran and failed; skip a second identical main Hough. */
+  skipMainLocate?: boolean;
+  /** Cap outline work from tOutline (pair retry). Fallback-only search uses FALLBACK_BUDGET_MS when unset. */
+  timeBudgetMs?: number;
 };
 
 export function inspectCacheKey(
@@ -1348,12 +1365,16 @@ export function inspectCacheKey(
   env: Record<string, string | undefined> = process.env,
   rules: GradeRulesFile = GRADE_RULES,
   expectedLongSidePx?: number,
+  allowFallback = true,
+  skipMainLocate = false,
 ): string {
-  // The glare-peak, sleeve-band, enclosing-veto, faint-fallback, fast-candidates flags, and size prior change the result.
+  // The glare-peak, sleeve-band, enclosing-veto, faint-fallback, fast-candidates flags, size prior,
+  // and pair-pass fallback switch change the result.
   const prior = expectedLongSidePx != null && expectedLongSidePx > 0 ? `sp${Math.round(expectedLongSidePx)}` : "-";
-  const faint = faintFallbackActive(env) ? "ff" : "-";
+  const faint = faintFallbackActive(env) && allowFallback ? "ff" : "-";
   const fast = fastCandidatesActive(env) ? "fc" : "-";
-  return `${face}:${glareOpeningRadiusMm(env, rules) ?? "-"}:${sleeveBandActive(env, rules) ? "sb" : "-"}:${enclosedVetoFloorActive(env, rules) ? "evf" : "-"}:${faint}:${fast}:${prior}:${createHash("sha256").update(buf).digest("hex")}`;
+  const skip = skipMainLocate ? "sm" : "-";
+  return `${face}:${glareOpeningRadiusMm(env, rules) ?? "-"}:${sleeveBandActive(env, rules) ? "sb" : "-"}:${enclosedVetoFloorActive(env, rules) ? "evf" : "-"}:${faint}:${fast}:${prior}:${skip}:${createHash("sha256").update(buf).digest("hex")}`;
 }
 
 export function inspectCardImage(
@@ -1361,7 +1382,15 @@ export function inspectCardImage(
   face: "front" | "back" = "front",
   opts?: InspectOptions,
 ): CardVisionResult {
-  const key = inspectCacheKey(buf, face, process.env, GRADE_RULES, opts?.expectedLongSidePx);
+  const key = inspectCacheKey(
+    buf,
+    face,
+    process.env,
+    GRADE_RULES,
+    opts?.expectedLongSidePx,
+    opts?.allowFallback !== false,
+    opts?.skipMainLocate === true,
+  );
   const hit = inspectCache.get(key);
   if (hit) return hit;
   const result = inspectCardImageUncached(buf, face, opts);
@@ -1400,25 +1429,32 @@ export function inspectCardPair(
   backBuf: Buffer | null,
 ): { front: CardVisionResult; back: CardVisionResult | null; inspectFrontMs: number; inspectBackMs: number | null } {
   const tFront = Date.now();
-  let front = inspectCardImageSafe(frontBuf, "front");
+  let front = inspectCardImageSafe(frontBuf, "front", { allowFallback: false });
   let inspectFrontMs = Date.now() - tFront;
   let back: CardVisionResult | null = null;
   let inspectBackMs: number | null = null;
   if (backBuf) {
     const tBack = Date.now();
-    back = inspectCardImageSafe(backBuf, "back");
+    back = inspectCardImageSafe(backBuf, "back", { allowFallback: false });
     inspectBackMs = Date.now() - tBack;
   }
   const frontLong = confidentWorkLongSidePx(front);
   const backLong = back ? confidentWorkLongSidePx(back) : undefined;
+  // Pair retry (b) only when the other face is already confident. Fallback is part of that retry
+  // and shares FALLBACK_BUDGET_MS with the seeded main locate. Two failing faces stay main-only.
+  const retryOpts = { timeBudgetMs: FALLBACK_BUDGET_MS };
   if (frontLong == null && backLong != null) {
     const t = Date.now();
-    front = inspectCardImageSafe(frontBuf, "front", { expectedLongSidePx: backLong });
+    front = inspectCardImageSafe(frontBuf, "front", { ...retryOpts, expectedLongSidePx: backLong });
     inspectFrontMs += Date.now() - t;
   } else if (back && backBuf && backLong == null && frontLong != null) {
     const t = Date.now();
-    back = inspectCardImageSafe(backBuf, "back", { expectedLongSidePx: frontLong });
+    back = inspectCardImageSafe(backBuf, "back", { ...retryOpts, expectedLongSidePx: frontLong });
     inspectBackMs = (inspectBackMs ?? 0) + (Date.now() - t);
+  } else if (!backBuf && frontLong == null) {
+    const t = Date.now();
+    front = inspectCardImageSafe(frontBuf, "front", { ...retryOpts, skipMainLocate: true });
+    inspectFrontMs += Date.now() - t;
   }
   return { front, back, inspectFrontMs, inspectBackMs };
 }
@@ -1439,6 +1475,25 @@ function toSourceQuad(q: [Point, Point, Point, Point], toSource: number): [Point
   }) as [Point, Point, Point, Point];
 }
 
+function fallbackPrecheckVeto(
+  raster: Raster,
+  chosen: { outline: OutlineFit; source: QuadSource } | null,
+  frameLike: boolean,
+): boolean {
+  const checks = cvPrechecks();
+  const photo = rgbFromRaster(raster);
+  const screenCheck = checks.checks.find((c) => c.id === "screen_moire");
+  if (screenCheck && screenMoireFails(measureScreenMoire(photo), screenCheck)) return true;
+  if (!chosen || frameLike) return false;
+  const holderCheck = checks.checks.find((c) => c.id === "holder_plastic");
+  if (holderCheck) {
+    const quad = chosen.outline.fittedQuad.map((p) => [p.x, p.y] as [number, number]);
+    if (holderPlasticFails(measureHolderPlastic(photo, quad), holderCheck)) return true;
+  }
+  if (aspectErrorPct(chosen.outline.width, chosen.outline.height) > cardLikeAspectCap()) return true;
+  return false;
+}
+
 /**
  * Locator result that may be trusted for scoring, or null.
  * - tight: a quad within LOCATED_ASPECT_MAX_PCT whose sides stop at its corners (not a window cut
@@ -1450,7 +1505,15 @@ function locateConfident(
   raster: Raster,
   det: ReturnType<typeof detectionEdges>,
   legacy: { outline: OutlineFit; source: QuadSource } | null,
-  ctx: { frameLike: boolean; legacyCardShaped: boolean; cap: number; expectedLongSidePx?: number; innerBorderLock?: boolean },
+  ctx: {
+    frameLike: boolean;
+    legacyCardShaped: boolean;
+    cap: number;
+    expectedLongSidePx?: number;
+    innerBorderLock?: boolean;
+    /** Fallback: never the 20% card_like-cap agree path (4x6 prints, off-aspect bands). */
+    tightOnly?: boolean;
+  },
 ): ReturnType<typeof locateCard> {
   const imgArea = raster.width * raster.height;
   const prior = { expectedLongSidePx: ctx.expectedLongSidePx, innerBorderLock: ctx.innerBorderLock };
@@ -1462,7 +1525,7 @@ function locateConfident(
   ) {
     return tight;
   }
-  if (!legacy || ctx.frameLike || !ctx.legacyCardShaped) return null;
+  if (ctx.tightOnly || !legacy || ctx.frameLike || !ctx.legacyCardShaped) return null;
   const wide = locateCard(raster, det, prior);
   if (!wide || aspectErrorPct(wide.width, wide.height) > ctx.cap) return null;
   return quadIoU(wide.quad, legacy.outline.fittedQuad) >= LOCATED_AGREE_IOU ? wide : null;
@@ -1545,9 +1608,10 @@ function inspectCardImageUncached(buf: Buffer, face: "front" | "back", opts?: In
     frameLike = false;
     edgeSupportMin = located.support.min;
   };
-  // Main path first, identical to 505ee487 when there is no size prior. A seeded retry
-  // reuses detMain's cached Hough and only the size-prior filter is new (pair retry (b)).
-  if (!confident) {
+  // Main path first, identical to 505ee487 when there is no size prior. A pair retry
+  // that already ran main skips this Hough (`skipMainLocate`).
+  const budgetDeadline = tOutline + (opts?.timeBudgetMs ?? Number.POSITIVE_INFINITY);
+  if (!confident && !opts?.skipMainLocate && Date.now() < budgetDeadline) {
     const located = locateConfident(raster, detMain, chosen, {
       frameLike,
       legacyCardShaped,
@@ -1556,20 +1620,31 @@ function inspectCardImageUncached(buf: Buffer, face: "front" | "back", opts?: In
     });
     if (located) applyLocated(located);
   }
-  // Low-contrast edges (and their inner-border lock) only when main found no confident quad.
-  if (!confident && faintFallbackActive()) {
-    const detLow = detectionEdges(raster, "lowContrast");
-    const located = locateConfident(raster, detLow, chosen, {
-      frameLike,
-      legacyCardShaped,
-      cap,
-      expectedLongSidePx: expectedWork,
-      innerBorderLock: true,
-    });
-    if (located) {
-      applyLocated(located);
-      detUsed = detLow;
-      usedFallback = true;
+  // Low-contrast edges only when main found no confident quad, the pair pass allows it,
+  // a precheck has not already vetoed the face, and the 1.5 s budget remains.
+  const allowFallback = opts?.allowFallback !== false;
+  if (!confident && allowFallback && faintFallbackActive() && !fallbackPrecheckVeto(raster, chosen, frameLike)) {
+    const tFb = Date.now();
+    const leftover = Math.min(FALLBACK_BUDGET_MS, budgetDeadline - tFb);
+    if (leftover > 0) {
+      const detLow = detectionEdges(raster, "lowContrast");
+      const located = locateConfident(raster, detLow, chosen, {
+        frameLike,
+        legacyCardShaped,
+        cap,
+        expectedLongSidePx: expectedWork,
+        innerBorderLock: true,
+        tightOnly: true,
+      });
+      if (
+        located &&
+        Date.now() - tFb <= leftover &&
+        fallbackTableShare(raster, located.quad) * 100 <= FALLBACK_TABLE_MAX_PCT
+      ) {
+        applyLocated(located);
+        detUsed = detLow;
+        usedFallback = true;
+      }
     }
   }
   // Sleeve-band rule (on by default): a trusted outline with a uniform light band to a clean
@@ -1604,6 +1679,7 @@ function inspectCardImageUncached(buf: Buffer, face: "front" | "back", opts?: In
         edge_support_min: null,
         quad_fit_residual_px: 99,
         outline_fit_residual_px: { top: 99, right: 99, bottom: 99, left: 99 },
+        used_fallback: false,
       },
     };
   }
@@ -1676,6 +1752,14 @@ function inspectCardImageUncached(buf: Buffer, face: "front" | "back", opts?: In
   precheck.card_like.outline_confident = confident;
   precheck.card_like.frame_margin_pct = frameMarginPct;
   if (sleeveBand) precheck.card_like.sleeve_band = true;
+  if (usedFallback && confident) {
+    const probe = { ...precheck, card_like: { ...precheck.card_like, outline_confident: true } };
+    const reason = firstFailingReason(probe, { cv_prechecks: cvPrechecks() });
+    if (reason === "precheck_screen" || reason === "precheck_holder" || reason === "precheck_not_card_like") {
+      confident = false;
+      precheck.card_like.outline_confident = false;
+    }
+  }
   const diagnostics = {
     image_w: source.width,
     image_h: source.height,
@@ -1683,6 +1767,7 @@ function inspectCardImageUncached(buf: Buffer, face: "front" | "back", opts?: In
     edge_support_min: edgeSupportMin == null ? null : Math.round(edgeSupportMin * 100) / 100,
     quad_fit_residual_px: residual,
     outline_fit_residual_px: sideResidualRecord(outline.residualPxBySide),
+    used_fallback: usedFallback,
   };
   if (!confident) {
     // Never measure or grade from an outline that image edges do not confirm (this includes
