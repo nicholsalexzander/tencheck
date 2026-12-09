@@ -39,6 +39,12 @@ export type SyntheticCardOpts = {
   /** Trapezoid taper: top width = cardW * (1 - keystonePct/100). */
   keystonePct?: number;
   /**
+   * Extra hash grain on the cream/stock border, ±this many luma. Default 4. Cloth-scene
+   * cards use a higher value so a printed border does not look like the sleeve-band rule's
+   * uniform light ring (that rule is on by default in production).
+   */
+  borderDither?: number;
+  /**
    * Surface / identity fixture. Defaults to the existing sports-card print.
    * Reject variants are true-rejects for CV pre-checks; must-not-reject names
    * match `cv_prechecks.must_not_reject`.
@@ -344,15 +350,18 @@ export function syntheticCardPng(opts: SyntheticCardOpts = {}): Buffer {
         const [r, g, b] = printColor(variant, lx, ly, print);
         setPx(data, width, x, y, r, g, b);
       } else {
-        const grain = (hash32(Math.floor(lx), Math.floor(ly), 13) % 9) - 4;
+        const amp = opts.borderDither ?? 4;
+        const span = 2 * amp + 1;
+        const grain = (hash32(Math.floor(lx), Math.floor(ly), 13) % span) - amp;
+        const hatch = amp > 4 && (Math.floor(lx) + Math.floor(ly)) % 3 === 0 ? 10 : 0;
         setPx(
           data,
           width,
           x,
           y,
-          Math.min(255, Math.max(0, cream[0] + grain)),
-          Math.min(255, Math.max(0, cream[1] + grain)),
-          Math.min(255, Math.max(0, cream[2] + grain)),
+          Math.min(255, Math.max(0, cream[0] + grain - hatch)),
+          Math.min(255, Math.max(0, cream[1] + grain - hatch)),
+          Math.min(255, Math.max(0, cream[2] + grain - hatch)),
         );
       }
     }

@@ -330,6 +330,12 @@ HOLDER_BAND_PRINT_ENERGY_MAX = 12.0
 HOLDER_BAND_COLORFULNESS_MAX = 15.0
 HOLDER_BAND_EDGE_TRIM_FRAC = 0.15
 HOLDER_PEAK_GRAD_MIN = 4.0
+# Ignore an outward contour whose edge runs to the photo frame (cloth/table, not a holder).
+HOLDER_FRAME_WALK_FRAC = 0.3
+HOLDER_FRAME_EDGE_FRAC = 0.5
+HOLDER_FRAME_STEP_PX = 2.0
+HOLDER_FRAME_END_RUN = 3
+HOLDER_FRAME_CORNER_PX = 16.0
 
 DEFAULT_HOLDER_PARAMS = {
     "inner_peak_abs_frac": HOLDER_INNER_PEAK_ABS_FRAC,
@@ -533,6 +539,96 @@ def _band_is_clear_plastic(rgb: np.ndarray, a, b, nx, ny, outer_t: float, params
     return energy <= params["band_print_energy_max"] and chroma <= params["band_colorfulness_max"]
 
 
+def _sample_hits_frame(x: float, y: float, h: int, w: int) -> bool:
+    return x < 1 or y < 1 or x >= w - 1 or y >= h - 1
+
+
+def _along_edge(gray: np.ndarray, x: float, y: float, nx: float, ny: float, peak_grad_min: float) -> bool:
+    inner = _bilinear(gray, x - nx * 2, y - ny * 2)
+    outer = _bilinear(gray, x + nx * 2, y + ny * 2)
+    return abs(float(inner) - float(outer)) >= peak_grad_min
+
+
+def _perp_holder_corner(
+    gray: np.ndarray,
+    x: float,
+    y: float,
+    nx: float,
+    ny: float,
+    dx: float,
+    dy: float,
+    peak_grad_min: float,
+) -> bool:
+    """True when a perpendicular holder wall is present inward from a frame-hit."""
+    h, w = gray.shape
+    hits = 0
+    n = 0
+    s = HOLDER_FRAME_STEP_PX
+    while s <= HOLDER_FRAME_CORNER_PX:
+        px, py = x - nx * s, y - ny * s
+        if _sample_hits_frame(px, py, h, w):
+            break
+        n += 1
+        a = _bilinear(gray, px - dx * 2, py - dy * 2)
+        b = _bilinear(gray, px + dx * 2, py + dy * 2)
+        if abs(float(a) - float(b)) >= peak_grad_min:
+            hits += 1
+        s += HOLDER_FRAME_STEP_PX
+    return n >= 3 and (hits / n) >= HOLDER_FRAME_EDGE_FRAC
+
+
+def _outer_line_runs_to_frame(
+    gray: np.ndarray,
+    a: tuple[float, float],
+    b: tuple[float, float],
+    nx: float,
+    ny: float,
+    outer_t: float,
+    peak_grad_min: float,
+) -> bool:
+    """True when the outward contour continues to the photo frame (a background boundary).
+
+    A holder rim that turns (a corner) before or at the frame still counts. A cloth/mat
+    line that meets the frame with no perpendicular rim is ignored.
+    """
+    h, w = gray.shape
+    a2 = (a[0] + nx * outer_t, a[1] + ny * outer_t)
+    b2 = (b[0] + nx * outer_t, b[1] + ny * outer_t)
+    length = _side_length(a2, b2)
+    if length < 8:
+        return False
+    dx = (b2[0] - a2[0]) / length
+    dy = (b2[1] - a2[1]) / length
+    max_t = max(16.0, HOLDER_FRAME_WALK_FRAC * length)
+    for direction in (1.0, -1.0):
+        sx, sy = (b2[0], b2[1]) if direction > 0 else (a2[0], a2[1])
+        vx, vy = direction * dx, direction * dy
+        edge_hits = 0
+        steps = 0
+        miss_run = 0
+        t = HOLDER_FRAME_STEP_PX
+        while t <= max_t:
+            x = sx + vx * t
+            y = sy + vy * t
+            if _sample_hits_frame(x, y, h, w):
+                if steps < 3 or (edge_hits / steps) < HOLDER_FRAME_EDGE_FRAC:
+                    return False
+                prev_x, prev_y = sx + vx * (t - HOLDER_FRAME_STEP_PX), sy + vy * (t - HOLDER_FRAME_STEP_PX)
+                if _perp_holder_corner(gray, prev_x, prev_y, nx, ny, vx, vy, peak_grad_min):
+                    return False
+                return miss_run < HOLDER_FRAME_END_RUN
+            steps += 1
+            if _along_edge(gray, x, y, nx, ny, peak_grad_min):
+                edge_hits += 1
+                miss_run = 0
+            else:
+                miss_run += 1
+                if miss_run >= HOLDER_FRAME_END_RUN:
+                    return False
+            t += HOLDER_FRAME_STEP_PX
+    return False
+
+
 def _sides_uniform_enough(gaps: list[float], min_sides: int, std_max: float) -> bool:
     """3 of 4 sides, dropping the largest gap if 4 qualify (slab-label side may be wider)."""
     if len(gaps) < min_sides:
@@ -607,12 +703,15 @@ def _double_outline_and_outer(
         enough = len(hits) >= HOLDER_MIN_SAMPLE_FRAC * n_samples
         if enough and float(np.std(hits)) <= gap_std_max:
             med_gap = float(np.median(hits))
-            if _band_is_clear_plastic(rgb, a, b, nx, ny, med_gap, params):
+            if (not _outer_line_runs_to_frame(gray, a, b, nx, ny, med_gap, params.get("peak_grad_min", HOLDER_PEAK_GRAD_MIN))
+                    and _band_is_clear_plastic(rgb, a, b, nx, ny, med_gap, params)):
                 side_double_gaps.append(med_gap)
         enough_outer = len(outer_pts) >= HOLDER_MIN_SAMPLE_FRAC * n_samples
         if enough_outer and float(np.std(outer_pts)) <= HOLDER_OUTER_OFFSET_STD_PX:
             med_outer = float(np.median(outer_pts))
-            if med_outer >= gap_min and _band_is_clear_plastic(rgb, a, b, nx, ny, med_outer, params):
+            if (med_outer >= gap_min
+                    and not _outer_line_runs_to_frame(gray, a, b, nx, ny, med_outer, params.get("peak_grad_min", HOLDER_PEAK_GRAD_MIN))
+                    and _band_is_clear_plastic(rgb, a, b, nx, ny, med_outer, params)):
                 side_rigid_gaps.append(med_outer)
     double_outline = _sides_uniform_enough(side_double_gaps, min_sides, gap_std_max)
     rigid_outer_edge = _sides_uniform_enough(side_rigid_gaps, min_sides, gap_std_max)
@@ -682,14 +781,21 @@ def _slab_label(gray: np.ndarray, quad: list[tuple[float, float]], min_side: flo
         t0, t1 = 0.02 * min_side, 0.28 * min_side
         n_out = max(4, int(round(t1 - t0)))
         vals = []
+        hit_frame = False
         for p in range(n_along):
+            if hit_frame:
+                break
             t = (p + 0.5) / n_along
             x = a[0] + (b[0] - a[0]) * t
             y = a[1] + (b[1] - a[1]) * t
             for q in range(n_out):
                 u = t0 + (q + 0.5) / n_out * (t1 - t0)
-                vals.append(_bilinear(gray, x + nx * u, y + ny * u))
-        if not vals:
+                xs, ys = x + nx * u, y + ny * u
+                if _sample_hits_frame(xs, ys, h, w):
+                    hit_frame = True
+                    break
+                vals.append(_bilinear(gray, xs, ys))
+        if not vals or hit_frame:
             continue
         arr = np.asarray(vals, dtype=np.float64)
         pale = arr >= (card_med + 20.0)

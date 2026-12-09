@@ -105,6 +105,18 @@ def printed_inner_border_frame() -> tuple[np.ndarray, list]:
     return rgb, quad
 
 
+def card_on_cloth_over_table() -> tuple[np.ndarray, list]:
+    """Bare card on a dark cloth that touches the top of the frame, pink table at the sides."""
+    W, H = 600, 800
+    img = Image.new("RGB", (W, H), (214, 72, 118))
+    d = ImageDraw.Draw(img)
+    d.rectangle([12, 0, W - 12, H - 40], fill=(16, 14, 18))
+    ix0, iy0, ix1, iy1 = 70, 50, 530, 690
+    d.rectangle([ix0, iy0, ix1, iy1], fill=(236, 228, 210), outline=(20, 20, 20), width=8)
+    d.rectangle([ix0 + 28, iy0 + 28, ix1 - 28, iy1 - 28], fill=(30, 50, 120))
+    return rgb_of(img), [(ix0, iy0), (ix1, iy0), (ix1, iy1), (ix0, iy1)]
+
+
 def card_with_edge_glare() -> tuple[np.ndarray, list]:
     """Loose card (printed inner border) plus long white glare along two edges.
 
@@ -168,6 +180,15 @@ class PrecheckReference(unittest.TestCase):
 
     def test_real_card_plus_edge_glare_stays_under_holder_threshold(self):
         rgb, quad = card_with_edge_glare()
+        m = pr.measure_holder_plastic(rgb, quad)
+        self.assertFalse(m["double_outline"], m)
+        self.assertFalse(m["rigid_outer_edge"], m)
+        self.assertFalse(m["slab_label"], m)
+        self.assertFalse(pr.holder_plastic_fails(m, RULES), m)
+
+    def test_bare_card_on_cloth_over_table_is_not_a_holder(self):
+        """Frame-touching cloth/table lines must not count as a slab/toploader (scan 14f3f129)."""
+        rgb, quad = card_on_cloth_over_table()
         m = pr.measure_holder_plastic(rgb, quad)
         self.assertFalse(m["double_outline"], m)
         self.assertFalse(m["rigid_outer_edge"], m)

@@ -12,7 +12,11 @@
  * does not have edges on all four sides is never returned: the caller retakes
  * the photo instead of measuring a wrong outline.
  */
-import { enclosedVetoFloorEnabled, GRADE_RULES, type GradeRulesFile } from "@tencheck/shared";
+import {
+  enclosedVetoFloorEnabled,
+  GRADE_RULES,
+  type GradeRulesFile,
+} from "@tencheck/shared";
 import type { Raster } from "./image";
 
 export type Pt = { x: number; y: number };
@@ -113,6 +117,15 @@ export function enclosedVetoFloorActive(
 const ENCLOSING_MIN_INNER_ASPECT_PCT = 1.5;
 /** The inner box may poke out of the enclosing quad by a few percent (they share a side). */
 const ENCLOSING_CONTAIN_SCALE = 0.96;
+/**
+ * A real enclosing object (print window, holder, 4x6 page) sits outside the inner on all four
+ * sides. A cloth/table hybrid reuses one or more of the card's own sides and only pushes the
+ * others out to the cloth edge (scan 14f3f129 back). Detection-space pixels (~10 px on a 1600
+ * working raster). Below a 1.03x same-edge-twice gap; a 1.06x toploader is ~11 px at DET_LONG_PX.
+ */
+const ENCLOSED_INDEPENDENT_SIDE_MIN_PX = 4;
+/** All four sides must be independently outside. Three is the cloth+table hybrid. */
+const ENCLOSED_INDEPENDENT_SIDES_MIN = 4;
 /** Walking out to an enclosing quad needs edges along 90% of every side (t 0.05-0.95). */
 const WALK_FULL_SUPPORT = 0.9;
 const FULL_T0 = 0.05;
@@ -540,7 +553,7 @@ export function quadDims(q: Quad): { width: number; height: number } {
   return { width: Math.min(a, b), height: Math.max(a, b) };
 }
 
-function aspectErr(q: Quad): number {
+export function aspectErr(q: Quad): number {
   const { width, height } = quadDims(q);
   return (Math.abs(width / Math.max(height, 1) - CARD_ASPECT) / CARD_ASPECT) * 100;
 }
@@ -572,6 +585,39 @@ function pointInQuad(p: Pt, q: Quad): boolean {
   return true;
 }
 
+function distPointToSeg(p: Pt, a: Pt, b: Pt): number {
+  const vx = b.x - a.x;
+  const vy = b.y - a.y;
+  const len2 = vx * vx + vy * vy || 1;
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * vx + (p.y - a.y) * vy) / len2));
+  return Math.hypot(p.x - (a.x + t * vx), p.y - (a.y + t * vy));
+}
+
+function distOutsideQuad(p: Pt, q: Quad): number {
+  if (pointInQuad(p, q)) return 0;
+  let min = Infinity;
+  for (let i = 0; i < 4; i++) min = Math.min(min, distPointToSeg(p, q[i]!, q[(i + 1) % 4]!));
+  return min;
+}
+
+/**
+ * How many of `outer`'s sides sit at least `minPx` outside `inner` along the side (not merely
+ * a shared Hough line). A holder / print-window / 4x6 page scores 4. A cloth/table ring that
+ * reuses the card's own sides scores 1–3 (scan 14f3f129).
+ */
+export function independentOuterSides(outer: Quad, inner: Quad, minPx = ENCLOSED_INDEPENDENT_SIDE_MIN_PX): number {
+  let n = 0;
+  for (let i = 0; i < 4; i++) {
+    const a = outer[i]!;
+    const b = outer[(i + 1) % 4]!;
+    const ok = [0.15, 0.5, 0.85].every((t) =>
+      distOutsideQuad({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }, inner) >= minPx,
+    );
+    if (ok) n++;
+  }
+  return n;
+}
+
 function scaleQuad(q: Quad, k: number): Quad {
   const cx = (q[0].x + q[1].x + q[2].x + q[3].x) / 4;
   const cy = (q[0].y + q[1].y + q[2].y + q[3].y) / 4;
@@ -579,7 +625,7 @@ function scaleQuad(q: Quad, k: number): Quad {
 }
 
 /** Containment with a 2 px allowance, so quads that share a side (same Hough line) still nest. */
-function containsQuad(outer: Quad, inner: Quad): boolean {
+export function containsQuad(outer: Quad, inner: Quad): boolean {
   const cx = (inner[0].x + inner[1].x + inner[2].x + inner[3].x) / 4;
   const cy = (inner[0].y + inner[1].y + inner[2].y + inner[3].y) / 4;
   return inner.every((p) => {
@@ -676,6 +722,13 @@ function expandSides(em: EdgeMap, cand: Candidate, maxAspectPct = ASPECT_SEARCH_
       const a2 = { x: a.x + nx * o, y: a.y + ny * o }, b2 = { x: b.x + nx * o, y: b.y + ny * o };
       if (supportAlong(em, a2, b2, FULL_T0, 1 - FULL_T0) < WALK_FULL_SUPPORT) continue;
       if (sideSteady(em, a2, b2, c) == null) continue;
+      const trial = q.map((p) => ({ ...p })) as Quad;
+      trial[i] = a2;
+      trial[(i + 1) % 4] = b2;
+      // Expanding onto a line that keeps going past the new corners (a cloth/table edge,
+      // a stand lip) is not the card. The tight path would then drop the whole pick
+      // (clean_corners_after_pick).
+      if (extendedEnds(em, trial) > 0) continue;
       bestOff = o;
     }
     if (bestOff) {
@@ -687,23 +740,43 @@ function expandSides(em: EdgeMap, cand: Candidate, maxAspectPct = ASPECT_SEARCH_
   }
   if (q.every((p, k) => p.x === cand.quad[k]!.x && p.y === cand.quad[k]!.y)) return cand;
   const support = quadSupport(em, q);
-  if (!supportOk(support) || aspectErr(q) > maxAspectPct) return cand;
+  if (!supportOk(support) || aspectErr(q) > maxAspectPct || extendedEnds(em, q) > 0) return cand;
   return { quad: q, support, area: quadArea(q), score: cand.score };
 }
 
-function pick(em: EdgeMap, cands: Candidate[], maxAspectPct = ASPECT_SEARCH_MAX_PCT): Candidate | null {
+/**
+ * True when `a` should replace `b` as the pick. Score saturates at 2.0 once support is perfect
+ * and minStep ≥ STEP_FULL_SCORE, so a lower-support worse-aspect ring with a huge contrast step
+ * used to win the sort over the true card (scan 14f3f129 back). Equal-support aspect ties are
+ * left to walk-out: a print window that happens to be closer to 63.5×88.9 mm must still walk
+ * out to the card.
+ */
+function cardDominates(a: Candidate, b: Candidate): boolean {
+  const aSup = a.support.min + a.support.mean;
+  const bSup = b.support.min + b.support.mean;
+  const aAsp = aspectErr(a.quad);
+  const bAsp = aspectErr(b.quad);
+  return aSup > bSup + 1e-9 && aAsp <= bAsp + 1e-9;
+}
+
+export function pick(em: EdgeMap, cands: Candidate[], maxAspectPct = ASPECT_SEARCH_MAX_PCT): Candidate | null {
   if (!cands.length) return null;
   const sorted = [...cands].sort((a, b) => b.score - a.score);
   let best = sorted[0]!;
+  for (const c of sorted) {
+    if (cardDominates(c, best)) best = c;
+  }
   // A bordered card's print window is a card-shaped quad inside the card: walk out to the card edge.
   for (let guard = 0; guard < 8; guard++) {
     const inner = best;
     // Step out one ring at a time, and only onto a quad whose sides are edges end to end:
     // a texture line that happens to frame the card has gaps where it crosses the background.
+    // Do not land on a ring whose sides keep going past its corners (cloth/table line).
     const ring = sorted
       .filter((c) => c !== inner && c.area > inner.area * 1.02 && containsQuad(c.quad, inner.quad))
       .filter((c) => Math.sqrt(inner.area / c.area) >= NESTED_WINDOW_RATIO)
       .filter((c) => fullLengthSupport(em, c.quad) >= WALK_FULL_SUPPORT)
+      .filter((c) => extendedEnds(em, c.quad) === 0)
       .sort((a, b) => a.area - b.area)[0];
     if (ring) {
       best = ring;
@@ -734,6 +807,12 @@ function pick(em: EdgeMap, cands: Candidate[], maxAspectPct = ASPECT_SEARCH_MAX_
 /**
  * Is `inner` a window inside a bigger quad whose sides are strong object edges end to end and
  * stop at its corners? Such a quad is the real object (of any shape), so `inner` is not the card.
+ *
+ * Strength matches main, plus one exemption that does not apply to holders / prints: fewer than
+ * four of the outer sides sit independently outside the inner (a cloth/table hybrid that reuses
+ * the card's own sides; scan 14f3f129). Support on those hybrids is high because three sides ARE
+ * the card, so a support bar cannot separate them from a real enclosing object. A 4x6 print or
+ * holder still has four independent sides even when it runs to the photo frame.
  */
 export function enclosedByObject(
   em: EdgeMap,
@@ -750,6 +829,7 @@ export function enclosedByObject(
       Math.sqrt(inner.area / c.area) >= ENCLOSING_WINDOW_MIN_RATIO &&
       c.support.minStep >= ENCLOSING_MIN_STEP &&
       containsQuad(c.quad, loose) &&
+      independentOuterSides(c.quad, inner.quad) >= ENCLOSED_INDEPENDENT_SIDES_MIN &&
       fullLengthSupport(em, c.quad) >= fullMin &&
       extendedEnds(em, c.quad) === 0,
   );
@@ -1118,6 +1198,21 @@ export type LocateOptions = {
   cleanCorners?: boolean;
 };
 
+export type LocateDropStep =
+  | "no_candidates"
+  | "pick_null"
+  | "clean_corners_after_pick"
+  | "enclosedByObject"
+  | "holdsCardShapedQuad"
+  | "holdsCardInside";
+
+/** Last locateCard drop / keep, for tests tracing a miss. */
+export let lastLocateDrop: { step: LocateDropStep | "returned"; pickAspectPct: number | null; pickExtendedEnds: number | null } = {
+  step: "no_candidates",
+  pickAspectPct: null,
+  pickExtendedEnds: null,
+};
+
 /** Best confirmed card quad in working-raster coordinates, or null (caller must retake). */
 export function locateCard(work: Raster, det = detectionEdges(work), opts: LocateOptions = {}): LocatedCard | null {
   const maxAspectPct = Math.min(ASPECT_SEARCH_MAX_PCT, opts.maxAspectPct ?? ASPECT_SEARCH_MAX_PCT);
@@ -1125,23 +1220,34 @@ export function locateCard(work: Raster, det = detectionEdges(work), opts: Locat
   let cands = maxAspectPct < ASPECT_SEARCH_MAX_PCT ? all.filter((c) => aspectErr(c.quad) <= maxAspectPct) : all;
   if (opts.cleanCorners) cands = cands.filter((c) => extendedEnds(det.em, c.quad) === 0);
   let best = pick(det.em, cands, maxAspectPct);
+  const pickAspect = best ? aspectErr(best.quad) : null;
+  const pickEnds = best ? extendedEnds(det.em, best.quad) : null;
+  const drop = (step: LocateDropStep | "returned"): null => {
+    lastLocateDrop = { step, pickAspectPct: pickAspect, pickExtendedEnds: pickEnds };
+    return null;
+  };
+  if (!cands.length) return drop("no_candidates");
+  if (!best) return drop("pick_null");
   // An off-shape pick that sits right around a clean card-shaped quad (at most
   // OFFSHAPE_ADOPT_SCALE_MAX bigger) is the card plus its shadow or a tight holder lip: take the
   // card itself (round 5, GL plain cards on wood: the pick ran along the shadow, 2.5-3.3% off-shape)
   // and test it for a holder like any other pick.
   if (best && aspectErr(best.quad) > HELD_OFFSHAPE_ASPECT_PCT) best = tightCleanInner(det.em, all, best) ?? best;
-  if (best && opts.cleanCorners && extendedEnds(det.em, best.quad) > 0) best = null;
-  if (!best) return null;
+  // Scan 14f3f129 front: pick's Hough candidate had clean corners, then expandSides/walk-out
+  // pushed a side onto a continuing cloth/table line. This re-check then dropped a 0.959 IoU
+  // card. expandSides now refuses that expansion; this remains the safety net.
+  if (best && opts.cleanCorners && extendedEnds(det.em, best.quad) > 0) return drop("clean_corners_after_pick");
+  if (!best) return drop("pick_null");
   // A window inside a bigger object with real edges (a text box or art box inside a card of
   // another size, a print inside a printout) is never the card, even when it is card-shaped.
-  if (enclosedByObject(det.em, all, best)) return null;
+  if (enclosedByObject(det.em, all, best)) return drop("enclosedByObject");
   // ...and a quad that holds a clean card-shaped quad clearly smaller than itself is a toploader,
   // sleeve or printed box around the card: never trust the bigger quad (round 4).
   // An off-shape chosen quad (the card plus its shadow, or a toploader a little wider than a card)
   // holding any clean card-shaped quad more than RING_SAME_EDGE_SCALE_MAX smaller is the holder.
   const heldScaleMin = aspectErr(best.quad) > HELD_OFFSHAPE_ASPECT_PCT ? RING_SAME_EDGE_SCALE_MAX : HELD_CARD_SCALE_MIN;
-  if (holdsCardShapedQuad(det.em, all, best, heldScaleMin)) return null;
-  if (holdsCardInside(work, det.s, best, heldScaleMin)) return null;
+  if (holdsCardShapedQuad(det.em, all, best, heldScaleMin)) return drop("holdsCardShapedQuad");
+  if (holdsCardInside(work, det.s, best, heldScaleMin)) return drop("holdsCardInside");
   const coarse = best.quad.map((p) => ({ x: p.x / det.s, y: p.y / det.s })) as Quad;
   const refined = refine(work, coarse);
   // Refinement must not walk off the confirmed edges.
@@ -1149,6 +1255,7 @@ export function locateCard(work: Raster, det = detectionEdges(work), opts: Locat
   const quad = check.ok ? refined.quad : coarse;
   const support = check.ok ? check.support : best.support;
   const dims = quadDims(quad);
+  lastLocateDrop = { step: "returned", pickAspectPct: pickAspect, pickExtendedEnds: pickEnds };
   return {
     quad,
     support,
