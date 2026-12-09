@@ -334,6 +334,8 @@ HOLDER_PEAK_GRAD_MIN = 4.0
 HOLDER_FRAME_WALK_FRAC = 0.3
 HOLDER_FRAME_EDGE_FRAC = 0.5
 HOLDER_FRAME_STEP_PX = 2.0
+HOLDER_FRAME_END_RUN = 3
+HOLDER_FRAME_CORNER_PX = 16.0
 
 DEFAULT_HOLDER_PARAMS = {
     "inner_peak_abs_frac": HOLDER_INNER_PEAK_ABS_FRAC,
@@ -541,6 +543,40 @@ def _sample_hits_frame(x: float, y: float, h: int, w: int) -> bool:
     return x < 1 or y < 1 or x >= w - 1 or y >= h - 1
 
 
+def _along_edge(gray: np.ndarray, x: float, y: float, nx: float, ny: float, peak_grad_min: float) -> bool:
+    inner = _bilinear(gray, x - nx * 2, y - ny * 2)
+    outer = _bilinear(gray, x + nx * 2, y + ny * 2)
+    return abs(float(inner) - float(outer)) >= peak_grad_min
+
+
+def _perp_holder_corner(
+    gray: np.ndarray,
+    x: float,
+    y: float,
+    nx: float,
+    ny: float,
+    dx: float,
+    dy: float,
+    peak_grad_min: float,
+) -> bool:
+    """True when a perpendicular holder wall is present inward from a frame-hit."""
+    h, w = gray.shape
+    hits = 0
+    n = 0
+    s = HOLDER_FRAME_STEP_PX
+    while s <= HOLDER_FRAME_CORNER_PX:
+        px, py = x - nx * s, y - ny * s
+        if _sample_hits_frame(px, py, h, w):
+            break
+        n += 1
+        a = _bilinear(gray, px - dx * 2, py - dy * 2)
+        b = _bilinear(gray, px + dx * 2, py + dy * 2)
+        if abs(float(a) - float(b)) >= peak_grad_min:
+            hits += 1
+        s += HOLDER_FRAME_STEP_PX
+    return n >= 3 and (hits / n) >= HOLDER_FRAME_EDGE_FRAC
+
+
 def _outer_line_runs_to_frame(
     gray: np.ndarray,
     a: tuple[float, float],
@@ -550,7 +586,11 @@ def _outer_line_runs_to_frame(
     outer_t: float,
     peak_grad_min: float,
 ) -> bool:
-    """True when the outward contour continues to the photo frame (a background boundary)."""
+    """True when the outward contour continues to the photo frame (a background boundary).
+
+    A holder rim that turns (a corner) before or at the frame still counts. A cloth/mat
+    line that meets the frame with no perpendicular rim is ignored.
+    """
     h, w = gray.shape
     a2 = (a[0] + nx * outer_t, a[1] + ny * outer_t)
     b2 = (b[0] + nx * outer_t, b[1] + ny * outer_t)
@@ -565,17 +605,26 @@ def _outer_line_runs_to_frame(
         vx, vy = direction * dx, direction * dy
         edge_hits = 0
         steps = 0
+        miss_run = 0
         t = HOLDER_FRAME_STEP_PX
         while t <= max_t:
             x = sx + vx * t
             y = sy + vy * t
             if _sample_hits_frame(x, y, h, w):
-                return steps >= 3 and (edge_hits / steps) >= HOLDER_FRAME_EDGE_FRAC
+                if steps < 3 or (edge_hits / steps) < HOLDER_FRAME_EDGE_FRAC:
+                    return False
+                prev_x, prev_y = sx + vx * (t - HOLDER_FRAME_STEP_PX), sy + vy * (t - HOLDER_FRAME_STEP_PX)
+                if _perp_holder_corner(gray, prev_x, prev_y, nx, ny, vx, vy, peak_grad_min):
+                    return False
+                return miss_run < HOLDER_FRAME_END_RUN
             steps += 1
-            inner = _bilinear(gray, x - nx * 2, y - ny * 2)
-            outer = _bilinear(gray, x + nx * 2, y + ny * 2)
-            if abs(float(inner) - float(outer)) >= peak_grad_min:
+            if _along_edge(gray, x, y, nx, ny, peak_grad_min):
                 edge_hits += 1
+                miss_run = 0
+            else:
+                miss_run += 1
+                if miss_run >= HOLDER_FRAME_END_RUN:
+                    return False
             t += HOLDER_FRAME_STEP_PX
     return False
 

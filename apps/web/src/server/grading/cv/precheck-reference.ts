@@ -33,6 +33,10 @@ export const HOLDER_FRAME_WALK_FRAC = 0.3;
 /** Continuing outer-edge samples (luma step >= peak_grad_min) needed to call the line a real edge. */
 export const HOLDER_FRAME_EDGE_FRAC = 0.5;
 export const HOLDER_FRAME_STEP_PX = 2;
+/** Consecutive non-edge samples that mean the rim turned or ended (a holder corner). */
+export const HOLDER_FRAME_END_RUN = 3;
+/** How far to look inward from a frame-hit for a perpendicular holder rim. */
+export const HOLDER_FRAME_CORNER_PX = 16;
 export const ROUND_ASPECT = 4;
 export const ROUND_SCORE = 6;
 
@@ -891,9 +895,53 @@ function sampleHitsFrame(x: number, y: number, h: number, w: number): boolean {
   return x < 1 || y < 1 || x >= w - 1 || y >= h - 1;
 }
 
+function alongEdge(
+  gray: Float64Array,
+  h: number,
+  w: number,
+  x: number,
+  y: number,
+  nx: number,
+  ny: number,
+  peakGradMin: number,
+): boolean {
+  const inner = bilinear(gray, h, w, x - nx * 2, y - ny * 2);
+  const outer = bilinear(gray, h, w, x + nx * 2, y + ny * 2);
+  return Math.abs(inner - outer) >= peakGradMin;
+}
+
+/** Perpendicular rim inward from a frame-hit: the adjacent wall of a holder that sits on the frame. */
+function perpHolderCorner(
+  gray: Float64Array,
+  h: number,
+  w: number,
+  x: number,
+  y: number,
+  nx: number,
+  ny: number,
+  dx: number,
+  dy: number,
+  peakGradMin: number,
+): boolean {
+  let hits = 0;
+  let n = 0;
+  for (let s = HOLDER_FRAME_STEP_PX; s <= HOLDER_FRAME_CORNER_PX; s += HOLDER_FRAME_STEP_PX) {
+    const px = x - nx * s;
+    const py = y - ny * s;
+    if (sampleHitsFrame(px, py, h, w)) break;
+    n++;
+    const a = bilinear(gray, h, w, px - dx * 2, py - dy * 2);
+    const b = bilinear(gray, h, w, px + dx * 2, py + dy * 2);
+    if (Math.abs(a - b) >= peakGradMin) hits++;
+  }
+  return n >= 3 && hits / n >= HOLDER_FRAME_EDGE_FRAC;
+}
+
 /**
  * True when the outward contour at `outerT` is a background line that runs to the photo
  * frame (cloth/table, a mat), not a holder rim that stops at the holder's own corners.
+ * A holder that nearly fills the photo still has a 90° corner at the frame; a cloth edge
+ * that is the photo boundary does not.
  */
 function outerLineRunsToFrame(
   gray: Float64Array,
@@ -920,16 +968,25 @@ function outerLineRunsToFrame(
     const vy = dir * dy;
     let edgeHits = 0;
     let steps = 0;
+    let missRun = 0;
     for (let t = HOLDER_FRAME_STEP_PX; t <= maxT; t += HOLDER_FRAME_STEP_PX) {
       const x = sx + vx * t;
       const y = sy + vy * t;
       if (sampleHitsFrame(x, y, h, w)) {
-        return steps >= 3 && edgeHits / steps >= HOLDER_FRAME_EDGE_FRAC;
+        if (steps < 3 || edgeHits / steps < HOLDER_FRAME_EDGE_FRAC) return false;
+        if (perpHolderCorner(gray, h, w, sx + vx * (t - HOLDER_FRAME_STEP_PX), sy + vy * (t - HOLDER_FRAME_STEP_PX), nx, ny, vx, vy, peakGradMin)) {
+          return false;
+        }
+        return missRun < HOLDER_FRAME_END_RUN;
       }
       steps++;
-      const inner = bilinear(gray, h, w, x - nx * 2, y - ny * 2);
-      const outer = bilinear(gray, h, w, x + nx * 2, y + ny * 2);
-      if (Math.abs(inner - outer) >= peakGradMin) edgeHits++;
+      if (alongEdge(gray, h, w, x, y, nx, ny, peakGradMin)) {
+        edgeHits++;
+        missRun = 0;
+      } else {
+        missRun++;
+        if (missRun >= HOLDER_FRAME_END_RUN) return false;
+      }
     }
   }
   return false;

@@ -67,7 +67,9 @@ export type ClothHold =
 const TABLE_RGB: [number, number, number] = [214, 72, 118];
 const PLASTIC_RGB: [number, number, number] = [168, 174, 180];
 const SLEEVE_RGB: [number, number, number] = [228, 226, 220];
-const PRINT_PAGE_RGB: [number, number, number] = [236, 228, 214];
+const PRINT_PAGE_RGB: [number, number, number] = [250, 248, 242];
+const PRINT_CARD_HAIRLINE: [number, number, number] = [42, 38, 34];
+const SLAB_LABEL_RGB: [number, number, number] = [232, 230, 224];
 const PRINT_WINDOW_SCALE = 1.22;
 const PRINT_4X6_SCALE = 1.55;
 
@@ -81,9 +83,9 @@ function clothBackground(W: number, H: number): Raster {
       const onCloth = x >= clothInsetX && x < W - clothInsetX && y < clothBottom;
       if (onCloth) {
         const n = (noise(x, y, 19) - 0.5) * 6;
-        data[o] = 16 + n;
-        data[o + 1] = 14 + n;
-        data[o + 2] = 18 + n;
+        data[o] = 48 + n;
+        data[o + 1] = 44 + n;
+        data[o + 2] = 52 + n;
       } else {
         data[o] = TABLE_RGB[0];
         data[o + 1] = TABLE_RGB[1];
@@ -96,6 +98,7 @@ function clothBackground(W: number, H: number): Raster {
 }
 
 function cardRaster(kind: ClothCardKind, cardW: number, cardH: number): Raster {
+  const dither = kind === "dark_border" ? 4 : 18;
   if (kind === "dark_border") {
     return decodeImage(
       syntheticCardPng({
@@ -107,6 +110,7 @@ function cardRaster(kind: ClothCardKind, cardW: number, cardH: number): Raster {
         right: 32,
         top: 34,
         bottom: 32,
+        borderDither: dither,
       }),
     );
   }
@@ -121,6 +125,7 @@ function cardRaster(kind: ClothCardKind, cardW: number, cardH: number): Raster {
         right: 32,
         top: 34,
         bottom: 32,
+        borderDither: dither,
       }),
     );
   }
@@ -134,6 +139,7 @@ function cardRaster(kind: ClothCardKind, cardW: number, cardH: number): Raster {
       right: 32,
       top: 34,
       bottom: 32,
+      borderDither: dither,
     }),
   );
 }
@@ -198,27 +204,41 @@ export function cardOnDarkClothOverTable(opts: {
   const gt = rectQuad(ox, oy, ox + cardW, oy + cardH);
   let outer: Quad | undefined;
 
+  const clothBottom = H - Math.max(80, Math.round(H * 0.05));
+  const framePad = 24;
+  const clampOuter = (x0: number, y0: number, x1: number, y1: number): { x0: number; y0: number; x1: number; y1: number } => {
+    const w = x1 - x0;
+    const h = y1 - y0;
+    let nx0 = x0;
+    let ny0 = y0;
+    if (nx0 < framePad) nx0 = framePad;
+    if (ny0 < framePad) ny0 = framePad;
+    if (nx0 + w > W - framePad) nx0 = Math.max(framePad, W - framePad - w);
+    if (ny0 + h > clothBottom - framePad) ny0 = Math.max(framePad, clothBottom - framePad - h);
+    return { x0: nx0, y0: ny0, x1: nx0 + w, y1: ny0 + h };
+  };
+
   if (hold === "bare") {
     paste(bg, card, ox, oy);
   } else if (hold === "print_window") {
     const k = PRINT_WINDOW_SCALE;
     const ow = Math.round(cardW * k);
     const oh = Math.round(cardH * k);
-    const oxx = ox - Math.round((ow - cardW) / 2);
-    const oyy = oy - Math.round((oh - cardH) / 2);
-    fillRect(bg, oxx, oyy, oxx + ow, oyy + oh, PRINT_PAGE_RGB);
-    rimSpec(bg, oxx, oyy, oxx + ow, oyy + oh, 6, [48, 42, 36]);
+    const c = clampOuter(ox - Math.round((ow - cardW) / 2), oy - Math.round((oh - cardH) / 2), ox - Math.round((ow - cardW) / 2) + ow, oy - Math.round((oh - cardH) / 2) + oh);
+    fillRect(bg, c.x0, c.y0, c.x1, c.y1, PRINT_PAGE_RGB);
+    rimSpec(bg, c.x0, c.y0, c.x1, c.y1, 6, [48, 42, 36]);
+    rimSpec(bg, ox - 1, oy - 1, ox + cardW + 1, oy + cardH + 1, 1, PRINT_CARD_HAIRLINE);
     paste(bg, card, ox, oy);
-    outer = rectQuad(oxx, oyy, oxx + ow, oyy + oh);
+    outer = rectQuad(c.x0, c.y0, c.x1, c.y1);
   } else if (hold === "print_4x6") {
     const oh = Math.round(cardH * PRINT_4X6_SCALE);
     const ow = Math.round((oh * 4) / 6);
-    const oxx = ox - Math.round((ow - cardW) / 2);
-    const oyy = oy - Math.round((oh - cardH) / 2);
-    fillRect(bg, oxx, oyy, oxx + ow, oyy + oh, PRINT_PAGE_RGB);
-    rimSpec(bg, oxx, oyy, oxx + ow, oyy + oh, 8, [52, 46, 40]);
+    const c = clampOuter(ox - Math.round((ow - cardW) / 2), oy - Math.round((oh - cardH) / 2), ox - Math.round((ow - cardW) / 2) + ow, oy - Math.round((oh - cardH) / 2) + oh);
+    fillRect(bg, c.x0, c.y0, c.x1, c.y1, PRINT_PAGE_RGB);
+    rimSpec(bg, c.x0, c.y0, c.x1, c.y1, 8, [52, 46, 40]);
+    rimSpec(bg, ox - 1, oy - 1, ox + cardW + 1, oy + cardH + 1, 1, PRINT_CARD_HAIRLINE);
     paste(bg, card, ox, oy);
-    outer = rectQuad(oxx, oyy, oxx + ow, oyy + oh);
+    outer = rectQuad(c.x0, c.y0, c.x1, c.y1);
   } else {
     const k =
       hold === "toploader_1.03"
@@ -234,7 +254,13 @@ export function cardOnDarkClothOverTable(opts: {
     const oyy = oy - Math.round((oh - cardH) / 2);
     const body = hold === "sleeve" ? SLEEVE_RGB : PLASTIC_RGB;
     fillRect(bg, oxx, oyy, oxx + ow, oyy + oh, body);
-    if (hold !== "sleeve") rimSpec(bg, oxx, oyy, oxx + ow, oyy + oh, 3, [210, 214, 218]);
+    if (hold !== "sleeve") {
+      rimSpec(bg, oxx, oyy, oxx + ow, oyy + oh, 3, [210, 214, 218]);
+      const labelH = Math.max(28, Math.round(cardW * 0.16));
+      const labelY0 = oyy + oh + 2;
+      const labelY1 = Math.min(labelY0 + labelH, clothBottom - 8);
+      if (labelY1 > labelY0 + 8) fillRect(bg, oxx, labelY0, oxx + ow, labelY1, SLAB_LABEL_RGB);
+    }
     rimSpec(bg, ox - 2, oy - 2, ox + cardW + 2, oy + cardH + 2, 2, [255, 255, 255]);
     paste(bg, card, ox, oy);
     outer = rectQuad(oxx, oyy, oxx + ow, oyy + oh);

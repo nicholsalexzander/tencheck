@@ -13,9 +13,7 @@
  * the photo instead of measuring a wrong outline.
  */
 import {
-  CARD_LIKE_FRAME_TOUCH_PCT,
   enclosedVetoFloorEnabled,
-  frameMarginPctFromQuad,
   GRADE_RULES,
   type GradeRulesFile,
 } from "@tencheck/shared";
@@ -810,11 +808,11 @@ export function pick(em: EdgeMap, cands: Candidate[], maxAspectPct = ASPECT_SEAR
  * Is `inner` a window inside a bigger quad whose sides are strong object edges end to end and
  * stop at its corners? Such a quad is the real object (of any shape), so `inner` is not the card.
  *
- * Strength matches main, plus two exemptions that do not apply to holders / prints:
- * - the enclosing ring itself touches the photo frame (a cloth or mat that ran to the edge);
- * - fewer than four of its sides sit independently outside the inner (a cloth/table hybrid that
- *   reuses the card's own sides). Support on those hybrids is high because three sides ARE the
- *   card, so a support bar cannot separate them from a real enclosing object.
+ * Strength matches main, plus one exemption that does not apply to holders / prints: fewer than
+ * four of the outer sides sit independently outside the inner (a cloth/table hybrid that reuses
+ * the card's own sides; scan 14f3f129). Support on those hybrids is high because three sides ARE
+ * the card, so a support bar cannot separate them from a real enclosing object. A 4x6 print or
+ * holder still has four independent sides even when it runs to the photo frame.
  */
 export function enclosedByObject(
   em: EdgeMap,
@@ -831,7 +829,6 @@ export function enclosedByObject(
       Math.sqrt(inner.area / c.area) >= ENCLOSING_WINDOW_MIN_RATIO &&
       c.support.minStep >= ENCLOSING_MIN_STEP &&
       containsQuad(c.quad, loose) &&
-      frameMarginPctFromQuad(c.quad, em.w, em.h) >= CARD_LIKE_FRAME_TOUCH_PCT &&
       independentOuterSides(c.quad, inner.quad) >= ENCLOSED_INDEPENDENT_SIDES_MIN &&
       fullLengthSupport(em, c.quad) >= fullMin &&
       extendedEnds(em, c.quad) === 0,
