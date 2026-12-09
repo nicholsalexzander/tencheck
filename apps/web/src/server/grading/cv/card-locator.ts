@@ -12,7 +12,13 @@
  * does not have edges on all four sides is never returned: the caller retakes
  * the photo instead of measuring a wrong outline.
  */
-import { enclosedVetoFloorEnabled, GRADE_RULES, type GradeRulesFile } from "@tencheck/shared";
+import {
+  CARD_LIKE_FRAME_TOUCH_PCT,
+  enclosedVetoFloorEnabled,
+  frameMarginPctFromQuad,
+  GRADE_RULES,
+  type GradeRulesFile,
+} from "@tencheck/shared";
 import type { Raster } from "./image";
 
 export type Pt = { x: number; y: number };
@@ -113,6 +119,15 @@ export function enclosedVetoFloorActive(
 const ENCLOSING_MIN_INNER_ASPECT_PCT = 1.5;
 /** The inner box may poke out of the enclosing quad by a few percent (they share a side). */
 const ENCLOSING_CONTAIN_SCALE = 0.96;
+/**
+ * A real enclosing object (print window, holder, 4x6 page) sits outside the inner on all four
+ * sides. A cloth/table hybrid reuses one or more of the card's own sides and only pushes the
+ * others out to the cloth edge (scan 14f3f129 back). Detection-space pixels (~10 px on a 1600
+ * working raster). Below a 1.03x same-edge-twice gap; a 1.06x toploader is ~11 px at DET_LONG_PX.
+ */
+const ENCLOSED_INDEPENDENT_SIDE_MIN_PX = 4;
+/** All four sides must be independently outside. Three is the cloth+table hybrid. */
+const ENCLOSED_INDEPENDENT_SIDES_MIN = 4;
 /** Walking out to an enclosing quad needs edges along 90% of every side (t 0.05-0.95). */
 const WALK_FULL_SUPPORT = 0.9;
 const FULL_T0 = 0.05;
@@ -572,6 +587,39 @@ function pointInQuad(p: Pt, q: Quad): boolean {
   return true;
 }
 
+function distPointToSeg(p: Pt, a: Pt, b: Pt): number {
+  const vx = b.x - a.x;
+  const vy = b.y - a.y;
+  const len2 = vx * vx + vy * vy || 1;
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * vx + (p.y - a.y) * vy) / len2));
+  return Math.hypot(p.x - (a.x + t * vx), p.y - (a.y + t * vy));
+}
+
+function distOutsideQuad(p: Pt, q: Quad): number {
+  if (pointInQuad(p, q)) return 0;
+  let min = Infinity;
+  for (let i = 0; i < 4; i++) min = Math.min(min, distPointToSeg(p, q[i]!, q[(i + 1) % 4]!));
+  return min;
+}
+
+/**
+ * How many of `outer`'s sides sit at least `minPx` outside `inner` along the side (not merely
+ * a shared Hough line). A holder / print-window / 4x6 page scores 4. A cloth/table ring that
+ * reuses the card's own sides scores 1–3 (scan 14f3f129).
+ */
+export function independentOuterSides(outer: Quad, inner: Quad, minPx = ENCLOSED_INDEPENDENT_SIDE_MIN_PX): number {
+  let n = 0;
+  for (let i = 0; i < 4; i++) {
+    const a = outer[i]!;
+    const b = outer[(i + 1) % 4]!;
+    const ok = [0.15, 0.5, 0.85].every((t) =>
+      distOutsideQuad({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }, inner) >= minPx,
+    );
+    if (ok) n++;
+  }
+  return n;
+}
+
 function scaleQuad(q: Quad, k: number): Quad {
   const cx = (q[0].x + q[1].x + q[2].x + q[3].x) / 4;
   const cy = (q[0].y + q[1].y + q[2].y + q[3].y) / 4;
@@ -761,6 +809,12 @@ export function pick(em: EdgeMap, cands: Candidate[], maxAspectPct = ASPECT_SEAR
 /**
  * Is `inner` a window inside a bigger quad whose sides are strong object edges end to end and
  * stop at its corners? Such a quad is the real object (of any shape), so `inner` is not the card.
+ *
+ * Strength matches main, plus two exemptions that do not apply to holders / prints:
+ * - the enclosing ring itself touches the photo frame (a cloth or mat that ran to the edge);
+ * - fewer than four of its sides sit independently outside the inner (a cloth/table hybrid that
+ *   reuses the card's own sides). Support on those hybrids is high because three sides ARE the
+ *   card, so a support bar cannot separate them from a real enclosing object.
  */
 export function enclosedByObject(
   em: EdgeMap,
@@ -771,17 +825,17 @@ export function enclosedByObject(
 ): boolean {
   const loose = scaleQuad(inner.quad, ENCLOSING_CONTAIN_SCALE);
   const fullMin = enclosedVetoFloorActive(env, rules) ? ENCLOSED_VETO_FULL_SUPPORT : ENCLOSING_FULL_SUPPORT;
-  return all.some((c) => {
-    if (c.area <= inner.area * ENCLOSED_AREA_MIN) return false;
-    if (Math.sqrt(inner.area / c.area) < ENCLOSING_WINDOW_MIN_RATIO) return false;
-    if (c.support.minStep < ENCLOSING_MIN_STEP) return false;
-    if (!containsQuad(c.quad, loose)) return false;
-    // A true enclosing object (print window, holder, a printed page) has a band on all four
-    // sides. A cloth/table edge that lines up with three card sides is not that: shrinking
-    // the outer uniformly would cut through the card. Reuses ENCLOSING_CONTAIN_SCALE (0.96).
-    if (!containsQuad(scaleQuad(c.quad, ENCLOSING_CONTAIN_SCALE), inner.quad)) return false;
-    return fullLengthSupport(em, c.quad) >= fullMin && extendedEnds(em, c.quad) === 0;
-  });
+  return all.some(
+    (c) =>
+      c.area > inner.area * ENCLOSED_AREA_MIN &&
+      Math.sqrt(inner.area / c.area) >= ENCLOSING_WINDOW_MIN_RATIO &&
+      c.support.minStep >= ENCLOSING_MIN_STEP &&
+      containsQuad(c.quad, loose) &&
+      frameMarginPctFromQuad(c.quad, em.w, em.h) >= CARD_LIKE_FRAME_TOUCH_PCT &&
+      independentOuterSides(c.quad, inner.quad) >= ENCLOSED_INDEPENDENT_SIDES_MIN &&
+      fullLengthSupport(em, c.quad) >= fullMin &&
+      extendedEnds(em, c.quad) === 0,
+  );
 }
 
 /**

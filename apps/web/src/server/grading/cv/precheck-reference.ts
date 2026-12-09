@@ -28,6 +28,11 @@ export const HOLDER_CORNER_INSET = 0.12;
 export const HOLDER_MIN_SAMPLE_FRAC = 0.5;
 export const HOLDER_OUTER_OFFSET_STD_PX = 1.5;
 export const HOLDER_BAND_EDGE_TRIM_FRAC = 0.15;
+/** Walk this fraction of the side past each outer-segment end looking for the photo frame. */
+export const HOLDER_FRAME_WALK_FRAC = 0.3;
+/** Continuing outer-edge samples (luma step >= peak_grad_min) needed to call the line a real edge. */
+export const HOLDER_FRAME_EDGE_FRAC = 0.5;
+export const HOLDER_FRAME_STEP_PX = 2;
 export const ROUND_ASPECT = 4;
 export const ROUND_SCORE = 6;
 
@@ -882,6 +887,54 @@ function sidesUniformEnough(gaps: number[], minSides: number, stdMax: number): b
   return popStd(vals) <= stdMax;
 }
 
+function sampleHitsFrame(x: number, y: number, h: number, w: number): boolean {
+  return x < 1 || y < 1 || x >= w - 1 || y >= h - 1;
+}
+
+/**
+ * True when the outward contour at `outerT` is a background line that runs to the photo
+ * frame (cloth/table, a mat), not a holder rim that stops at the holder's own corners.
+ */
+function outerLineRunsToFrame(
+  gray: Float64Array,
+  h: number,
+  w: number,
+  a: QuadPoint,
+  b: QuadPoint,
+  nx: number,
+  ny: number,
+  outerT: number,
+  peakGradMin: number,
+): boolean {
+  const a2: QuadPoint = [a[0] + nx * outerT, a[1] + ny * outerT];
+  const b2: QuadPoint = [b[0] + nx * outerT, b[1] + ny * outerT];
+  const len = sideLength(a2, b2);
+  if (len < 8) return false;
+  const dx = (b2[0] - a2[0]) / len;
+  const dy = (b2[1] - a2[1]) / len;
+  const maxT = Math.max(16, HOLDER_FRAME_WALK_FRAC * len);
+  for (const dir of [1, -1] as const) {
+    const sx = dir === 1 ? b2[0] : a2[0];
+    const sy = dir === 1 ? b2[1] : a2[1];
+    const vx = dir * dx;
+    const vy = dir * dy;
+    let edgeHits = 0;
+    let steps = 0;
+    for (let t = HOLDER_FRAME_STEP_PX; t <= maxT; t += HOLDER_FRAME_STEP_PX) {
+      const x = sx + vx * t;
+      const y = sy + vy * t;
+      if (sampleHitsFrame(x, y, h, w)) {
+        return steps >= 3 && edgeHits / steps >= HOLDER_FRAME_EDGE_FRAC;
+      }
+      steps++;
+      const inner = bilinear(gray, h, w, x - nx * 2, y - ny * 2);
+      const outer = bilinear(gray, h, w, x + nx * 2, y + ny * 2);
+      if (Math.abs(inner - outer) >= peakGradMin) edgeHits++;
+    }
+  }
+  return false;
+}
+
 function doubleOutlineAndOuter(
   rgb: RgbF64,
   gray: Float64Array,
@@ -932,11 +985,20 @@ function doubleOutlineAndOuter(
     }
     if (hits.length >= HOLDER_MIN_SAMPLE_FRAC * nSamples && popStd(hits) <= gapStdMax) {
       const medGap = median(hits);
-      if (bandIsClearPlastic(rgb, a, b, nx, ny, medGap, params)) sideDoubleGaps.push(medGap);
+      if (
+        !outerLineRunsToFrame(gray, h, w, a, b, nx, ny, medGap, params.peak_grad_min) &&
+        bandIsClearPlastic(rgb, a, b, nx, ny, medGap, params)
+      ) {
+        sideDoubleGaps.push(medGap);
+      }
     }
     if (outerPts.length >= HOLDER_MIN_SAMPLE_FRAC * nSamples && popStd(outerPts) <= HOLDER_OUTER_OFFSET_STD_PX) {
       const medOuter = median(outerPts);
-      if (medOuter >= gapMin && bandIsClearPlastic(rgb, a, b, nx, ny, medOuter, params)) {
+      if (
+        medOuter >= gapMin &&
+        !outerLineRunsToFrame(gray, h, w, a, b, nx, ny, medOuter, params.peak_grad_min) &&
+        bandIsClearPlastic(rgb, a, b, nx, ny, medOuter, params)
+      ) {
         sideRigidGaps.push(medOuter);
       }
     }
@@ -1010,16 +1072,26 @@ function slabLabel(gray: Float64Array, h: number, w: number, quad: QuadPoint[], 
     const t1 = 0.28 * minSide;
     const nOut = Math.max(4, Math.round(t1 - t0));
     const vals: number[] = [];
-    for (let p = 0; p < nAlong; p++) {
+    let hitFrame = false;
+    for (let p = 0; p < nAlong && !hitFrame; p++) {
       const t = (p + 0.5) / nAlong;
       const x = a[0] + (b[0] - a[0]) * t;
       const y = a[1] + (b[1] - a[1]) * t;
       for (let q = 0; q < nOut; q++) {
         const u = t0 + ((q + 0.5) / nOut) * (t1 - t0);
-        vals.push(bilinear(gray, h, w, x + nx * u, y + ny * u));
+        const xs = x + nx * u;
+        const ys = y + ny * u;
+        if (sampleHitsFrame(xs, ys, h, w)) {
+          hitFrame = true;
+          break;
+        }
+        vals.push(bilinear(gray, h, w, xs, ys));
       }
     }
     if (!vals.length) continue;
+    // A slab label is a finite pale block. A strip that runs off the photo is the
+    // table or the frame, not a label (scan 14f3f129: pink table beyond the cloth).
+    if (hitFrame) continue;
     let pale = 0;
     let sum = 0;
     for (const v of vals) {

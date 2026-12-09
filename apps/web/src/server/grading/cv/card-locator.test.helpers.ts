@@ -54,43 +54,25 @@ export function fillRect(dst: Raster, x0: number, y0: number, x1: number, y1: nu
   }
 }
 
-/**
- * Light-bordered card on a dark cloth that covers most of a 3:4 frame and touches
- * the top edge, over a contrasting pink/red table visible as side and bottom strips.
- * Recreates scan 14f3f129 geometry: the flood-fill blob is cloth+card, frame-touching.
- */
-export function cardOnDarkClothOverTable(opts: {
-  face?: "front" | "back";
-  /** Source upload size. Default 1200×1600 (working raster of a 2400×3200 upload). */
-  width?: number;
-  height?: number;
-  /** Card height as a fraction of the frame. Front 0.81, back 0.78. */
-  heightFrac: number;
-  leftFrac: number;
-  topFrac: number;
-}): { png: Buffer; gt: Quad } {
-  const W = opts.width ?? 1200;
-  const H = opts.height ?? 1600;
-  const face = opts.face ?? "front";
-  const cardH = Math.round(opts.heightFrac * H);
-  const cardW = Math.round((cardH * 63.5) / 88.9);
-  const ox = Math.round(opts.leftFrac * W);
-  const oy = Math.round(opts.topFrac * H);
-  const card = decodeImage(
-    syntheticCardPng({
-      width: cardW,
-      height: cardH,
-      margin: 0,
-      face,
-      left: 36,
-      right: 32,
-      top: 34,
-      bottom: 32,
-    }),
-  );
+export type ClothCardKind = "light_border" | "dark_border" | "pokemon_back";
+export type ClothHold =
+  | "bare"
+  | "toploader_1.03"
+  | "toploader_1.06"
+  | "toploader_1.12"
+  | "sleeve"
+  | "print_window"
+  | "print_4x6";
+
+const TABLE_RGB: [number, number, number] = [214, 72, 118];
+const PLASTIC_RGB: [number, number, number] = [168, 174, 180];
+const SLEEVE_RGB: [number, number, number] = [228, 226, 220];
+const PRINT_PAGE_RGB: [number, number, number] = [236, 228, 214];
+const PRINT_WINDOW_SCALE = 1.22;
+const PRINT_4X6_SCALE = 1.55;
+
+function clothBackground(W: number, H: number): Raster {
   const data = new Uint8ClampedArray(W * H * 4);
-  // Pink/red table fills the frame; dark cloth covers most of it and touches the top.
-  const table: [number, number, number] = [214, 72, 118];
   const clothInsetX = Math.max(24, Math.round(W * 0.02));
   const clothBottom = H - Math.max(80, Math.round(H * 0.05));
   for (let y = 0; y < H; y++) {
@@ -103,22 +85,162 @@ export function cardOnDarkClothOverTable(opts: {
         data[o + 1] = 14 + n;
         data[o + 2] = 18 + n;
       } else {
-        data[o] = table[0];
-        data[o + 1] = table[1];
-        data[o + 2] = table[2];
+        data[o] = TABLE_RGB[0];
+        data[o + 1] = TABLE_RGB[1];
+        data[o + 2] = TABLE_RGB[2];
       }
       data[o + 3] = 255;
     }
   }
-  const bg: Raster = { width: W, height: H, data };
-  paste(bg, card, ox, oy);
-  const gt: Quad = [
-    { x: ox, y: oy },
-    { x: ox + cardW, y: oy },
-    { x: ox + cardW, y: oy + cardH },
-    { x: ox, y: oy + cardH },
+  return { width: W, height: H, data };
+}
+
+function cardRaster(kind: ClothCardKind, cardW: number, cardH: number): Raster {
+  if (kind === "dark_border") {
+    return decodeImage(
+      syntheticCardPng({
+        width: cardW,
+        height: cardH,
+        margin: 0,
+        variant: "dark_border",
+        left: 36,
+        right: 32,
+        top: 34,
+        bottom: 32,
+      }),
+    );
+  }
+  if (kind === "pokemon_back") {
+    return decodeImage(
+      syntheticCardPng({
+        width: cardW,
+        height: cardH,
+        margin: 0,
+        face: "back",
+        left: 36,
+        right: 32,
+        top: 34,
+        bottom: 32,
+      }),
+    );
+  }
+  return decodeImage(
+    syntheticCardPng({
+      width: cardW,
+      height: cardH,
+      margin: 0,
+      face: "front",
+      left: 36,
+      right: 32,
+      top: 34,
+      bottom: 32,
+    }),
+  );
+}
+
+function rectQuad(x0: number, y0: number, x1: number, y1: number): Quad {
+  return [
+    { x: x0, y: y0 },
+    { x: x1, y: y0 },
+    { x: x1, y: y1 },
+    { x: x0, y: y1 },
   ];
-  return { png: encodePng(bg), gt };
+}
+
+function rimSpec(dst: Raster, x0: number, y0: number, x1: number, y1: number, t: number, rgb: [number, number, number]): void {
+  fillRect(dst, x0, y0, x1, y0 + t, rgb);
+  fillRect(dst, x0, y1 - t, x1, y1, rgb);
+  fillRect(dst, x0, y0, x0 + t, y1, rgb);
+  fillRect(dst, x1 - t, y0, x1, y1, rgb);
+}
+
+/**
+ * Light-bordered card on a dark cloth that covers most of a 3:4 frame and touches
+ * the top edge, over a contrasting pink/red table visible as side and bottom strips.
+ * Recreates scan 14f3f129 geometry: the flood-fill blob is cloth+card, frame-touching.
+ */
+export function cardOnDarkClothOverTable(opts: {
+  face?: "front" | "back";
+  kind?: ClothCardKind;
+  hold?: ClothHold;
+  /** Source upload size. Default 1200×1600 (working raster of a 2400×3200 upload). */
+  width?: number;
+  height?: number;
+  /** Card height as a fraction of the frame. Front 0.81, back 0.78. */
+  heightFrac: number;
+  leftFrac: number;
+  topFrac: number;
+}): { png: Buffer; gt: Quad; outer?: Quad } {
+  const W = opts.width ?? 1200;
+  const H = opts.height ?? 1600;
+  const hold = opts.hold ?? "bare";
+  const kind = opts.kind ?? (opts.face === "back" ? "pokemon_back" : "light_border");
+  let heightFrac = opts.heightFrac;
+  let leftFrac = opts.leftFrac;
+  let topFrac = opts.topFrac;
+  // A 4×6 print of the card is ~1.55× taller: shrink the card so the paper still sits on the cloth.
+  if (hold === "print_4x6") {
+    heightFrac = Math.min(heightFrac, 0.52);
+    topFrac = Math.max(topFrac, 0.12);
+    leftFrac = Math.max(leftFrac, 0.16);
+  }
+  if (hold === "print_window") {
+    heightFrac = Math.min(heightFrac, 0.64);
+    topFrac = Math.max(topFrac, 0.1);
+    leftFrac = Math.max(leftFrac, 0.14);
+  }
+  const cardH = Math.round(heightFrac * H);
+  const cardW = Math.round((cardH * 63.5) / 88.9);
+  const ox = Math.round(leftFrac * W);
+  const oy = Math.round(topFrac * H);
+  const card = cardRaster(kind, cardW, cardH);
+  const bg = clothBackground(W, H);
+  const gt = rectQuad(ox, oy, ox + cardW, oy + cardH);
+  let outer: Quad | undefined;
+
+  if (hold === "bare") {
+    paste(bg, card, ox, oy);
+  } else if (hold === "print_window") {
+    const k = PRINT_WINDOW_SCALE;
+    const ow = Math.round(cardW * k);
+    const oh = Math.round(cardH * k);
+    const oxx = ox - Math.round((ow - cardW) / 2);
+    const oyy = oy - Math.round((oh - cardH) / 2);
+    fillRect(bg, oxx, oyy, oxx + ow, oyy + oh, PRINT_PAGE_RGB);
+    rimSpec(bg, oxx, oyy, oxx + ow, oyy + oh, 6, [48, 42, 36]);
+    paste(bg, card, ox, oy);
+    outer = rectQuad(oxx, oyy, oxx + ow, oyy + oh);
+  } else if (hold === "print_4x6") {
+    const oh = Math.round(cardH * PRINT_4X6_SCALE);
+    const ow = Math.round((oh * 4) / 6);
+    const oxx = ox - Math.round((ow - cardW) / 2);
+    const oyy = oy - Math.round((oh - cardH) / 2);
+    fillRect(bg, oxx, oyy, oxx + ow, oyy + oh, PRINT_PAGE_RGB);
+    rimSpec(bg, oxx, oyy, oxx + ow, oyy + oh, 8, [52, 46, 40]);
+    paste(bg, card, ox, oy);
+    outer = rectQuad(oxx, oyy, oxx + ow, oyy + oh);
+  } else {
+    const k =
+      hold === "toploader_1.03"
+        ? 1.03
+        : hold === "toploader_1.06"
+          ? 1.06
+          : hold === "toploader_1.12"
+            ? 1.12
+            : 1.06;
+    const ow = Math.round(cardW * k);
+    const oh = Math.round(cardH * k);
+    const oxx = ox - Math.round((ow - cardW) / 2);
+    const oyy = oy - Math.round((oh - cardH) / 2);
+    const body = hold === "sleeve" ? SLEEVE_RGB : PLASTIC_RGB;
+    fillRect(bg, oxx, oyy, oxx + ow, oyy + oh, body);
+    if (hold !== "sleeve") rimSpec(bg, oxx, oyy, oxx + ow, oyy + oh, 3, [210, 214, 218]);
+    rimSpec(bg, ox - 2, oy - 2, ox + cardW + 2, oy + cardH + 2, 2, [255, 255, 255]);
+    paste(bg, card, ox, oy);
+    outer = rectQuad(oxx, oyy, oxx + ow, oyy + oh);
+  }
+
+  return { png: encodePng(bg), gt, outer };
 }
 
 /** A standard card about half the frame height, centred on wood. */
